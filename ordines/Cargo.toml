@@ -1,0 +1,17 @@
+[package]
+name = "ordines"
+version = "0.1.0"
+authors = ["notoria <notoria@users.noreply.github.com>"]
+edition = "2018"
+license = "MIT/Apache-2.0"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[features]
+default = ["num"]
+num = ["prolog_parser/num", "prolog_integer/num_wrapper"]
+rug = ["prolog_parser/rug", "prolog_integer/rug_wrapper"]
+
+[dependencies]
+prolog_integer = { path = "../prolog_integer", default-features = false }
+prolog_parser = { path = "../prolog_parser", default-features = false }

@@ -1,0 +1,28 @@
+[package]
+name = "prolog_parser"
+version = "0.8.59"
+authors = [
+    "Mark Thom <markjordanthom@gmail.com>",
+    "notoria"
+]
+edition = "2018"
+description = " An operator precedence parser for rusty-wam, an up and coming ISO Prolog implementation."
+readme = "README.md"
+# repository = "https://github.com/mthom/prolog_parser"
+license = "BSD-3-Clause"
+keywords = ["prolog", "prolog-parser", "prolog-implementation"]
+
+[dependencies]
+# id-arena = { version = "^2.2", default-features = false }
+string-interner = { version ="^0.12", default-features = false, features = ["std", "inline-more", "backends"] }
+lexical-core = { version = "0.7.4", default-features = false, features = ["table", "correct"] }
+ordered-float = "2.0"
+prolog_integer = { path = "../prolog_integer", default-features = false }
+unicode_reader = "1.0"
+
+[lib]
+path = "src/lib.rs"
+
+[features]
+num = ["prolog_integer/num_wrapper"]
+rug = ["prolog_integer/rug_wrapper"]
