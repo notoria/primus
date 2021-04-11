@@ -6,8 +6,10 @@ use prolog_parser::{Fixity, Ops, Specifier};
 use prolog_parser::{Interner, Sym};
 
 use crate::clause;
+use crate::instructions::Instr;
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::io::Read;
 use std::mem;
 
@@ -67,6 +69,7 @@ impl Cell {
 
 pub type Heap = Vec<Cell>;
 pub type Registers = Vec<Cell>;
+pub type Code = Vec<Instr>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
@@ -78,11 +81,18 @@ pub struct Machine {
     pub interner: Interner,
     pub flags: Flags,
     pub ops: Ops,
+    pub codes: Vec<Instr>,
+    pub pi_code: HashMap<clause::Pi, usize>,
 
     pub h: usize,
     /// A global register that contains at all times the heap address of the
     /// next subterm to be matched.
     pub s: usize,
+    /// A global register that contains the address of the next instruction
+    /// to execute (an instruction counter) when there is one.
+    // A better alternative is to initialize the machine with address of
+    // `loader` (?) and `toplevel`.
+    pub p: Option<usize>,
     pub fail: bool,
     pub heap: Heap,
     pub mode: Mode,
@@ -103,9 +113,12 @@ impl Machine {
             interner,
             flags: Flags::default(),
             ops,
+            codes: Vec::new(),
+            pi_code: HashMap::new(),
 
             h: 0,
             s: 0,
+            p: None,
             fail: false,
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
@@ -223,5 +236,10 @@ impl Machine {
                 }
             }
         }
+    }
+
+    // Page 21 of the wambook.
+    pub(crate) fn code(&self, pi: &clause::Pi) -> Option<usize> {
+        self.pi_code.get(pi).cloned()
     }
 }

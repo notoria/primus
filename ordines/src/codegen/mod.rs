@@ -5,6 +5,7 @@ mod query_instruction;
 
 use crate::clause;
 use crate::instructions::{FactInstruction, Instr, QueryInstruction};
+use crate::machine::Code;
 
 use std::collections::{HashMap, HashSet};
 use std::mem;
@@ -12,13 +13,165 @@ use std::vec;
 
 #[derive(Debug, Clone)]
 pub enum TermRef<'a> {
-    AnonVar(usize),
-    Clause(usize, Sym, Vec<TermRef<'a>>),
-    Cons(usize, Box<TermRef<'a>>, Box<TermRef<'a>>),
-    Constant(usize, &'a Constant),
-    Var(usize, Sym),
+    // Is argument and which, register number.
+    AnonVar(Option<usize>, usize),
+    Clause(Option<usize>, usize, Sym, Vec<TermRef<'a>>),
+    Cons(Option<usize>, usize, Box<TermRef<'a>>, Box<TermRef<'a>>),
+    Constant(Option<usize>, usize, &'a Constant),
+    Var(Option<usize>, usize, Sym),
 }
 
+impl<'a> TermRef<'a> {
+    pub(crate) fn symbol(&self) -> Option<Sym> {
+        match *self {
+            TermRef::Clause(_, _, sym, ..) => Some(sym),
+            TermRef::Constant(_, _, Constant::Atom(sym)) => Some(*sym),
+            TermRef::Var(_, _, sym, ..) => Some(sym),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn set_register(&mut self, idx: usize) {
+        match *self {
+            TermRef::AnonVar(_, ref mut i) => *i = idx,
+            TermRef::Clause(_, ref mut i, ..) => *i = idx,
+            TermRef::Cons(_, ref mut i, ..) => *i = idx,
+            TermRef::Constant(_, ref mut i, ..) => *i = idx,
+            TermRef::Var(_, ref mut i, ..) => *i = idx,
+        }
+    }
+
+    pub(crate) fn set_argument(&mut self, idx: usize) {
+        match *self {
+            TermRef::AnonVar(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Clause(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Cons(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Constant(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Var(ref mut arg, ..) => *arg = Some(idx),
+        }
+    }
+
+    pub(crate) fn is_atom(&self) -> bool {
+        match *self {
+            TermRef::Constant(.., Constant::Atom(_)) => true,
+            _ => false,
+        }
+    }
+
+    pub(crate) fn is_variable(&self) -> bool {
+        match self {
+            TermRef::AnonVar(..) | TermRef::Var(..) => true,
+            _ => false,
+        }
+    }
+
+    // Breadth-first tree walk algorithm.
+    pub(crate) fn allocate_registers(&mut self) {
+        /*
+         * This function updates the argument index and the indices for register
+         * of the terms to obtain.
+         * Example with `p(Z, h(Z, W), f(W)`:
+         * A1 = X4
+         * A2 = h(X4, X5)
+         * A3 = f(X5)
+         * X4 = Z
+         * X5 = W
+         * No "optimization" like A1 = Z.
+         */
+        let mut idx = 0; // 1?
+        let mut stack = match self {
+            TermRef::Clause(.., ref mut args) => {
+                args.iter_mut()
+                    .enumerate()
+                    .map(|(i, arg)| {
+                        let i = i + idx; // Temporary shift.
+                        arg.set_argument(i); // Set argument only here.
+                        if !arg.is_variable() {
+                            arg.set_register(i);
+                        } else if let TermRef::AnonVar(..) = arg {
+                            arg.set_register(i);
+                        }
+                        arg
+                    })
+                    .rev()
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+
+        idx += stack.len();
+        let mut vbindings = HashMap::new();
+        // FIXME: Simplify the code, the extra loop shouldn't be necessary.
+        while !stack.is_empty() {
+            let mut next = Vec::new();
+            while let Some(term_ref) = stack.pop() {
+                if let TermRef::Clause(.., ref mut args) = term_ref {
+                    let mut new: Vec<_> = args
+                        .iter_mut()
+                        .map(|arg| {
+                            if !arg.is_variable() {
+                                arg.set_register(idx);
+                                idx += 1;
+                            } else {
+                                if let TermRef::Var(_, ref mut i, sym) = arg {
+                                    let v_idx =
+                                        *vbindings.entry(*sym).or_insert(idx);
+                                    *i = v_idx;
+                                    if v_idx == idx {
+                                        idx += 1;
+                                    }
+                                } else {
+                                    // Anonymous variables are always unique.
+                                    arg.set_register(idx);
+                                    idx += 1;
+                                }
+                            }
+                            arg
+                        })
+                        // .rev() // Cannot use it now.
+                        .collect();
+                    new.reverse();
+                    mem::swap(&mut new, &mut next);
+                    next.append(&mut new);
+                } else if let TermRef::Var(_, ref mut i, sym) = term_ref {
+                    let v_idx = *vbindings.entry(*sym).or_insert(idx);
+                    *i = v_idx;
+                    if v_idx == idx {
+                        idx += 1;
+                    }
+                }
+                /* It should have been set.
+                else if let TermRef::AnonVar(_, ref mut i) = term_ref {
+                    // Anonymous variables are always unique.
+                    *i = v_idx;
+                }
+                // */
+            }
+            stack = next;
+        }
+    }
+}
+
+impl<'a> From<&'a Term> for TermRef<'a> {
+    fn from(term: &Term) -> TermRef<'_> {
+        match term {
+            Term::AnonVar => TermRef::AnonVar(None, 0),
+            Term::Clause(sym, args) => {
+                let args = args.iter().map(TermRef::from).collect();
+                TermRef::Clause(None, 0, *sym, args)
+            }
+            Term::Cons(left, right) => {
+                let left = TermRef::from(&**left);
+                let right = TermRef::from(&**right);
+                TermRef::Cons(None, 0, Box::new(left), Box::new(right))
+            }
+            Term::Constant(constant) => TermRef::Constant(None, 0, constant),
+            Term::Var(sym) => TermRef::Var(None, 0, *sym),
+        }
+    }
+}
+
+/*
 pub(crate) struct BreadthFirstWalker<'a> {
     stack: Vec<&'a Term>,
 }
@@ -35,8 +188,8 @@ impl<'a> Iterator for BreadthFirstWalker<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         match self.stack.pop() {
             Some(term) => {
-                if let Term::Clause(.., leaves) = term {
-                    let mut stack: Vec<_> = leaves.iter().rev().collect();
+                if let Term::Clause(.., args) = term {
+                    let mut stack: Vec<_> = args.iter().rev().collect();
                     mem::swap(&mut self.stack, &mut stack);
                     // stack.extend(self.stack.into_iter());
                     // self.stack = stack;
@@ -48,17 +201,18 @@ impl<'a> Iterator for BreadthFirstWalker<'a> {
         }
     }
 }
+// */
 
 #[allow(dead_code)]
-fn depth_first_walk0<'a, F>(f: &mut F, term: TermRef<'a>)
+fn pre_order_tree_walk<'a, 't: 'a, F>(f: &mut F, term: &'a TermRef<'t>)
 where
-    F: FnMut(TermRef<'a>),
+    F: FnMut(&'a TermRef<'t>),
 {
-    f(term.clone());
+    f(term);
     match term {
         TermRef::AnonVar(..) => (),
-        TermRef::Clause(.., leaves) => {
-            leaves.iter().for_each(|l| depth_first_walk0(f, l.clone()))
+        TermRef::Clause(.., args) => {
+            args.iter().for_each(|l| pre_order_tree_walk(f, l))
         }
         TermRef::Cons(..) => (),
         TermRef::Constant(..) => (),
@@ -67,14 +221,14 @@ where
 }
 
 #[allow(dead_code)]
-fn depth_first_walk1<'a, F>(f: &mut F, term: TermRef<'a>)
+fn post_order_tree_walk<'a, 't: 'a, F>(f: &mut F, term: &'a TermRef<'t>)
 where
-    F: FnMut(TermRef<'a>),
+    F: FnMut(&'a TermRef<'t>),
 {
     match term {
         TermRef::AnonVar(..) => (),
-        TermRef::Clause(.., ref leaves) => {
-            leaves.iter().cloned().for_each(|l| depth_first_walk1(f, l))
+        TermRef::Clause(.., ref args) => {
+            args.iter().for_each(|l| post_order_tree_walk(f, l))
         }
         TermRef::Cons(..) => (),
         TermRef::Constant(..) => (),
@@ -83,66 +237,20 @@ where
     f(term);
 }
 
-fn into_term_ref(term: &Term) -> TermRef<'_> {
-    match term {
-        Term::AnonVar => TermRef::AnonVar(0),
-        Term::Clause(sym, args) => {
-            let args = args.iter().map(into_term_ref).collect();
-            TermRef::Clause(0, *sym, args)
-        }
-        Term::Cons(left, right) => {
-            let left = into_term_ref(left);
-            let right = into_term_ref(right);
-            TermRef::Cons(0, Box::new(left), Box::new(right))
-        }
-        Term::Constant(constant) => TermRef::Constant(0, constant),
-        Term::Var(sym) => TermRef::Var(0, *sym),
-    }
-}
-
-// Breadth-first tree walk algorithm.
-fn update_term_ref_index<'a, 'b: 'a>(term_ref: &'a mut TermRef<'b>) {
-    let mut idx = 0; // 1?
-    let mut vbindings = HashMap::new();
-    let mut stack = vec![term_ref];
-    while let Some(term_ref) = stack.pop() {
-        match term_ref {
-            TermRef::AnonVar(ref mut i) => *i = idx,
-            TermRef::Clause(ref mut i, _, ref mut leaves) => {
-                *i = idx;
-                let mut new: Vec<_> = leaves.iter_mut().rev().collect();
-                mem::swap(&mut new, &mut stack);
-                stack.append(&mut new);
-            }
-            TermRef::Cons(ref mut i, ref mut left, ref mut right) => {
-                *i = idx;
-                let mut new = vec![&mut **right, &mut **left];
-                mem::swap(&mut new, &mut stack);
-                stack.append(&mut new);
-            }
-            TermRef::Constant(ref mut i, ..) => *i = idx,
-            TermRef::Var(ref mut i, sym) => {
-                let v_idx = *vbindings.entry(*sym).or_insert(idx);
-                *i = v_idx;
-                if v_idx != idx {
-                    continue;
-                }
-            }
-        }
-        idx += 1;
-    }
-}
-
-pub type Code = Vec<Instr>;
-
-pub trait CompilationTarget<'a> {
+pub trait TermCompilation<'a> {
     type Iterator: Iterator<Item = TermRef<'a>>;
 
-    fn make_iter(_: TermRef<'a>) -> Self::Iterator;
+    // TODO: Use Rust IntoIterator (or Iterator) trait.
+    fn into_iter(_: TermRef<'a>) -> Self::Iterator;
 
-    fn structure(cell_num: usize, pi: (Sym, usize)) -> Self;
-    fn value(cell_num: usize) -> Self;
-    fn variable(cell_num: usize) -> Self;
+    fn structure(pi: (Sym, usize), i: usize) -> Instr;
+    fn value(i: usize) -> Instr;
+    fn variable(i: usize) -> Instr;
+
+    fn arg_value(n: usize, i: usize) -> Instr;
+    fn arg_variable(n: usize, i: usize) -> Instr;
+
+    fn control(term: &'a Term) -> Option<Instr>;
 
     // fn to_constant(_: Level, _: Constant, _: RegType) -> Self;
     // fn to_list(_: Level, _: RegType) -> Self;
@@ -168,70 +276,85 @@ pub trait CompilationTarget<'a> {
     // fn clause_arg_to_instr(_: RegType) -> Self;
 }
 
-fn subterm_to_instr<'a, T>(
-    subterm: TermRef<'a>,
+fn argument_to_instr<'a, T>(
+    term: TermRef<'a>,
     bindings: &mut HashSet<usize>,
-) -> T
+) -> Instr
 where
-    T: CompilationTarget<'a>,
+    T: TermCompilation<'a>,
 {
-    match subterm {
-        TermRef::Constant(cell_num, Constant::Atom(_)) => {
-            if bindings.contains(&cell_num) {
-                T::value(cell_num)
+    match term {
+        TermRef::Constant(_, i, Constant::Atom(_)) => {
+            if bindings.contains(&i) {
+                T::value(i)
             } else {
-                bindings.insert(cell_num);
-                T::variable(cell_num)
+                bindings.insert(i);
+                T::variable(i)
             }
         }
-        TermRef::Var(cell_num, ..) => {
-            if bindings.contains(&cell_num) {
-                T::value(cell_num)
+        TermRef::Var(_, i, ..) | TermRef::AnonVar(_, i) => {
+            if bindings.contains(&i) {
+                T::value(i)
             } else {
-                bindings.insert(cell_num);
-                T::variable(cell_num)
+                bindings.insert(i);
+                T::variable(i)
             }
         }
-        TermRef::Clause(cell_num, ..) => {
-            if bindings.contains(&cell_num) {
-                T::value(cell_num)
+        TermRef::Clause(_, i, ..) => {
+            if bindings.contains(&i) {
+                T::value(i)
             } else {
-                bindings.insert(cell_num);
-                T::variable(cell_num)
+                bindings.insert(i);
+                T::variable(i)
             }
         }
         term => panic!("Unexpected term: {:?}", term),
     }
 }
 
-pub fn compile_target<'a, T>(term: &'a Term) -> Vec<T>
+pub fn compile_term<'a, T>(term: &'a Term) -> Code
 where
-    T: CompilationTarget<'a>,
+    T: TermCompilation<'a>,
 {
-    let mut term_ref0 = into_term_ref(term);
-    update_term_ref_index(&mut term_ref0);
-    let mut target = Vec::<T>::new();
+    let mut term_ref = TermRef::from(term);
+    term_ref.allocate_registers();
+    let mut code = Code::new();
     let mut bindings = HashSet::new();
 
-    for term_ref in T::make_iter(term_ref0) {
+    let iter = T::into_iter(term_ref);
+    for term_ref in iter {
         // eprintln!("term_ref: {:?}", term_ref);
         match term_ref {
-            TermRef::Constant(cell_num, Constant::Atom(atom)) => {
-                bindings.insert(cell_num);
-                target.push(T::structure(cell_num, (*atom, 0)));
+            TermRef::Constant(_, i, Constant::Atom(atom)) => {
+                bindings.insert(i);
+                code.push(T::structure((*atom, 0), i));
             }
-            TermRef::Clause(cell_num, atom, ref terms) => {
-                bindings.insert(cell_num);
-                target.push(T::structure(cell_num, (atom, terms.len())));
+            TermRef::Clause(_, i, atom, ref args) => {
+                bindings.insert(i);
+                code.push(T::structure((atom, args.len()), i));
 
-                for subterm in terms {
-                    target
-                        .push(subterm_to_instr(subterm.clone(), &mut bindings));
+                for arg in args {
+                    code.push(argument_to_instr::<T>(
+                        arg.clone(),
+                        &mut bindings,
+                    ));
                 }
             }
+            TermRef::Var(Some(i), n, _) => {
+                if bindings.contains(&n) {
+                    code.push(T::arg_value(n, i));
+                } else {
+                    bindings.insert(n);
+                    code.push(T::arg_variable(n, i));
+                }
+            }
+            term_ref if false => eprintln!("missing: {:?}", term_ref),
             _ => (), // Everything here have been dealt with.
         }
     }
-
-    target
+    match T::control(term) {
+        Some(instr) => code.push(instr),
+        None => eprintln!("Unexpected term: {:?}", term), // Panic?
+    }
+    code
 }

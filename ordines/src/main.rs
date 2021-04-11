@@ -9,13 +9,13 @@ mod codegen;
 mod instructions;
 mod machine;
 
-use crate::codegen::CompilationTarget;
+use crate::codegen::TermCompilation;
 use crate::instructions::{FactInstruction, QueryInstruction};
 use crate::machine::Machine;
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
-use prolog_parser::Term;
+use prolog_parser::{Constant, Sym, Term};
 
 use std::env;
 use std::io;
@@ -31,7 +31,6 @@ fn main() {
     };
     let mut stream = ast::parsing_stream(read).unwrap();
     let q = m.interner.get_or_intern("?-");
-    let mut program: Option<Vec<_>> = None;
 
     loop {
         let mut parser = m.parser(&mut stream);
@@ -47,30 +46,26 @@ fn main() {
         // parser.reset();
         // println!("Term: {:?}", term);
         m.reset();
+        // eprintln!("{:?}", m);
         match term {
             // No comma and not empty.
             Term::Clause(sym, terms) if sym == q => {
-                let code = match &program {
-                    Some(code) => code,
-                    None => {
-                        eprintln!("First input a program!");
+                let term = terms.first().unwrap();
+                match &term {
+                    Term::Constant(Constant::Atom(_)) | Term::Clause(..) => (),
+                    _ => {
+                        println!("Error: inadmissible query.");
                         continue;
                     }
-                };
-                let term = terms.first().unwrap();
-                let instr = codegen::compile_target::<QueryInstruction>(term);
-                for i in instr.iter() {
-                    m.execute_query(i);
                 }
-                // eprintln!("m: {:?}", m);
-                // eprintln!("Heap: {:?}", m.heap);
-                // m.heap
-                //     .iter()
-                //     .enumerate()
-                //     .for_each(|(i, c)| eprintln!("{} -> {:?}", i, c));
-                for c in code.iter() {
-                    m.execute_fact(c);
-                }
+                let instr = codegen::compile_term::<QueryInstruction>(term);
+                // instr.iter().for_each(|i| eprintln!("{:?}", i));
+                // println!("");
+                m.query(&instr);
+                // eprintln!("Heap:");
+                // m.heap.iter().for_each(|h| eprintln!("{:?}", h));
+                // eprintln!("Registers:");
+                // m.registers.iter().for_each(|r| eprintln!("{:?}", r));
                 if m.fail {
                     println!("false.");
                 } else {
@@ -78,8 +73,24 @@ fn main() {
                 }
             }
             _ => {
-                let instr = codegen::compile_target::<FactInstruction>(&term);
-                program = Some(instr);
+                let pi = match &term {
+                    Term::Constant(Constant::Atom(sym)) => {
+                        clause::Pi::new(*sym, 0)
+                    }
+                    Term::Clause(sym, ref args) => {
+                        clause::Pi::new(*sym, args.len())
+                    }
+                    _ => {
+                        println!("Error: inadmissible fact.");
+                        continue;
+                    }
+                };
+                let mut instr = codegen::compile_term::<FactInstruction>(&term);
+                // instr.iter().for_each(|i| eprintln!("{:?}", i));
+                // println!("");
+                let code_addr = m.codes.len();
+                m.codes.append(&mut instr);
+                m.pi_code.insert(pi, code_addr);
             }
         }
     }

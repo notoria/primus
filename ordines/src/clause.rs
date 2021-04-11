@@ -2,11 +2,28 @@
 use prolog_parser::{Interner, Sym};
 
 /// Predicate Indicator.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Pi(pub Sym, pub usize);
+
+impl Pi {
+    pub fn new(s: Sym, arity: usize) -> Pi {
+        Pi(s, arity)
+    }
+
+    pub fn arity(&self) -> usize {
+        let Pi(_, n) = *self;
+        n
+    }
+}
+
+/*
+/// Predicate Indicator.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Pi {
     Call(usize), // Module: builtins.
-    Func((Sym, Sym), usize), // (Module, Name), Arity.
-                      // System(SystemClause),
+    // The issue of module can be solved once a Prolog loader is written.
+    Func(Sym, usize), // (Module, Name), Arity.
+    // System(SystemClause),
 }
 
 impl Pi {
@@ -14,27 +31,6 @@ impl Pi {
         match *self {
             Pi::Call(n) => n,
             Pi::Func(_, n) => n,
-        }
-    }
-}
-
-/*
-impl Clause {
-    pub fn new(interner: &mut Interner, module: &str, name: &str, arity: usize) -> Clause {
-        let module_sym = interner.get_or_intern(module);
-        match name {
-            "$call" => Clause::CallN(module_sym),
-            _ => {
-                let name_sym = interner.get_or_intern(name);
-                Clause::Func((module_sym, name_sym), arity)
-            }
-        }
-    }
-
-    pub fn name<'a, 'b: 'a>(&'a self, interner: &'b Interner) -> Option<&'a str> {
-        match *self {
-            Clause::Call(_) => Some("$call"),
-            Clause::Func((_, sym), _) => interner.resolve(sym),
         }
     }
 }
