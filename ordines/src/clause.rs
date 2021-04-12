@@ -3,10 +3,10 @@ use prolog_parser::{Interner, Sym};
 
 /// Predicate Indicator.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct Pi(pub Sym, pub usize);
+pub struct Pi<'sym>(pub Sym<'sym>, pub usize);
 
-impl Pi {
-    pub fn new(s: Sym, arity: usize) -> Pi {
+impl<'sym> Pi<'sym> {
+    pub fn new(s: Sym<'sym>, arity: usize) -> Pi {
         Pi(s, arity)
     }
 

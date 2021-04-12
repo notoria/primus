@@ -7,42 +7,42 @@ use crate::machine::{Addr, Machine, Mode};
  */
 
 #[derive(Debug, Clone)]
-pub enum Instr {
+pub enum Instr<'sym> {
     // Choice(ChoiceInstruction),
-    Control(ControlInstruction),
+    Control(ControlInstruction<'sym>),
     // Cut(CutInstruction),
-    Fact(FactInstruction),
+    Fact(FactInstruction<'sym>),
     // Indexing(IndexingInstruction),
-    Query(QueryInstruction),
+    Query(QueryInstruction<'sym>),
 }
 
-impl From<ControlInstruction> for Instr {
-    fn from(instr: ControlInstruction) -> Instr {
+impl<'sym> From<ControlInstruction<'sym>> for Instr<'sym> {
+    fn from(instr: ControlInstruction<'sym>) -> Instr<'sym> {
         Instr::Control(instr)
     }
 }
 
-impl From<FactInstruction> for Instr {
-    fn from(instr: FactInstruction) -> Instr {
+impl<'sym> From<FactInstruction<'sym>> for Instr<'sym> {
+    fn from(instr: FactInstruction<'sym>) -> Instr<'sym> {
         Instr::Fact(instr)
     }
 }
 
-impl From<QueryInstruction> for Instr {
-    fn from(instr: QueryInstruction) -> Instr {
+impl<'sym> From<QueryInstruction<'sym>> for Instr<'sym> {
+    fn from(instr: QueryInstruction<'sym>) -> Instr<'sym> {
         Instr::Query(instr)
     }
 }
 
 #[derive(Debug, Clone)]
-pub enum ControlInstruction {
-    Call(clause::Pi),
+pub enum ControlInstruction<'sym> {
+    Call(clause::Pi<'sym>),
     Proceed,
 }
 
 #[derive(Debug, Clone)]
-pub enum FactInstruction {
-    GetStructure(clause::Pi, usize),
+pub enum FactInstruction<'sym> {
+    GetStructure(clause::Pi<'sym>, usize),
     UnifyVariable(usize),
     UnifyValue(usize),
     GetVariable(usize, usize),
@@ -50,22 +50,21 @@ pub enum FactInstruction {
 }
 
 #[derive(Debug, Clone)]
-pub enum QueryInstruction {
-    PutStructure(clause::Pi, usize),
+pub enum QueryInstruction<'sym> {
+    PutStructure(clause::Pi<'sym>, usize),
     SetVariable(usize),
     SetValue(usize),
     PutVariable(usize, usize),
     PutValue(usize, usize),
 }
 
-
 /*
  * Instructions' definition.
  */
 
-impl Machine {
+impl<'sym> Machine<'sym> {
     // Temporary solution.
-    pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
+    pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr<'sym>]) {
         for instr in instructions.iter() {
             match instr {
                 Instr::Control(instr) => self.execute_control(instr),
@@ -116,7 +115,7 @@ impl Machine {
     // Page 21 of wambook.
     pub fn execute_control<'a, 'b: 'a>(
         &'a mut self,
-        instr: &'b ControlInstruction,
+        instr: &'b ControlInstruction<'sym>,
     ) {
         match *instr {
             ControlInstruction::Call(ref pi) => {
@@ -133,7 +132,7 @@ impl Machine {
     // Page 14 and 23 of wambook.
     pub fn execute_query<'a, 'b: 'a>(
         &'a mut self,
-        instr: &'b QueryInstruction,
+        instr: &'b QueryInstruction<'sym>,
     ) {
         match *instr {
             QueryInstruction::PutStructure(ref pi, i) => {
@@ -167,7 +166,10 @@ impl Machine {
     }
 
     // Page 18 and 23 of wambook.
-    pub fn execute_fact<'a, 'b: 'a>(&'a mut self, instr: &'b FactInstruction) {
+    pub fn execute_fact<'a, 'b: 'a>(
+        &'a mut self,
+        instr: &'b FactInstruction<'sym>,
+    ) {
         match *instr {
             FactInstruction::GetStructure(ref pi0, i) => {
                 let a0 = self.deref(Addr::Reg(i));

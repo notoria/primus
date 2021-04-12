@@ -15,7 +15,7 @@ use crate::machine::Machine;
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
-use prolog_parser::{Constant, Sym, Term};
+use prolog_parser::{Constant, Interner, Sym, Term};
 
 use std::env;
 use std::io;
@@ -23,23 +23,31 @@ use std::io::{Cursor, Read};
 
 fn main() {
     let args: Vec<_> = env::args().collect();
-    let mut m = Machine::new();
+    let interner = Interner::new();
+    let mut m = Machine::new(&interner);
     let read: Box<dyn Read> = if let Some(text) = args.get(1) {
         Box::new(Cursor::new(text))
     } else {
         Box::new(io::stdin())
     };
     let mut stream = ast::parsing_stream(read).unwrap();
-    let q = m.interner.get_or_intern("?-");
 
     loop {
-        let mut parser = m.parser(&mut stream);
-        let term = match parser.read_term() {
-            Ok(term) => term,
-            Err(ast::ParserError::UnexpectedEof) => break,
-            Err(e) => {
-                eprintln!("Error: {:?}", e);
-                break;
+        // let mut parser = m.parser(&mut stream);
+        let term = {
+            let mut parser = Parser::new(
+                &interner,
+                &mut stream,
+                m.flags.lexer,
+                &m.ops,
+            );
+            match parser.read_term() {
+                Ok(term) => term,
+                Err(ast::ParserError::UnexpectedEof) => break,
+                Err(e) => {
+                    eprintln!("Error: {:?}", e);
+                    break;
+                }
             }
         };
         // println!("parser: {:?}", parser);
@@ -49,7 +57,7 @@ fn main() {
         // eprintln!("{:?}", m);
         match term {
             // No comma and not empty.
-            Term::Clause(sym, terms) if sym == q => {
+            Term::Clause(sym, terms) if sym == "?-" => {
                 let term = terms.first().unwrap();
                 match &term {
                     Term::Constant(Constant::Atom(_)) | Term::Clause(..) => (),
@@ -66,6 +74,7 @@ fn main() {
                 // m.heap.iter().for_each(|h| eprintln!("{:?}", h));
                 // eprintln!("Registers:");
                 // m.registers.iter().for_each(|r| eprintln!("{:?}", r));
+                // println!("");
                 if m.fail {
                     println!("false.");
                 } else {

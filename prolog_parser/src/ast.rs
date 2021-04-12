@@ -1,7 +1,7 @@
 use ordered_float::*;
 use prolog_integer::{PInteger, PRational};
 
-use crate::interner::{Interner, Sym};
+use crate::interner::Sym;
 use crate::put_back_n::*;
 
 // use std::fmt;
@@ -413,8 +413,8 @@ impl Hash for SharedOpDesc {
 // */
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Constant {
-    Atom(Sym),
+pub enum Constant<'sym> {
+    Atom(Sym<'sym>),
     Char(char),
     EmptyList,
     Fixnum(isize),
@@ -487,16 +487,16 @@ impl Constant {
 // */
 
 #[derive(Debug, PartialEq, Eq, Clone)]
-pub enum Term {
+pub enum Term<'sym> {
     AnonVar,
-    Clause(Sym, Vec<Term>),
+    Clause(Sym<'sym>, Vec<Term<'sym>>),
     // Clause(Sym, Box<[Term]>),
-    Cons(Box<Term>, Box<Term>),
-    Constant(Constant),
-    Var(Sym),
+    Cons(Box<Term<'sym>>, Box<Term<'sym>>),
+    Constant(Constant<'sym>),
+    Var(Sym<'sym>),
 }
 
-impl Term {
+impl<'sym> Term<'sym> {
     /*
     pub fn shared_op_desc(&self) -> Option<SharedOpDesc> {
         match *self {
@@ -507,14 +507,14 @@ impl Term {
     }
     // */
 
-    pub fn try_into_constant(self) -> Result<Constant, &'static str> {
+    pub fn try_into_constant(self) -> Result<Constant<'sym>, &'static str> {
         match self {
             Term::Constant(c) => Ok(c),
             _ => Err("cannot convert into a constant"),
         }
     }
 
-    pub fn args(&self) -> Option<&[Term]> {
+    pub fn args(&self) -> Option<&[Term<'sym>]> {
         match *self {
             Term::Clause(_, ref args) => {
                 if args.is_empty() {
@@ -527,7 +527,7 @@ impl Term {
         }
     }
 
-    pub fn set_name(&mut self, new_name: Sym) {
+    pub fn set_name(&mut self, new_name: Sym<'sym>) {
         match *self {
             Term::Constant(Constant::Atom(ref mut atom))
             | Term::Clause(ref mut atom, ..) => *atom = new_name,
@@ -535,7 +535,7 @@ impl Term {
         }
     }
 
-    pub fn name(&self) -> Option<Sym> {
+    pub fn name(&self) -> Option<Sym<'sym>> {
         match *self {
             Term::Constant(Constant::Atom(ref atom))
             | Term::Clause(ref atom, ..) => Some(atom.clone()),
@@ -594,34 +594,26 @@ impl<'a, 'b> CompositeOp<'a, 'b> {
 }
 // */
 
-fn unfold_by_str_once(
-    interner: &Interner,
-    term: &mut Term,
+fn unfold_by_str_once<'sym>(
+    term: &mut Term<'sym>,
     s: &str,
-) -> Option<(Term, Term)> {
+) -> Option<(Term<'sym>, Term<'sym>)> {
     if let Term::Clause(atom, ref mut subterms) = *term {
-        match interner.resolve(atom) {
-            Some(atom) if atom == s && subterms.len() == 2 => {
-                let snd = subterms.pop().unwrap();
-                let fst = subterms.pop().unwrap();
+        if atom == s && subterms.len() == 2 {
+            let snd = subterms.pop().unwrap();
+            let fst = subterms.pop().unwrap();
 
-                return Some((fst, snd));
-            }
-            Some(_) | None => (),
+            return Some((fst, snd));
         }
     }
 
     None
 }
 
-pub fn unfold_by_str(
-    interner: &Interner,
-    mut term: Term,
-    s: &str,
-) -> Vec<Term> {
+pub fn unfold_by_str<'sym>(mut term: Term<'sym>, s: &str) -> Vec<Term<'sym>> {
     let mut terms = vec![];
 
-    while let Some((fst, snd)) = unfold_by_str_once(interner, &mut term, s) {
+    while let Some((fst, snd)) = unfold_by_str_once(&mut term, s) {
         terms.push(fst);
         term = snd;
     }

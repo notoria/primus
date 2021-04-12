@@ -12,6 +12,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::io::Read;
 use std::mem;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy)]
 pub enum Mode {
@@ -50,14 +51,14 @@ impl PartialEq for Addr {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Cell {
+pub enum Cell<'sym> {
     // Atom(Sym),
     Ref(Addr),
     Str(usize), // Always stored on the heap.
-    StrFunc(clause::Pi),
+    StrFunc(clause::Pi<'sym>),
 }
 
-impl Cell {
+impl<'sym> Cell<'sym> {
     pub fn is_ref(&self) -> bool {
         if let Cell::Ref(_) = *self {
             true
@@ -67,22 +68,23 @@ impl Cell {
     }
 }
 
-pub type Heap = Vec<Cell>;
-pub type Registers = Vec<Cell>;
-pub type Code = Vec<Instr>;
+pub type Heap<'a> = Vec<Cell<'a>>;
+pub type Registers<'a> = Vec<Cell<'a>>;
+pub type Code<'a> = Vec<Instr<'a>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
-    lexer: LexerFlags,
+    pub lexer: LexerFlags,
 }
 
 #[derive(Debug, Clone)]
-pub struct Machine {
-    pub interner: Interner,
+pub struct Machine<'sym> {
+    interner: &'sym Interner<'sym>,
+    // pub interner: Rc<Interner<'sym>>, // Not clone.
     pub flags: Flags,
-    pub ops: Ops,
-    pub codes: Vec<Instr>,
-    pub pi_code: HashMap<clause::Pi, usize>,
+    pub ops: Ops<'sym>,
+    pub codes: Vec<Instr<'sym>>,
+    pub pi_code: HashMap<clause::Pi<'sym>, usize>,
 
     pub h: usize,
     /// A global register that contains at all times the heap address of the
@@ -94,16 +96,16 @@ pub struct Machine {
     // `loader` (?) and `toplevel`.
     pub p: Option<usize>,
     pub fail: bool,
-    pub heap: Heap,
+    pub heap: Heap<'sym>,
     pub mode: Mode,
-    pub registers: Registers,
+    pub registers: Registers<'sym>,
 }
 
-impl Machine {
-    pub fn new() -> Machine {
-        let mut interner = Interner::new();
-        let mut ops = ops::default_ops(&mut interner);
-        let sym = interner.get_or_intern("?-");
+impl<'sym> Machine<'sym> {
+    pub fn new(interner: &'sym Interner<'sym>) -> Machine<'sym> {
+        // let mut interner = Interner::new();
+        let mut ops = ops::default_ops(interner);
+        let sym = interner.intern_str("?-");
         ops.insert((sym, Fixity::Pre), (1200, Specifier::FX));
 
         let registers =
@@ -124,13 +126,6 @@ impl Machine {
             mode: Mode::Write,
             registers,
         }
-    }
-
-    pub fn parser<'b, 'a: 'b, R: Read>(
-        &'a mut self,
-        stream: &'b mut ParsingStream<R>,
-    ) -> Parser<'b, R> {
-        Parser::new(&mut self.interner, stream, self.flags.lexer, &self.ops)
     }
 
     pub fn reset(&mut self) {
@@ -173,7 +168,7 @@ impl Machine {
     }
 
     // Page 16 of the wambook.
-    pub(crate) fn store(&self, a0: Addr) -> &Cell {
+    pub(crate) fn store(&self, a0: Addr) -> &Cell<'sym> {
         match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
@@ -243,3 +238,12 @@ impl Machine {
         self.pi_code.get(pi).cloned()
     }
 }
+
+/*
+    pub fn parser<'read, 'sym: 'read, R: Read>(
+        &'read mut self,
+        stream: &'read mut ParsingStream<R>,
+    ) -> Parser<'read, 'sym, R> {
+        Parser::new(&self.interner, stream, self.flags.lexer, &self.ops)
+    }
+// */

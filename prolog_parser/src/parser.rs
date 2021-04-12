@@ -48,8 +48,8 @@ struct TokenDesc {
     spec: ExSpecifier,
 }
 
-pub fn get_clause_spec(
-    name: Sym,
+pub fn get_clause_spec<'sym>(
+    name: Sym<'sym>,
     arity: usize,
     ops: &Ops,
 ) -> Option<(Priority, Specifier)> {
@@ -77,11 +77,7 @@ pub fn get_clause_spec(
     None
 }
 
-pub fn get_desc(
-    interner: &Interner,
-    name: Sym,
-    ops: &Ops,
-) -> Option<Vec<OpDesc>> {
+pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
     let mut list = Vec::with_capacity(2);
 
     if let Some((pri, spec)) = ops.get(&(name.clone(), Fixity::Pre)).cloned() {
@@ -94,7 +90,7 @@ pub fn get_desc(
                 post: 0,
                 spec: ExSpecifier::Specifier(spec),
             })
-        } else if interner.resolve(name).unwrap() == "-" {
+        } else if name == "-" {
             // op_desc.spec |= NEGATIVE_SIGN;
             list.push(OpDesc {
                 pre: 0,
@@ -226,17 +222,17 @@ pub struct OpDesc {
 }
 
 #[derive(Debug)]
-pub struct Parser<'a, R: Read> {
-    lexer: Lexer<'a, R>,
-    tokens: Vec<Token>,
+pub struct Parser<'read, 'sym: 'read, R: Read> {
+    lexer: Lexer<'read, 'sym, R>,
+    tokens: Vec<Token<'sym>>,
     stack: Vec<TokenDesc>,
-    terms: Vec<Term>,
-    ops: &'a Ops,
+    terms: Vec<Term<'sym>>,
+    ops: &'read Ops<'sym>,
 }
 
-fn read_tokens<'a, R: Read>(
-    lexer: &mut Lexer<'a, R>,
-) -> Result<Vec<Token>, ParserError> {
+fn read_tokens<'read, 'sym: 'read, R: Read>(
+    lexer: &mut Lexer<'read, 'sym, R>,
+) -> Result<Vec<Token<'sym>>, ParserError> {
     let mut tokens = vec![];
 
     loop {
@@ -255,12 +251,12 @@ fn read_tokens<'a, R: Read>(
     Ok(tokens)
 }
 
-impl<'a, R: Read> Parser<'a, R> {
+impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
     pub fn new(
-        interner: &'a mut Interner,
-        stream: &'a mut ParsingStream<R>,
+        interner: &'sym Interner<'sym>,
+        stream: &'read mut ParsingStream<R>,
         flags: LexerFlags,
-        ops: &'a Ops,
+        ops: &'read Ops<'sym>,
     ) -> Self {
         Parser {
             lexer: Lexer::new(interner, flags, stream),
@@ -282,34 +278,34 @@ impl<'a, R: Read> Parser<'a, R> {
     }
 
     #[inline]
-    pub fn get_interner(&self) -> Interner {
-        self.lexer.interner.clone()
+    pub fn get_interner(&self) -> &'sym Interner<'sym> {
+        self.lexer.interner
     }
 
     #[inline]
-    pub fn set_interner(&'a mut self, interner: &'a mut Interner) {
+    pub fn set_interner(&'read mut self, interner: &'sym Interner<'sym>) {
         self.lexer.interner = interner;
     }
 
     fn get_term_name(
         &mut self,
         td: TokenDesc,
-    ) -> Option<(Sym, Option<(Priority, Specifier)>)> {
+    ) -> Option<(Sym<'sym>, Option<(Priority, Specifier)>)> {
         match td.tt {
             TokenType::HeadTailSeparator => {
-                let atom = self.lexer.interner.get_or_intern(Atom::from("|"));
+                let atom = self.lexer.interner.intern(Atom::from("|"));
                 Some((
                     atom,
                     Some((td.priority, td.spec.get_specifier().unwrap())),
                 ))
             }
             TokenType::Comma => {
-                let atom = self.lexer.interner.get_or_intern(Atom::from(","));
+                let atom = self.lexer.interner.intern(Atom::from(","));
                 Some((atom, Some((1000, Specifier::XFY))))
             }
             TokenType::Term => match self.terms.pop() {
                 Some(Term::Constant(Constant::Atom(sym))) => {
-                    let _op_desc = get_desc(self.lexer.interner, sym, self.ops);
+                    let _op_desc = get_desc(sym, self.ops);
                     // eprintln!("{:?} {:?}, {:?}", td, op_desc, self.lexer.interner.resolve(sym));
                     Some((
                         sym,
@@ -373,7 +369,7 @@ impl<'a, R: Read> Parser<'a, R> {
 
     fn promote_atom_op(
         &mut self,
-        atom: Sym,
+        atom: Sym<'sym>,
         priority: Priority,
         assoc: ExSpecifier,
         _op: Option<(Priority, Specifier)>,
@@ -388,7 +384,12 @@ impl<'a, R: Read> Parser<'a, R> {
         });
     }
 
-    fn shift(&mut self, token: Token, priority: Priority, spec: ExSpecifier) {
+    fn shift(
+        &mut self,
+        token: Token<'sym>,
+        priority: Priority,
+        spec: ExSpecifier,
+    ) {
         let tt = match token {
             Token::Constant(Constant::String(s))
                 if self.lexer.flags.double_quotes.is_codes() =>
@@ -410,8 +411,7 @@ impl<'a, R: Read> Parser<'a, R> {
                 TokenType::Term
             }
             Token::Var(sym) => {
-                let v = self.lexer.interner.resolve(sym).unwrap();
-                if v == "_" {
+                if sym == "_" {
                     self.terms.push(Term::AnonVar);
                 } else {
                     self.terms.push(Term::Var(sym));
@@ -589,7 +589,7 @@ impl<'a, R: Read> Parser<'a, R> {
                         self.terms
                             .push(Term::Cons(Box::new(head), Box::new(tail)));
                     } else {
-                        let id = self.lexer.interner.get_or_intern(atom);
+                        let id = self.lexer.interner.intern(atom);
                         // TODO: Inspect this.
                         let _spec =
                             get_clause_spec(id, subterms.len(), self.ops);
@@ -635,12 +635,8 @@ impl<'a, R: Read> Parser<'a, R> {
                  * an operator, so expand the
                  * terms it compacted out again. */
                 match (term.name(), term.arity()) {
-                    (Some(name), 2)
-                        if self.lexer.interner.resolve(name).unwrap()
-                            == "," =>
-                    {
-                        let terms =
-                            unfold_by_str(self.lexer.interner, term, ",");
+                    (Some(name), 2) if name == "," => {
+                        let terms = unfold_by_str(term, ",");
                         let arity = terms.len() - 1;
 
                         self.terms.extend(terms.into_iter());
@@ -766,7 +762,7 @@ impl<'a, R: Read> Parser<'a, R> {
                 td.priority = 0;
                 td.spec = ExSpecifier::Term;
 
-                let atom = self.lexer.interner.get_or_intern(Atom::from("{}"));
+                let atom = self.lexer.interner.intern(Atom::from("{}"));
                 let term = Term::Constant(Constant::Atom(atom));
                 self.terms.push(term);
                 return Ok(true);
@@ -798,7 +794,7 @@ impl<'a, R: Read> Parser<'a, R> {
                         };
 
                         self.terms.push(Term::Clause(
-                            self.lexer.interner.get_or_intern(Atom::from("{}")),
+                            self.lexer.interner.intern(Atom::from("{}")),
                             vec![term],
                         ));
 
@@ -832,7 +828,7 @@ impl<'a, R: Read> Parser<'a, R> {
                     }
 
                     if let Some(atom) = sep_to_atom(self.stack[idx].tt) {
-                        let atom = self.lexer.interner.get_or_intern(atom);
+                        let atom = self.lexer.interner.intern(atom);
                         self.terms.push(Term::Constant(Constant::Atom(atom)));
                     }
 
@@ -846,13 +842,11 @@ impl<'a, R: Read> Parser<'a, R> {
         }
     }
 
-    fn shift_op(&mut self, name: Sym) -> Result<bool, ParserError> {
+    fn shift_op(&mut self, name: Sym<'sym>) -> Result<bool, ParserError> {
         // TODO: Make sure it's correct.
         // Order: Pre, Post, In.
         // eprintln!("neg: {:?} {:?}", name, self.lexer.interner.resolve(name));
-        if let Some(mut ops) =
-            get_desc(self.lexer.interner, name.clone(), self.ops)
-        {
+        if let Some(mut ops) = get_desc(name.clone(), self.ops) {
             // eprintln!("ops: {:?}", ops);
             let is_neg = ops.iter().any(|op| op.spec.is_negate());
             // eprintln!("neg: {}", is_neg);
@@ -938,16 +932,21 @@ impl<'a, R: Read> Parser<'a, R> {
                 }
             } else {
                 // eprintln!("only here");
-                let (op, pri_spec): (_, Option<(Priority, _)>) = match (inf_post_op.pop(), pre_op.pop()) {
-                    (Some(op), _) => {
-                        let pri = op.inf + op.post;
-                        (op, Some((pri, (op.spec.get_specifier().unwrap()))))
-                    }
-                    (None, Some(op)) => {
-                        (op, Some((op.pre, op.spec.get_specifier().unwrap())))
-                    }
-                    (None, None) => panic!(),
-                };
+                let (op, pri_spec): (_, Option<(Priority, _)>) =
+                    match (inf_post_op.pop(), pre_op.pop()) {
+                        (Some(op), _) => {
+                            let pri = op.inf + op.post;
+                            (
+                                op,
+                                Some((pri, (op.spec.get_specifier().unwrap()))),
+                            )
+                        }
+                        (None, Some(op)) => (
+                            op,
+                            Some((op.pre, op.spec.get_specifier().unwrap())),
+                        ),
+                        (None, None) => panic!(),
+                    };
                 /*
                 let op = inf_post_op.pop().unwrap();
                 let pri_spec = self
@@ -1076,9 +1075,7 @@ impl<'a, R: Read> Parser<'a, R> {
 
     fn atomize_constant(&self, c: &Constant) -> Option<Atom> {
         match *c {
-            Constant::Atom(id) => {
-                Some(self.lexer.interner.resolve(id).unwrap().to_string())
-            }
+            Constant::Atom(id) => Some(Atom::from(id)),
             Constant::Char(c) => Some(Atom::from(c.to_string())),
             Constant::EmptyList => Some(Atom::from("[]")),
             _ => None,
@@ -1093,7 +1090,7 @@ impl<'a, R: Read> Parser<'a, R> {
     ) where
         N: std::fmt::Debug,
         Negator: Fn(N) -> N,
-        ToConstant: Fn(N) -> Constant,
+        ToConstant: Fn(N) -> Constant<'sym>,
     {
         // eprintln!("negate_number: {:?}", n);
         if let Some(desc) = self.stack.last().cloned() {
@@ -1102,8 +1099,7 @@ impl<'a, R: Read> Parser<'a, R> {
                 // eprintln!("term: {:?}", term);
                 match term {
                     Term::Constant(Constant::Atom(name))
-                        if self.lexer.interner.resolve(name).unwrap()
-                            == "-"
+                        if name == "-"
                             && (desc.spec.is_prefix()
                                 || desc.spec.is_negate()) =>
                     {
@@ -1125,7 +1121,7 @@ impl<'a, R: Read> Parser<'a, R> {
         self.shift(Token::Constant(constr(n)), 0, ExSpecifier::Term);
     }
 
-    fn shift_token(&mut self, token: Token) -> Result<(), ParserError> {
+    fn shift_token(&mut self, token: Token<'sym>) -> Result<(), ParserError> {
         use std::fmt::Debug;
         use std::ops::Neg;
 
@@ -1156,7 +1152,7 @@ impl<'a, R: Read> Parser<'a, R> {
             ),
             Token::Constant(c) => {
                 if let Some(atom) = self.atomize_constant(&c) {
-                    let atom_id = self.lexer.interner.get_or_intern(atom);
+                    let atom_id = self.lexer.interner.intern(atom);
                     if !self.shift_op(atom_id)? {
                         self.shift(Token::Constant(c), 0, ExSpecifier::Term);
                     }
@@ -1207,23 +1203,21 @@ impl<'a, R: Read> Parser<'a, R> {
                 /* '|' as an operator must have priority > 1000 and can only be infix.
                  * See: http://www.complang.tuwien.ac.at/ulrich/iso-prolog/dtc2#Res_A78
                  */
-                let atom_id =
-                    self.lexer.interner.get_or_intern(Atom::from("|"));
-                let (priority, spec) =
-                    get_desc(self.lexer.interner, atom_id, self.ops)
-                        .map(|ops| {
-                            ops.into_iter()
-                                .filter_map(|OpDesc { inf, spec, .. }| {
-                                    if inf > 0 {
-                                        Some((inf as Priority, spec))
-                                    } else {
-                                        None
-                                    }
-                                })
-                                .next()
-                                .unwrap_or((1000, ExSpecifier::Delimiter))
-                        })
-                        .unwrap_or((1000, ExSpecifier::Delimiter));
+                let atom_id = self.lexer.interner.intern(Atom::from("|"));
+                let (priority, spec) = get_desc(atom_id, self.ops)
+                    .map(|ops| {
+                        ops.into_iter()
+                            .filter_map(|OpDesc { inf, spec, .. }| {
+                                if inf > 0 {
+                                    Some((inf as Priority, spec))
+                                } else {
+                                    None
+                                }
+                            })
+                            .next()
+                            .unwrap_or((1000, ExSpecifier::Delimiter))
+                    })
+                    .unwrap_or((1000, ExSpecifier::Delimiter));
 
                 self.reduce_op(priority);
                 self.shift(Token::HeadTailSeparator, priority, spec);
@@ -1259,7 +1253,7 @@ impl<'a, R: Read> Parser<'a, R> {
         self.lexer.eof()
     }
 
-    pub fn read_term(&mut self) -> Result<Term, ParserError> {
+    pub fn read_term(&mut self) -> Result<Term<'sym>, ParserError> {
         self.tokens = read_tokens(&mut self.lexer)?;
 
         while let Some(token) = self.tokens.pop() {
@@ -1293,7 +1287,7 @@ impl<'a, R: Read> Parser<'a, R> {
         }
     }
 
-    pub fn read(&mut self) -> Result<Vec<Term>, ParserError> {
+    pub fn read(&mut self) -> Result<Vec<Term<'sym>>, ParserError> {
         let mut terms = Vec::new();
 
         loop {

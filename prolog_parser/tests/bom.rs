@@ -1,9 +1,9 @@
 extern crate prolog_parser;
 
-use prolog_parser::{Constant, Interner};
 use prolog_parser::ast;
 use prolog_parser::ast::ParserError;
 use prolog_parser::lexer::{Lexer, LexerFlags, Token};
+use prolog_parser::{Constant, Interner};
 
 #[test]
 fn valid_token() {

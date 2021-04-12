@@ -34,9 +34,9 @@ macro_rules! consume_chars_with {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Token {
-    Constant(Constant),
-    Var(Sym),
+pub enum Token<'sym> {
+    Constant(Constant<'sym>),
+    Var(Sym<'sym>),
     Open,              // '('
     OpenCT,            // '('
     Close,             // ')'
@@ -101,15 +101,16 @@ impl Default for DoubleQuotes {
     }
 }
 
-pub struct Lexer<'a, R: Read> {
-    pub(crate) interner: &'a mut Interner,
-    pub(crate) reader: &'a mut ParsingStream<R>,
+pub struct Lexer<'read, 'sym: 'read, R: Read> {
+    pub(crate) interner: &'sym Interner<'sym>,
+    pub(crate) reader: &'read mut ParsingStream<R>,
     pub(crate) flags: LexerFlags,
     pub(crate) line_num: usize,
     pub(crate) col_num: usize,
 }
 
-impl<'a, R: Read> fmt::Debug for Lexer<'a, R> {
+impl<'read, 'sym: 'read, R: Read> fmt::Debug for Lexer<'read, 'sym, R> {
+    // impl<'read, R: Read> fmt::Debug for Lexer<'read, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Lexer")
             .field("interner", &self.interner)
@@ -121,11 +122,11 @@ impl<'a, R: Read> fmt::Debug for Lexer<'a, R> {
     }
 }
 
-impl<'a, R: Read> Lexer<'a, R> {
+impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
     pub fn new(
-        interner: &'a mut Interner,
+        interner: &'sym Interner<'sym>,
         flags: LexerFlags,
-        src: &'a mut ParsingStream<R>,
+        src: &'read mut ParsingStream<R>,
     ) -> Self {
         Lexer {
             interner,
@@ -482,7 +483,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         }
     }
 
-    fn hexadecimal_constant(&mut self) -> Result<Token, ParserError> {
+    fn hexadecimal_constant(&mut self) -> Result<Token<'sym>, ParserError> {
         self.skip_char()?;
 
         if hexadecimal_digit_char!(self.lookahead_char()?) {
@@ -510,7 +511,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         }
     }
 
-    fn octal_constant(&mut self) -> Result<Token, ParserError> {
+    fn octal_constant(&mut self) -> Result<Token<'sym>, ParserError> {
         self.skip_char()?;
 
         if octal_digit_char!(self.lookahead_char()?) {
@@ -538,7 +539,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         }
     }
 
-    fn binary_constant(&mut self) -> Result<Token, ParserError> {
+    fn binary_constant(&mut self) -> Result<Token<'sym>, ParserError> {
         self.skip_char()?;
 
         if binary_digit_char!(self.lookahead_char()?) {
@@ -566,7 +567,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         }
     }
 
-    fn variable_token(&mut self) -> Result<Token, ParserError> {
+    fn variable_token(&mut self) -> Result<Token<'sym>, ParserError> {
         let mut s = String::new();
         s.push(self.skip_char()?);
 
@@ -574,11 +575,11 @@ impl<'a, R: Read> Lexer<'a, R> {
             s.push(self.skip_char()?);
         }
 
-        let sym = self.interner.get_or_intern(Var::from(s.trim()));
+        let sym = self.interner.intern(Var::from(s.trim()));
         Ok(Token::Var(sym))
     }
 
-    fn name_token(&mut self, ch: char) -> Result<Token, ParserError> {
+    fn name_token(&mut self, ch: char) -> Result<Token<'sym>, ParserError> {
         let mut token = String::new();
 
         match ch {
@@ -632,12 +633,12 @@ impl<'a, R: Read> Lexer<'a, R> {
         if token.as_str() == "[]" {
             Ok(Token::Constant(Constant::EmptyList))
         } else {
-            let atom = self.interner.get_or_intern(Atom::from(token));
+            let atom = self.interner.intern(Atom::from(token));
             Ok(Token::Constant(Constant::Atom(atom)))
         }
     }
 
-    fn vacate_with_float(&mut self, mut token: String) -> Token {
+    fn vacate_with_float(&mut self, mut token: String) -> Token<'sym> {
         self.return_char(token.pop().unwrap());
 
         let result =
@@ -645,7 +646,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         Token::Constant(Constant::Float(result))
     }
 
-    pub fn number_token(&mut self) -> Result<Token, ParserError> {
+    pub fn number_token(&mut self) -> Result<Token<'sym>, ParserError> {
         let mut token = String::new();
 
         token.push(self.skip_char()?);
@@ -946,7 +947,7 @@ impl<'a, R: Read> Lexer<'a, R> {
         Ok(layout_inserted)
     }
 
-    pub fn next_token(&mut self) -> Result<Token, ParserError> {
+    pub fn next_token(&mut self) -> Result<Token<'sym>, ParserError> {
         let layout_inserted = self.scan_for_layout()?;
         let cr = self.lookahead_char();
 
@@ -1026,7 +1027,7 @@ impl<'a, R: Read> Lexer<'a, R> {
                     let s = self.char_code_list_token()?;
 
                     if let DoubleQuotes::Atom = self.flags.double_quotes {
-                        let atom = self.interner.get_or_intern(Atom::from(s));
+                        let atom = self.interner.intern(Atom::from(s));
                         return Ok(Token::Constant(Constant::Atom(atom)));
                     } else {
                         let s = Rc::new(s);

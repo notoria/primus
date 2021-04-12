@@ -3,25 +3,25 @@ use crate::interner::{Interner, Sym};
 
 use std::collections::HashMap;
 
-pub type Ops = HashMap<(Sym, Fixity), (Priority, Specifier)>;
+pub type Ops<'sym> = HashMap<(Sym<'sym>, Fixity), (Priority, Specifier)>;
 
-pub fn default_ops(interner: &mut Interner) -> Ops {
+pub fn default_ops<'sym>(interner: &'sym Interner<'sym>) -> Ops<'sym> {
     let mut ops = Ops::new();
 
     ops.insert(
-        (interner.get_or_intern(Atom::from(":-")), Fixity::In),
+        (interner.intern(Atom::from(":-")), Fixity::In),
         (1200, Specifier::XFX),
     );
     ops.insert(
-        (interner.get_or_intern(Atom::from(":-")), Fixity::Pre),
+        (interner.intern(Atom::from(":-")), Fixity::Pre),
         (1200, Specifier::FX),
     );
     ops.insert(
-        (interner.get_or_intern(Atom::from("?-")), Fixity::Pre),
+        (interner.intern(Atom::from("?-")), Fixity::Pre),
         (1200, Specifier::FX),
     );
     ops.insert(
-        (interner.get_or_intern(Atom::from(",")), Fixity::In),
+        (interner.intern(Atom::from(",")), Fixity::In),
         (1000, Specifier::XFY),
     );
 

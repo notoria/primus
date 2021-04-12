@@ -12,17 +12,22 @@ use std::mem;
 use std::vec;
 
 #[derive(Debug, Clone)]
-pub enum TermRef<'a> {
+pub enum TermRef<'term, 'sym: 'term> {
     // Is argument and which, register number.
     AnonVar(Option<usize>, usize),
-    Clause(Option<usize>, usize, Sym, Vec<TermRef<'a>>),
-    Cons(Option<usize>, usize, Box<TermRef<'a>>, Box<TermRef<'a>>),
-    Constant(Option<usize>, usize, &'a Constant),
-    Var(Option<usize>, usize, Sym),
+    Clause(Option<usize>, usize, Sym<'sym>, Vec<TermRef<'term, 'sym>>),
+    Cons(
+        Option<usize>,
+        usize,
+        Box<TermRef<'term, 'sym>>,
+        Box<TermRef<'term, 'sym>>,
+    ),
+    Constant(Option<usize>, usize, &'term Constant<'sym>),
+    Var(Option<usize>, usize, Sym<'sym>),
 }
 
-impl<'a> TermRef<'a> {
-    pub(crate) fn symbol(&self) -> Option<Sym> {
+impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
+    pub(crate) fn symbol(&self) -> Option<Sym<'sym>> {
         match *self {
             TermRef::Clause(_, _, sym, ..) => Some(sym),
             TermRef::Constant(_, _, Constant::Atom(sym)) => Some(*sym),
@@ -152,8 +157,8 @@ impl<'a> TermRef<'a> {
     }
 }
 
-impl<'a> From<&'a Term> for TermRef<'a> {
-    fn from(term: &Term) -> TermRef<'_> {
+impl<'term, 'sym: 'term> From<&'term Term<'sym>> for TermRef<'term, 'sym> {
+    fn from(term: &'term Term<'sym>) -> TermRef<'term, 'sym> {
         match term {
             Term::AnonVar => TermRef::AnonVar(None, 0),
             Term::Clause(sym, args) => {
@@ -204,9 +209,11 @@ impl<'a> Iterator for BreadthFirstWalker<'a> {
 // */
 
 #[allow(dead_code)]
-fn pre_order_tree_walk<'a, 't: 'a, F>(f: &mut F, term: &'a TermRef<'t>)
-where
-    F: FnMut(&'a TermRef<'t>),
+fn pre_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
+    f: &mut F,
+    term: &'a TermRef<'term, 'sym>,
+) where
+    F: FnMut(&'a TermRef<'term, 'sym>),
 {
     f(term);
     match term {
@@ -221,9 +228,11 @@ where
 }
 
 #[allow(dead_code)]
-fn post_order_tree_walk<'a, 't: 'a, F>(f: &mut F, term: &'a TermRef<'t>)
-where
-    F: FnMut(&'a TermRef<'t>),
+fn post_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
+    f: &mut F,
+    term: &'a TermRef<'term, 'sym>,
+) where
+    F: FnMut(&'a TermRef<'term, 'sym>),
 {
     match term {
         TermRef::AnonVar(..) => (),
@@ -237,20 +246,20 @@ where
     f(term);
 }
 
-pub trait TermCompilation<'a> {
-    type Iterator: Iterator<Item = TermRef<'a>>;
+pub trait TermCompilation<'term, 'sym: 'term> {
+    type Iterator: Iterator<Item = TermRef<'term, 'sym>>;
 
     // TODO: Use Rust IntoIterator (or Iterator) trait.
-    fn into_iter(_: TermRef<'a>) -> Self::Iterator;
+    fn into_iter(_: TermRef<'term, 'sym>) -> Self::Iterator;
 
-    fn structure(pi: (Sym, usize), i: usize) -> Instr;
-    fn value(i: usize) -> Instr;
-    fn variable(i: usize) -> Instr;
+    fn structure(pi: (Sym<'sym>, usize), i: usize) -> Instr<'sym>;
+    fn value(i: usize) -> Instr<'sym>;
+    fn variable(i: usize) -> Instr<'sym>;
 
-    fn arg_value(n: usize, i: usize) -> Instr;
-    fn arg_variable(n: usize, i: usize) -> Instr;
+    fn arg_value(n: usize, i: usize) -> Instr<'sym>;
+    fn arg_variable(n: usize, i: usize) -> Instr<'sym>;
 
-    fn control(term: &'a Term) -> Option<Instr>;
+    fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>>;
 
     // fn to_constant(_: Level, _: Constant, _: RegType) -> Self;
     // fn to_list(_: Level, _: RegType) -> Self;
@@ -276,12 +285,12 @@ pub trait TermCompilation<'a> {
     // fn clause_arg_to_instr(_: RegType) -> Self;
 }
 
-fn argument_to_instr<'a, T>(
-    term: TermRef<'a>,
+fn argument_to_instr<'term, 'sym: 'term, T>(
+    term: TermRef<'term, 'sym>,
     bindings: &mut HashSet<usize>,
-) -> Instr
+) -> Instr<'sym>
 where
-    T: TermCompilation<'a>,
+    T: TermCompilation<'term, 'sym>,
 {
     match term {
         TermRef::Constant(_, i, Constant::Atom(_)) => {
@@ -312,9 +321,11 @@ where
     }
 }
 
-pub fn compile_term<'a, T>(term: &'a Term) -> Code
+pub fn compile_term<'term, 'sym: 'term, T>(
+    term: &'term Term<'sym>,
+) -> Code<'sym>
 where
-    T: TermCompilation<'a>,
+    T: TermCompilation<'term, 'sym>,
 {
     let mut term_ref = TermRef::from(term);
     term_ref.allocate_registers();
