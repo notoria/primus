@@ -47,11 +47,11 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
 
     fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>> {
         match term {
-            Term::Constant(Constant::Atom(sym)) => {
+            Term::Atomic(Constant::Atom(sym)) => {
                 let pi = clause::Pi(*sym, 0);
                 Some(Instr::from(ControlInstruction::Call(pi)))
             }
-            Term::Clause(sym, ref args) => {
+            Term::Compound(sym, ref args) => {
                 let pi = clause::Pi(*sym, args.len());
                 Some(Instr::from(ControlInstruction::Call(pi)))
             }
@@ -68,7 +68,7 @@ pub struct QueryIterator<'term, 'sym: 'term> {
 impl<'term, 'sym: 'term> QueryIterator<'term, 'sym> {
     fn new(term_ref: TermRef<'term, 'sym>) -> QueryIterator<'term, 'sym> {
         let stack = match term_ref {
-            TermRef::Clause(.., ref args) => {
+            TermRef::Compound(.., ref args) => {
                 args.iter().cloned().rev().collect()
             }
             _ => Vec::new(),
@@ -89,7 +89,7 @@ impl<'term, 'sym: 'term> Iterator for QueryIterator<'term, 'sym> {
         loop {
             return match self.stack.pop() {
                 Some(term_ref) => {
-                    if let TermRef::Clause(.., ref args) = term_ref {
+                    if let TermRef::Compound(.., ref args) = term_ref {
                         let mut new = args.clone();
                         new.reverse();
                         self.stack.push(term_ref);

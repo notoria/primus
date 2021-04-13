@@ -35,12 +35,8 @@ fn main() {
     loop {
         // let mut parser = m.parser(&mut stream);
         let term = {
-            let mut parser = Parser::new(
-                &interner,
-                &mut stream,
-                m.flags.lexer,
-                &m.ops,
-            );
+            let mut parser =
+                Parser::new(&interner, &mut stream, m.flags.lexer, &m.ops);
             match parser.read_term() {
                 Ok(term) => term,
                 Err(ast::ParserError::UnexpectedEof) => break,
@@ -57,10 +53,10 @@ fn main() {
         // eprintln!("{:?}", m);
         match term {
             // No comma and not empty.
-            Term::Clause(sym, terms) if sym == "?-" => {
+            Term::Compound(sym, terms) if sym == "?-" => {
                 let term = terms.first().unwrap();
                 match &term {
-                    Term::Constant(Constant::Atom(_)) | Term::Clause(..) => (),
+                    Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
                     _ => {
                         println!("Error: inadmissible query.");
                         continue;
@@ -83,10 +79,10 @@ fn main() {
             }
             _ => {
                 let pi = match &term {
-                    Term::Constant(Constant::Atom(sym)) => {
+                    Term::Atomic(Constant::Atom(sym)) => {
                         clause::Pi::new(*sym, 0)
                     }
-                    Term::Clause(sym, ref args) => {
+                    Term::Compound(sym, ref args) => {
                         clause::Pi::new(*sym, args.len())
                     }
                     _ => {

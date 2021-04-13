@@ -41,7 +41,7 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
 
     fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>> {
         match term {
-            Term::Constant(Constant::Atom(_)) | Term::Clause(..) => {
+            Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => {
                 Some(Instr::from(ControlInstruction::Proceed))
             }
             _ => None,
@@ -56,7 +56,7 @@ pub struct FactIterator<'term, 'sym: 'term> {
 impl<'term, 'sym: 'term> FactIterator<'term, 'sym> {
     fn new(term_ref: TermRef<'term, 'sym>) -> FactIterator<'term, 'sym> {
         let stack = match term_ref {
-            TermRef::Clause(.., ref args) => {
+            TermRef::Compound(.., ref args) => {
                 args.iter().cloned().rev().collect()
             }
             _ => Vec::new(),
@@ -73,7 +73,7 @@ impl<'term, 'sym: 'term> Iterator for FactIterator<'term, 'sym> {
         match self.stack.pop() {
             None => None,
             Some(term_ref) => {
-                if let TermRef::Clause(.., ref args) = term_ref {
+                if let TermRef::Compound(.., ref args) = term_ref {
                     let mut new = args.clone();
                     new.reverse();
                     mem::swap(&mut self.stack, &mut new);

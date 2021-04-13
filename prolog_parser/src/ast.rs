@@ -489,10 +489,10 @@ impl Constant {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Term<'sym> {
     AnonVar,
-    Clause(Sym<'sym>, Vec<Term<'sym>>),
-    // Clause(Sym, Box<[Term]>),
+    Compound(Sym<'sym>, Vec<Term<'sym>>),
+    // Compound(Sym, Box<[Term]>),
     Cons(Box<Term<'sym>>, Box<Term<'sym>>),
-    Constant(Constant<'sym>),
+    Atomic(Constant<'sym>),
     Var(Sym<'sym>),
 }
 
@@ -500,8 +500,8 @@ impl<'sym> Term<'sym> {
     /*
     pub fn shared_op_desc(&self) -> Option<SharedOpDesc> {
         match *self {
-            Term::Clause(_, _, ref spec) => spec.clone(),
-            Term::Constant(Constant::Atom(_, ref spec)) => spec.clone(),
+            Term::Compound(_, _, ref spec) => spec.clone(),
+            Term::Atomic(Constant::Atom(_, ref spec)) => spec.clone(),
             _ => None,
         }
     }
@@ -509,14 +509,14 @@ impl<'sym> Term<'sym> {
 
     pub fn try_into_constant(self) -> Result<Constant<'sym>, &'static str> {
         match self {
-            Term::Constant(c) => Ok(c),
+            Term::Atomic(c) => Ok(c),
             _ => Err("cannot convert into a constant"),
         }
     }
 
     pub fn args(&self) -> Option<&[Term<'sym>]> {
         match *self {
-            Term::Clause(_, ref args) => {
+            Term::Compound(_, ref args) => {
                 if args.is_empty() {
                     None
                 } else {
@@ -529,23 +529,23 @@ impl<'sym> Term<'sym> {
 
     pub fn set_name(&mut self, new_name: Sym<'sym>) {
         match *self {
-            Term::Constant(Constant::Atom(ref mut atom))
-            | Term::Clause(ref mut atom, ..) => *atom = new_name,
+            Term::Atomic(Constant::Atom(ref mut atom))
+            | Term::Compound(ref mut atom, ..) => *atom = new_name,
             _ => unreachable!(),
         }
     }
 
     pub fn name(&self) -> Option<Sym<'sym>> {
         match *self {
-            Term::Constant(Constant::Atom(ref atom))
-            | Term::Clause(ref atom, ..) => Some(atom.clone()),
+            Term::Atomic(Constant::Atom(ref atom))
+            | Term::Compound(ref atom, ..) => Some(atom.clone()),
             _ => None,
         }
     }
 
     pub fn arity(&self) -> usize {
         match *self {
-            Term::Clause(_, ref child_terms, ..) => child_terms.len(),
+            Term::Compound(_, ref child_terms, ..) => child_terms.len(),
             _ => 0,
         }
     }
@@ -598,7 +598,7 @@ fn unfold_by_str_once<'sym>(
     term: &mut Term<'sym>,
     s: &str,
 ) -> Option<(Term<'sym>, Term<'sym>)> {
-    if let Term::Clause(atom, ref mut subterms) = *term {
+    if let Term::Compound(atom, ref mut subterms) = *term {
         if atom == s && subterms.len() == 2 {
             let snd = subterms.pop().unwrap();
             let fst = subterms.pop().unwrap();

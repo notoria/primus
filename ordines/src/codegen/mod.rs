@@ -15,22 +15,22 @@ use std::vec;
 pub enum TermRef<'term, 'sym: 'term> {
     // Is argument and which, register number.
     AnonVar(Option<usize>, usize),
-    Clause(Option<usize>, usize, Sym<'sym>, Vec<TermRef<'term, 'sym>>),
+    Compound(Option<usize>, usize, Sym<'sym>, Vec<TermRef<'term, 'sym>>),
     Cons(
         Option<usize>,
         usize,
         Box<TermRef<'term, 'sym>>,
         Box<TermRef<'term, 'sym>>,
     ),
-    Constant(Option<usize>, usize, &'term Constant<'sym>),
+    Atomic(Option<usize>, usize, &'term Constant<'sym>),
     Var(Option<usize>, usize, Sym<'sym>),
 }
 
 impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
     pub(crate) fn symbol(&self) -> Option<Sym<'sym>> {
         match *self {
-            TermRef::Clause(_, _, sym, ..) => Some(sym),
-            TermRef::Constant(_, _, Constant::Atom(sym)) => Some(*sym),
+            TermRef::Compound(_, _, sym, ..) => Some(sym),
+            TermRef::Atomic(_, _, Constant::Atom(sym)) => Some(*sym),
             TermRef::Var(_, _, sym, ..) => Some(sym),
             _ => None,
         }
@@ -39,9 +39,9 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
     pub(crate) fn set_register(&mut self, idx: usize) {
         match *self {
             TermRef::AnonVar(_, ref mut i) => *i = idx,
-            TermRef::Clause(_, ref mut i, ..) => *i = idx,
+            TermRef::Compound(_, ref mut i, ..) => *i = idx,
             TermRef::Cons(_, ref mut i, ..) => *i = idx,
-            TermRef::Constant(_, ref mut i, ..) => *i = idx,
+            TermRef::Atomic(_, ref mut i, ..) => *i = idx,
             TermRef::Var(_, ref mut i, ..) => *i = idx,
         }
     }
@@ -49,16 +49,16 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
     pub(crate) fn set_argument(&mut self, idx: usize) {
         match *self {
             TermRef::AnonVar(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Clause(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Compound(ref mut arg, ..) => *arg = Some(idx),
             TermRef::Cons(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Constant(ref mut arg, ..) => *arg = Some(idx),
+            TermRef::Atomic(ref mut arg, ..) => *arg = Some(idx),
             TermRef::Var(ref mut arg, ..) => *arg = Some(idx),
         }
     }
 
     pub(crate) fn is_atom(&self) -> bool {
         match *self {
-            TermRef::Constant(.., Constant::Atom(_)) => true,
+            TermRef::Atomic(.., Constant::Atom(_)) => true,
             _ => false,
         }
     }
@@ -85,7 +85,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
          */
         let mut idx = 0; // 1?
         let mut stack = match self {
-            TermRef::Clause(.., ref mut args) => {
+            TermRef::Compound(.., ref mut args) => {
                 args.iter_mut()
                     .enumerate()
                     .map(|(i, arg)| {
@@ -110,7 +110,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
         while !stack.is_empty() {
             let mut next = Vec::new();
             while let Some(term_ref) = stack.pop() {
-                if let TermRef::Clause(.., ref mut args) = term_ref {
+                if let TermRef::Compound(.., ref mut args) = term_ref {
                     let mut new: Vec<_> = args
                         .iter_mut()
                         .map(|arg| {
@@ -161,16 +161,16 @@ impl<'term, 'sym: 'term> From<&'term Term<'sym>> for TermRef<'term, 'sym> {
     fn from(term: &'term Term<'sym>) -> TermRef<'term, 'sym> {
         match term {
             Term::AnonVar => TermRef::AnonVar(None, 0),
-            Term::Clause(sym, args) => {
+            Term::Compound(sym, args) => {
                 let args = args.iter().map(TermRef::from).collect();
-                TermRef::Clause(None, 0, *sym, args)
+                TermRef::Compound(None, 0, *sym, args)
             }
             Term::Cons(left, right) => {
                 let left = TermRef::from(&**left);
                 let right = TermRef::from(&**right);
                 TermRef::Cons(None, 0, Box::new(left), Box::new(right))
             }
-            Term::Constant(constant) => TermRef::Constant(None, 0, constant),
+            Term::Atomic(constant) => TermRef::Atomic(None, 0, constant),
             Term::Var(sym) => TermRef::Var(None, 0, *sym),
         }
     }
@@ -193,7 +193,7 @@ impl<'a> Iterator for BreadthFirstWalker<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         match self.stack.pop() {
             Some(term) => {
-                if let Term::Clause(.., args) = term {
+                if let Term::Compound(.., args) = term {
                     let mut stack: Vec<_> = args.iter().rev().collect();
                     mem::swap(&mut self.stack, &mut stack);
                     // stack.extend(self.stack.into_iter());
@@ -218,11 +218,11 @@ fn pre_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
     f(term);
     match term {
         TermRef::AnonVar(..) => (),
-        TermRef::Clause(.., args) => {
+        TermRef::Compound(.., args) => {
             args.iter().for_each(|l| pre_order_tree_walk(f, l))
         }
         TermRef::Cons(..) => (),
-        TermRef::Constant(..) => (),
+        TermRef::Atomic(..) => (),
         TermRef::Var(..) => (),
     }
 }
@@ -236,11 +236,11 @@ fn post_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
 {
     match term {
         TermRef::AnonVar(..) => (),
-        TermRef::Clause(.., ref args) => {
+        TermRef::Compound(.., ref args) => {
             args.iter().for_each(|l| post_order_tree_walk(f, l))
         }
         TermRef::Cons(..) => (),
-        TermRef::Constant(..) => (),
+        TermRef::Atomic(..) => (),
         TermRef::Var(..) => (),
     }
     f(term);
@@ -293,7 +293,7 @@ where
     T: TermCompilation<'term, 'sym>,
 {
     match term {
-        TermRef::Constant(_, i, Constant::Atom(_)) => {
+        TermRef::Atomic(_, i, Constant::Atom(_)) => {
             if bindings.contains(&i) {
                 T::value(i)
             } else {
@@ -309,7 +309,7 @@ where
                 T::variable(i)
             }
         }
-        TermRef::Clause(_, i, ..) => {
+        TermRef::Compound(_, i, ..) => {
             if bindings.contains(&i) {
                 T::value(i)
             } else {
@@ -336,11 +336,11 @@ where
     for term_ref in iter {
         // eprintln!("term_ref: {:?}", term_ref);
         match term_ref {
-            TermRef::Constant(_, i, Constant::Atom(atom)) => {
+            TermRef::Atomic(_, i, Constant::Atom(atom)) => {
                 bindings.insert(i);
                 code.push(T::structure((*atom, 0), i));
             }
-            TermRef::Clause(_, i, atom, ref args) => {
+            TermRef::Compound(_, i, atom, ref args) => {
                 bindings.insert(i);
                 code.push(T::structure((atom, args.len()), i));
 

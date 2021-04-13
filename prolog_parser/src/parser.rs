@@ -304,7 +304,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 Some((atom, Some((1000, Specifier::XFY))))
             }
             TokenType::Term => match self.terms.pop() {
-                Some(Term::Constant(Constant::Atom(sym))) => {
+                Some(Term::Atomic(Constant::Atom(sym))) => {
                     let _op_desc = get_desc(sym, self.ops);
                     // eprintln!("{:?} {:?}, {:?}", td, op_desc, self.lexer.interner.resolve(sym));
                     Some((
@@ -327,7 +327,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             // TODO: Inspect this.
             if let Some((name, _shared_op_desc)) = self.get_term_name(td) {
                 if let Some(arg1) = self.terms.pop() {
-                    let term = Term::Clause(name, vec![arg1, arg2]);
+                    let term = Term::Compound(name, vec![arg1, arg2]);
 
                     self.terms.push(term);
                     self.stack.push(TokenDesc {
@@ -353,8 +353,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     swap(&mut arg1, &mut name);
                 }
 
-                if let Term::Constant(Constant::Atom(name)) = name {
-                    let term = Term::Clause(name, vec![arg1]);
+                if let Term::Atomic(Constant::Atom(name)) = name {
+                    let term = Term::Compound(name, vec![arg1]);
 
                     self.terms.push(term);
                     self.stack.push(TokenDesc {
@@ -376,7 +376,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
     ) {
         // let spec = ops_val.map(|ops_val| ops_val.shared_op_desc());
 
-        self.terms.push(Term::Constant(Constant::Atom(atom)));
+        self.terms.push(Term::Atomic(Constant::Atom(atom)));
         self.stack.push(TokenDesc {
             tt: TokenType::Term,
             priority,
@@ -394,11 +394,11 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             Token::Constant(Constant::String(s))
                 if self.lexer.flags.double_quotes.is_codes() =>
             {
-                let mut list = Term::Constant(Constant::EmptyList);
+                let mut list = Term::Atomic(Constant::EmptyList);
 
                 for c in s.chars().rev() {
                     list = Term::Cons(
-                        Box::new(Term::Constant(Constant::Fixnum(c as isize))),
+                        Box::new(Term::Atomic(Constant::Fixnum(c as isize))),
                         Box::new(list),
                     );
                 }
@@ -407,7 +407,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 TokenType::Term
             }
             Token::Constant(c) => {
-                self.terms.push(Term::Constant(c));
+                self.terms.push(Term::Atomic(c));
                 TokenType::Term
             }
             Token::Var(sym) => {
@@ -593,7 +593,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         // TODO: Inspect this.
                         let _spec =
                             get_clause_spec(id, subterms.len(), self.ops);
-                        self.terms.push(Term::Clause(id, subterms));
+                        self.terms.push(Term::Compound(id, subterms));
                     }
 
                     if let Some(&mut TokenDesc {
@@ -694,7 +694,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 td.tt = TokenType::Term;
                 td.priority = 0;
 
-                self.terms.push(Term::Constant(Constant::EmptyList));
+                self.terms.push(Term::Atomic(Constant::EmptyList));
                 return Ok(true);
             }
         }
@@ -711,7 +711,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         let list_len = self.stack.len() - 2 * arity;
 
         let end_term = if self.stack[idx].tt != TokenType::HeadTailSeparator {
-            Term::Constant(Constant::EmptyList)
+            Term::Atomic(Constant::EmptyList)
         } else {
             let term = match self.terms.pop() {
                 Some(term) => term,
@@ -763,7 +763,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 td.spec = ExSpecifier::Term;
 
                 let atom = self.lexer.interner.intern(Atom::from("{}"));
-                let term = Term::Constant(Constant::Atom(atom));
+                let term = Term::Atomic(Constant::Atom(atom));
                 self.terms.push(term);
                 return Ok(true);
             }
@@ -793,7 +793,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                             }
                         };
 
-                        self.terms.push(Term::Clause(
+                        self.terms.push(Term::Compound(
                             self.lexer.interner.intern(Atom::from("{}")),
                             vec![term],
                         ));
@@ -829,7 +829,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
                     if let Some(atom) = sep_to_atom(self.stack[idx].tt) {
                         let atom = self.lexer.interner.intern(atom);
-                        self.terms.push(Term::Constant(Constant::Atom(atom)));
+                        self.terms.push(Term::Atomic(Constant::Atom(atom)));
                     }
 
                     self.stack[idx].spec = ExSpecifier::Term;
@@ -1068,7 +1068,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
     fn atomize_term(&self, term: &Term) -> Option<Atom> {
         match *term {
-            Term::Constant(ref c) => self.atomize_constant(c),
+            Term::Atomic(ref c) => self.atomize_constant(c),
             _ => None,
         }
     }
@@ -1098,7 +1098,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             if let Some(term) = self.terms.last().cloned() {
                 // eprintln!("term: {:?}", term);
                 match term {
-                    Term::Constant(Constant::Atom(name))
+                    Term::Atomic(Constant::Atom(name))
                         if name == "-"
                             && (desc.spec.is_prefix()
                                 || desc.spec.is_negate()) =>
