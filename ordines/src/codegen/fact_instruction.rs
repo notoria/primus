@@ -2,7 +2,7 @@ use prolog_parser::{Constant, Sym, Term};
 
 use crate::clause;
 use crate::codegen;
-use crate::codegen::{TermCompilation, TermRef};
+use crate::codegen::{Reg, TermCompilation, TermRef};
 use crate::instructions::{ControlInstruction, FactInstruction, Instr};
 
 use std::mem;
@@ -17,25 +17,25 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         FactIterator::new(term_ref)
     }
 
-    fn structure((atom, arity): (Sym<'sym>, usize), i: usize) -> Instr {
+    fn structure((atom, arity): (Sym<'sym>, usize), i: Reg) -> Instr {
         // TODO: Where is the module?
         let pi = clause::Pi::new(atom, arity);
         Instr::Fact(FactInstruction::GetStructure(pi, i))
     }
 
-    fn variable(i: usize) -> Instr<'sym> {
+    fn variable(i: Reg) -> Instr<'sym> {
         Instr::Fact(FactInstruction::UnifyVariable(i))
     }
 
-    fn value(i: usize) -> Instr<'sym> {
+    fn value(i: Reg) -> Instr<'sym> {
         Instr::Fact(FactInstruction::UnifyValue(i))
     }
 
-    fn arg_variable(n: usize, i: usize) -> Instr<'sym> {
+    fn arg_variable(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Fact(FactInstruction::GetVariable(n, i))
     }
 
-    fn arg_value(n: usize, i: usize) -> Instr<'sym> {
+    fn arg_value(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Fact(FactInstruction::GetValue(n, i))
     }
 

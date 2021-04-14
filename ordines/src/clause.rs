@@ -1,5 +1,5 @@
-#![allow(dead_code)]
-use prolog_parser::{Interner, Sym};
+use prolog_parser::ast;
+use prolog_parser::{Interner, Sym, Term};
 
 /// Predicate Indicator.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -13,6 +13,25 @@ impl<'sym> Pi<'sym> {
     pub fn arity(&self) -> usize {
         let Pi(_, n) = *self;
         n
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Clause<'sym> {
+    Fact(Term<'sym>),
+    Rule(Term<'sym>, Vec<Term<'sym>>), // Head :- Body.
+}
+
+impl<'sym> From<Term<'sym>> for Clause<'sym> {
+    fn from(term: Term<'sym>) -> Clause<'sym> {
+        match term {
+            Term::Compound(sym, mut args) if sym == ":-" && args.len() == 2 => {
+                let body = args.pop().unwrap();
+                let head = args.pop().unwrap();
+                Clause::Rule(head, ast::unfold_by_str(body, ","))
+            }
+            term => Clause::Fact(term),
+        }
     }
 }
 

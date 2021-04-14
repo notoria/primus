@@ -8,10 +8,12 @@ mod clause;
 mod codegen;
 mod instructions;
 mod machine;
+mod stack;
 
+use crate::clause::Clause;
 use crate::codegen::TermCompilation;
 use crate::instructions::{FactInstruction, QueryInstruction};
-use crate::machine::Machine;
+use crate::machine::{Code, Machine};
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
@@ -34,50 +36,66 @@ fn main() {
 
     loop {
         // let mut parser = m.parser(&mut stream);
-        let term = {
+        let clause = {
             let mut parser =
                 Parser::new(&interner, &mut stream, m.flags.lexer, &m.ops);
-            match parser.read_term() {
+            let term = match parser.read_term() {
                 Ok(term) => term,
                 Err(ast::ParserError::UnexpectedEof) => break,
                 Err(e) => {
                     eprintln!("Error: {:?}", e);
-                    break;
+                    continue;
                 }
-            }
+            };
+            let term = match term {
+                term
+                @
+                (Term::Compound(..)
+                | Term::Atomic(Constant::Atom(..))) => term,
+                _ => {
+                    eprintln!("Error: Inadmissible fact!");
+                    continue;
+                }
+            };
+            Clause::from(term)
         };
-        // println!("parser: {:?}", parser);
-        // parser.reset();
         // println!("Term: {:?}", term);
+        // println!("Clause: {:?}", clause);
         m.reset();
         // eprintln!("{:?}", m);
-        match term {
-            // No comma and not empty.
-            Term::Compound(sym, terms) if sym == "?-" => {
+        match &clause {
+            Clause::Fact(Term::Compound(sym, terms)) if *sym == "?-" => {
                 let term = terms.first().unwrap();
                 match &term {
                     Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
                     _ => {
-                        println!("Error: inadmissible query.");
+                        println!("Error: Inadmissible query!");
                         continue;
                     }
                 }
-                let instr = codegen::compile_term::<QueryInstruction>(term);
-                // instr.iter().for_each(|i| eprintln!("{:?}", i));
-                // println!("");
-                m.query(&instr);
+                let mut code = Code::new();
+
+                codegen::compile_clause(&mut code, &clause);
+
+                // code.iter().for_each(|i| eprintln!("{:?}", i));
+                // eprintln!("");
+                m.query(&code);
+                // eprintln!("Stack: {:?}", m.stack);
                 // eprintln!("Heap:");
-                // m.heap.iter().for_each(|h| eprintln!("{:?}", h));
+                // m.heap
+                //     .iter()
+                //     .enumerate()
+                //     .for_each(|(i, h)| eprintln!("{} -> {:?}", i, h));
                 // eprintln!("Registers:");
                 // m.registers.iter().for_each(|r| eprintln!("{:?}", r));
-                // println!("");
+                // eprintln!("");
                 if m.fail {
                     println!("false.");
                 } else {
                     println!("true.");
                 }
             }
-            _ => {
+            Clause::Fact(term) => {
                 let pi = match &term {
                     Term::Atomic(Constant::Atom(sym)) => {
                         clause::Pi::new(*sym, 0)
@@ -90,12 +108,39 @@ fn main() {
                         continue;
                     }
                 };
-                let mut instr = codegen::compile_term::<FactInstruction>(&term);
-                // instr.iter().for_each(|i| eprintln!("{:?}", i));
-                // println!("");
+                let mut code = Code::new();
+
+                codegen::compile_clause(&mut code, &clause);
+
+                // code.iter().for_each(|i| eprintln!("{:?}", i));
+                // eprintln!("");
                 let code_addr = m.codes.len();
-                m.codes.append(&mut instr);
+                m.codes.append(&mut code);
                 m.pi_code.insert(pi, code_addr);
+                m.p = m.codes.len();
+            }
+            Clause::Rule(ref term, ..) => {
+                let pi = match &term {
+                    Term::Atomic(Constant::Atom(sym)) => {
+                        clause::Pi::new(*sym, 0)
+                    }
+                    Term::Compound(sym, ref args) => {
+                        clause::Pi::new(*sym, args.len())
+                    }
+                    _ => {
+                        println!("Error: inadmissible fact.");
+                        continue;
+                    }
+                };
+
+                let mut code = Code::new();
+                codegen::compile_clause(&mut code, &clause);
+                // code.iter().for_each(|i| eprintln!("{:?}", i));
+                // eprintln!("");
+                let code_addr = m.codes.len();
+                m.codes.append(&mut code);
+                m.pi_code.insert(pi, code_addr);
+                m.p = m.codes.len();
             }
         }
     }

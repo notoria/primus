@@ -3,7 +3,7 @@ use prolog_parser::{Constant, Sym, Term};
 use crate::clause;
 use crate::codegen;
 use crate::codegen::{TermCompilation, TermRef};
-use crate::instructions::{ControlInstruction, Instr, QueryInstruction};
+use crate::instructions::{ControlInstruction, Instr, QueryInstruction, Reg};
 
 use std::mem;
 use std::vec;
@@ -23,25 +23,25 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         QueryIterator::new(term)
     }
 
-    fn structure((atom, arity): (Sym<'sym>, usize), i: usize) -> Instr<'sym> {
+    fn structure((atom, arity): (Sym<'sym>, usize), i: Reg) -> Instr<'sym> {
         // TODO: Where is the module?
         let pi = clause::Pi::new(atom, arity);
         Instr::Query(QueryInstruction::PutStructure(pi, i))
     }
 
-    fn variable(i: usize) -> Instr<'sym> {
+    fn variable(i: Reg) -> Instr<'sym> {
         Instr::Query(QueryInstruction::SetVariable(i))
     }
 
-    fn value(i: usize) -> Instr<'sym> {
+    fn value(i: Reg) -> Instr<'sym> {
         Instr::Query(QueryInstruction::SetValue(i))
     }
 
-    fn arg_variable(n: usize, i: usize) -> Instr<'sym> {
+    fn arg_variable(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Query(QueryInstruction::PutVariable(n, i))
     }
 
-    fn arg_value(n: usize, i: usize) -> Instr<'sym> {
+    fn arg_value(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Query(QueryInstruction::PutValue(n, i))
     }
 

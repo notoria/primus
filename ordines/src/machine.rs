@@ -6,7 +6,8 @@ use prolog_parser::{Fixity, Ops, Specifier};
 use prolog_parser::{Interner, Sym};
 
 use crate::clause;
-use crate::instructions::Instr;
+use crate::instructions::{Instr, Reg};
+use crate::stack::Frame;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -24,16 +25,20 @@ pub enum Mode {
 pub enum Addr {
     Heap(usize),
     Reg(usize),
-    // Stack(usize),
+    Stack(usize),
 }
 
+// Page 117 of wambook.
 impl Ord for Addr {
     fn cmp(&self, other: &Addr) -> Ordering {
         match (*self, *other) {
-            (Addr::Heap(h0), Addr::Heap(h1))
-            | (Addr::Heap(h0), Addr::Reg(h1))
-            | (Addr::Reg(h0), Addr::Heap(h1))
-            | (Addr::Reg(h0), Addr::Reg(h1)) => h0.cmp(&h1),
+            (Addr::Reg(r0), Addr::Reg(r1)) => r0.cmp(&r1),
+            (Addr::Reg(_), _) => Ordering::Less,
+            (Addr::Heap(_), Addr::Reg(_)) => Ordering::Greater,
+            (Addr::Heap(h0), Addr::Heap(h1)) => h0.cmp(&h1),
+            (Addr::Heap(_), Addr::Stack(_)) => Ordering::Less,
+            (Addr::Stack(s0), Addr::Stack(s1)) => s0.cmp(&s1),
+            (Addr::Stack(_), _) => Ordering::Greater,
         }
     }
 }
@@ -71,6 +76,7 @@ impl<'sym> Cell<'sym> {
 pub type Heap<'a> = Vec<Cell<'a>>;
 pub type Registers<'a> = Vec<Cell<'a>>;
 pub type Code<'a> = Vec<Instr<'a>>;
+pub type Stack<'a> = Vec<Frame<'a>>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
@@ -80,25 +86,27 @@ pub struct Flags {
 #[derive(Debug, Clone)]
 pub struct Machine<'sym> {
     interner: &'sym Interner<'sym>,
-    // pub interner: Rc<Interner<'sym>>, // Not clone.
     pub flags: Flags,
     pub ops: Ops<'sym>,
     pub codes: Vec<Instr<'sym>>,
     pub pi_code: HashMap<clause::Pi<'sym>, usize>,
 
-    pub h: usize,
+    pub h: usize, // Page 13 of wambook.
     /// A global register that contains at all times the heap address of the
     /// next subterm to be matched.
-    pub s: usize,
+    pub s: usize, // Page 16 of wambook.
     /// A global register that contains the address of the next instruction
     /// to execute (an instruction counter) when there is one.
     // A better alternative is to initialize the machine with address of
     // `loader` (?) and `toplevel`.
-    pub p: Option<usize>,
-    pub fail: bool,
+    pub p: usize, // Page 21 of wambook.
+    pub cp: usize, // Page 26 of wambook.
+    pub e: usize, // Page 28 of wambook.
+    pub fail: bool, // Page 18 of wambook.
     pub heap: Heap<'sym>,
-    pub mode: Mode,
+    pub mode: Mode, // Page 15 to 18 of wambook.
     pub registers: Registers<'sym>,
+    pub stack: Stack<'sym>, // Page 28 of wambook.
 }
 
 impl<'sym> Machine<'sym> {
@@ -120,17 +128,23 @@ impl<'sym> Machine<'sym> {
 
             h: 0,
             s: 0,
-            p: None,
+            p: 0,
+            cp: 0,
+            e: 0,
             fail: false,
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
+            stack: Stack::with_capacity(32),
         }
     }
 
     pub fn reset(&mut self) {
         self.h = 0;
         self.s = 0;
+        self.p = self.codes.len();
+        self.cp = self.codes.len();
+        self.e = 0; // Or self.stack.len()?
         self.fail = false;
         self.heap.clear();
         self.mode = Mode::Write;
@@ -138,12 +152,19 @@ impl<'sym> Machine<'sym> {
             .iter_mut()
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
+        self.stack.clear();
     }
 
+    // Page 17 of wambook.
+    // This is supposed to be used in `bind`.
     pub(crate) fn is_unbound(&self, a0: Addr) -> bool {
         let cell = match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
+            Addr::Stack(i) => {
+                let e = self.e; // TODO: Is this right?
+                &self.stack[e].variables[i]
+            }
         };
         if let Cell::Ref(a) = *cell {
             a == a0
@@ -160,9 +181,15 @@ impl<'sym> Machine<'sym> {
             mem::swap(&mut a0, &mut a1);
             mem::swap(&mut c0, &mut c1);
         }
+        // eprintln!("bind: {:?} -> {:?}, {:?} -> {:?}", a0, c0, a1, c1);
+        debug_assert!(self.is_unbound(a0));
         match a0 {
             Addr::Heap(h) => self.heap[h] = c1.clone(),
             Addr::Reg(i) => self.registers[i] = c1.clone(),
+            Addr::Stack(i) => {
+                let e = self.e;
+                self.stack[e].variables[i] = c1.clone()
+            }
         }
         // self.trail(a1);
     }
@@ -172,6 +199,10 @@ impl<'sym> Machine<'sym> {
         match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
+            Addr::Stack(i) => {
+                let e = self.e;
+                &self.stack[e].variables[i]
+            }
         }
     }
 
@@ -236,6 +267,27 @@ impl<'sym> Machine<'sym> {
     // Page 21 of the wambook.
     pub(crate) fn code(&self, pi: &clause::Pi) -> Option<usize> {
         self.pi_code.get(pi).cloned()
+    }
+
+    pub(crate) fn register(&self, r: Reg) -> &Cell<'sym> {
+        match r {
+            Reg::X(i) => &self.registers[i],
+            Reg::Y(i) => {
+                let e = self.e;
+                &self.stack[e].variables[i]
+            }
+        }
+    }
+
+    pub(crate) fn register_mut(&mut self, r: Reg) -> &mut Cell<'sym> {
+        match r {
+            Reg::X(i) => &mut self.registers[i],
+            Reg::Y(i) => {
+                // eprintln!("{} {:?}", self.e, self.stack);
+                let e = self.e;
+                &mut self.stack[e].variables[i]
+            }
+        }
     }
 }
 
