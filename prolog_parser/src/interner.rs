@@ -14,7 +14,9 @@ pub struct Interner<'a> {
 impl<'a> fmt::Debug for Interner<'a> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let slice = unsafe { &(*self.strings.get())[..] };
-        write!(f, "Interner({:?})", slice)
+        f.debug_tuple("Interner")
+            .field(&slice)
+            .finish()
     }
 }
 

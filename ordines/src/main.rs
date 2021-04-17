@@ -33,6 +33,7 @@ fn main() {
         Box::new(io::stdin())
     };
     let mut stream = ast::parsing_stream(read).unwrap();
+    let mut clauses = Vec::new();
 
     loop {
         // let mut parser = m.parser(&mut stream);
@@ -63,9 +64,28 @@ fn main() {
         // println!("Clause: {:?}", clause);
         m.reset();
         // eprintln!("{:?}", m);
-        match &clause {
-            Clause::Fact(Term::Compound(sym, terms)) if *sym == "?-" => {
-                let term = terms.first().unwrap();
+        match clause {
+            Clause::Fact(Term::Compound(sym, ref args))
+                if sym == "?-" && args.len() == 1 =>
+            {
+                // eprintln!("{:?}", clause::gather_predicates(&clauses));
+                let (mut pis, mut codes) =
+                    codegen::compile_predicates(&clauses);
+                // eprintln!("{:?}", &clauses);
+                // eprintln!("{:?}", &pis);
+                // codes.iter().for_each(|code| eprintln!("{:?}", code));
+                codes
+                    .into_iter()
+                    .zip(pis.iter())
+                    // .inspect(|p| eprintln!("{:?}", (&p.1, &p.0)))
+                    .for_each(|(mut code, pi)| {
+                        let code_addr = m.codes.len();
+                        m.codes.append(&mut code);
+                        m.pi_code.insert(pi.clone(), code_addr);
+                        m.p = m.codes.len();
+                    });
+                clauses.clear();
+                let term = args.first().unwrap();
                 match &term {
                     Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
                     _ => {
@@ -80,6 +100,7 @@ fn main() {
                 // code.iter().for_each(|i| eprintln!("{:?}", i));
                 // eprintln!("");
                 m.query(&code);
+                // eprintln!("{:?}", m);
                 // eprintln!("Stack: {:?}", m.stack);
                 // eprintln!("Heap:");
                 // m.heap
@@ -95,8 +116,8 @@ fn main() {
                     println!("true.");
                 }
             }
-            Clause::Fact(term) => {
-                let pi = match &term {
+            Clause::Fact(ref term) => {
+                let pi = match term {
                     Term::Atomic(Constant::Atom(sym)) => {
                         clause::Pi::new(*sym, 0)
                     }
@@ -108,6 +129,8 @@ fn main() {
                         continue;
                     }
                 };
+                clauses.push(clause);
+                continue;
                 let mut code = Code::new();
 
                 codegen::compile_clause(&mut code, &clause);
@@ -132,6 +155,8 @@ fn main() {
                         continue;
                     }
                 };
+                clauses.push(clause);
+                continue;
 
                 let mut code = Code::new();
                 codegen::compile_clause(&mut code, &clause);

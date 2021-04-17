@@ -22,6 +22,22 @@ pub enum Clause<'sym> {
     Rule(Term<'sym>, Vec<Term<'sym>>), // Head :- Body.
 }
 
+impl<'sym> Clause<'sym> {
+    pub fn name(&self) -> Sym<'sym> {
+        match self {
+            Clause::Fact(term) => term.name().unwrap(),
+            Clause::Rule(term, ..) => term.name().unwrap(),
+        }
+    }
+
+    pub fn arity(&self) -> usize {
+        match self {
+            Clause::Fact(term) => term.arity(),
+            Clause::Rule(term, ..) => term.arity(),
+        }
+    }
+}
+
 impl<'sym> From<Term<'sym>> for Clause<'sym> {
     fn from(term: Term<'sym>) -> Clause<'sym> {
         match term {
@@ -33,6 +49,30 @@ impl<'sym> From<Term<'sym>> for Clause<'sym> {
             term => Clause::Fact(term),
         }
     }
+}
+
+pub type Predicate<'sym> = Vec<Clause<'sym>>;
+
+pub fn gather_predicates<'sym>(
+    mut clauses: &[Clause<'sym>],
+) -> Vec<Predicate<'sym>> {
+    let mut predicates = Vec::with_capacity(clauses.len());
+    while !clauses.is_empty() {
+        let mut i = 0;
+        for clauses2 in clauses.windows(2) {
+            if clauses2[0].arity() == clauses2[1].arity()
+                && clauses2[0].name() == clauses2[1].name()
+            {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        i += 1;
+        predicates.push(clauses[..i].to_vec());
+        clauses = &clauses[i..];
+    }
+    predicates
 }
 
 /*

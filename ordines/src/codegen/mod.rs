@@ -1,3 +1,4 @@
+// TODO: Rewrite this module.
 use prolog_parser::{Constant, Sym, Term};
 
 mod fact_instruction;
@@ -6,7 +7,8 @@ mod query_instruction;
 use crate::clause;
 use crate::clause::Clause;
 use crate::instructions::{
-    ControlInstruction, FactInstruction, Instr, QueryInstruction, Reg,
+    ChoiceInstruction, ControlInstruction, FactInstruction, Instr,
+    QueryInstruction, Reg,
 };
 use crate::machine::Code;
 
@@ -393,6 +395,8 @@ pub fn compile_term<'term, 'sym: 'term, T>(
                     code.push(argument_to_instr::<T>(arg, bindings));
                 }
             }
+            // Likely wrong.
+            // TermRef::AnonVar(Some(i), n) => code.push(T::arg_variable(n, i)),
             TermRef::Var(Some(i), n, ..) => {
                 if bindings.contains(&n) {
                     code.push(T::arg_value(n, i));
@@ -500,7 +504,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     }
     // eprintln!("Variables: {:?}", ys);
     let mut bindings = HashSet::new();
-    if !ys.is_empty() {
+    if body.is_some() {
         code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
     }
     if let Some(term) = head {
@@ -518,7 +522,53 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             }
         }
     }
-    if !ys.is_empty() {
+    if body.is_some() {
         code.push(Instr::from(ControlInstruction::Deallocate));
     }
+}
+
+// FIXME: The query isn't compiled correctly.
+pub fn compile_predicates<'sym>(
+    clauses: &[Clause<'sym>],
+) -> (Vec<clause::Pi<'sym>>, Vec<Code<'sym>>) {
+    let predicates = clause::gather_predicates(&clauses);
+    let mut pis = Vec::new();
+    let mut codes = Vec::new();
+    for predicate in predicates {
+        let clause = predicate.first().unwrap();
+        pis.push(clause::Pi(clause.name(), clause.arity()));
+        let mut code = Code::new();
+        if predicate.len() == 1 {
+            compile_clause(&mut code, clause);
+        } else {
+            let mut choice = 0;
+            code.push(Instr::from(ChoiceInstruction::TryMeElse(0)));
+            let len = predicate.len();
+            for clause in predicate[..len - 1].iter() {
+                let len = code.len();
+                compile_clause(&mut code, clause);
+                let jump = code.len() - choice;
+                match &mut code[choice] {
+                    Instr::Choice(ChoiceInstruction::RetryMeElse(
+                        ref mut i,
+                    ))
+                    | Instr::Choice(ChoiceInstruction::TryMeElse(ref mut i)) => {
+                        *i = jump;
+                    }
+                    _ => unreachable!(),
+                }
+                choice = code.len();
+                code.push(Instr::from(ChoiceInstruction::RetryMeElse(0)));
+            }
+            match code.last_mut().unwrap() {
+                Instr::Choice(ref mut choice) => {
+                    *choice = ChoiceInstruction::TrustMe
+                }
+                _ => unreachable!(),
+            }
+            compile_clause(&mut code, predicate.last().unwrap());
+        }
+        codes.push(code);
+    }
+    (pis, codes)
 }

@@ -7,7 +7,8 @@ use prolog_parser::{Interner, Sym};
 
 use crate::clause;
 use crate::instructions::{Instr, Reg};
-use crate::stack::Frame;
+use crate::stack;
+// use crate::stack::Frame;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -76,7 +77,9 @@ impl<'sym> Cell<'sym> {
 pub type Heap<'a> = Vec<Cell<'a>>;
 pub type Registers<'a> = Vec<Cell<'a>>;
 pub type Code<'a> = Vec<Instr<'a>>;
-pub type Stack<'a> = Vec<Frame<'a>>;
+// pub type Stack<'a> = Vec<Frame<'a>>;
+pub type Stack<'a> = Vec<stack::Cell<'a>>;
+pub type Trail = Vec<Addr>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
@@ -102,11 +105,16 @@ pub struct Machine<'sym> {
     pub p: usize, // Page 21 of wambook.
     pub cp: usize, // Page 26 of wambook.
     pub e: usize, // Page 28 of wambook.
+    pub b: usize, // Page 34 of wambook.
+    pub tr: usize, // Page 36 of wambook.
+    pub hb: usize, // Page 36 of wambook.
     pub fail: bool, // Page 18 of wambook.
+    pub noa: usize,
     pub heap: Heap<'sym>,
     pub mode: Mode, // Page 15 to 18 of wambook.
     pub registers: Registers<'sym>,
     pub stack: Stack<'sym>, // Page 28 of wambook.
+    pub trail: Trail,       // Page 36 of wambook.
 }
 
 impl<'sym> Machine<'sym> {
@@ -131,11 +139,16 @@ impl<'sym> Machine<'sym> {
             p: 0,
             cp: 0,
             e: 0,
+            b: 0,
+            tr: 0,
+            hb: 0,
             fail: false,
+            noa: 0,
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
             stack: Stack::with_capacity(32),
+            trail: Trail::with_capacity(32),
         }
     }
 
@@ -146,6 +159,7 @@ impl<'sym> Machine<'sym> {
         self.cp = self.codes.len();
         self.e = 0; // Or self.stack.len()?
         self.fail = false;
+        self.noa = 0;
         self.heap.clear();
         self.mode = Mode::Write;
         self.registers
@@ -161,10 +175,7 @@ impl<'sym> Machine<'sym> {
         let cell = match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
-            Addr::Stack(i) => {
-                let e = self.e; // TODO: Is this right?
-                &self.stack[e].variables[i]
-            }
+            Addr::Stack(i) => self.stack[i].cell().unwrap(),
         };
         if let Cell::Ref(a) = *cell {
             a == a0
@@ -186,12 +197,9 @@ impl<'sym> Machine<'sym> {
         match a0 {
             Addr::Heap(h) => self.heap[h] = c1.clone(),
             Addr::Reg(i) => self.registers[i] = c1.clone(),
-            Addr::Stack(i) => {
-                let e = self.e;
-                self.stack[e].variables[i] = c1.clone()
-            }
+            Addr::Stack(i) => *self.stack[i].cell_mut().unwrap() = c1.clone(),
         }
-        // self.trail(a1);
+        self.trail(a0);
     }
 
     // Page 16 of the wambook.
@@ -199,10 +207,7 @@ impl<'sym> Machine<'sym> {
         match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
-            Addr::Stack(i) => {
-                let e = self.e;
-                &self.stack[e].variables[i]
-            }
+            Addr::Stack(i) => self.stack[i].cell().unwrap(),
         }
     }
 
@@ -269,24 +274,58 @@ impl<'sym> Machine<'sym> {
         self.pi_code.get(pi).cloned()
     }
 
-    pub(crate) fn register(&self, r: Reg) -> &Cell<'sym> {
-        match r {
-            Reg::X(i) => &self.registers[i],
-            Reg::Y(i) => {
-                let e = self.e;
-                &self.stack[e].variables[i]
+    pub(crate) fn trail(&mut self, a: Addr) {
+        let hb = self.hb;
+        let h = self.h;
+        let b = self.b;
+        if a < Addr::Heap(hb) || (Addr::Heap(h) < a && a < Addr::Stack(b)) {
+            // self.tr = self.trail.len(); // Bad.
+            self.trail.push(a);
+            self.tr += 1;
+        }
+    }
+
+    pub(crate) fn unwind_trail(&mut self, tr0: usize, tr1: usize) {
+        for &tr in self.trail[tr0..tr1].iter() {
+            match tr {
+                Addr::Heap(h) => self.heap[h] = Cell::Ref(tr),
+                Addr::Reg(i) => self.registers[i] = Cell::Ref(tr),
+                Addr::Stack(i) => {
+                    *self.stack[i].cell_mut().unwrap() = Cell::Ref(tr);
+                }
             }
         }
     }
 
+    // Page 39 (and 112) of wambook.
+    pub(crate) fn backtrack(&mut self) {
+        if self.b == self.stack.len() {
+            // The stack should be empty.
+            debug_assert!(self.stack.is_empty());
+            self.fail = true;
+        } else {
+            self.fail = false;
+            let b = self.b;
+            // eprintln!("backtrack: {:?}", self.stack);
+            let n = self.stack[b].num().unwrap();
+            self.p = self.stack[b + n + 4].num().unwrap();
+        }
+    }
+
+    pub(crate) fn register(&self, r: Reg) -> &Cell<'sym> {
+        // eprintln!("reg: {:?}", r);
+        match r {
+            Reg::X(i) => &self.registers[i],
+            Reg::Y(i) => self.stack[i].cell().unwrap(),
+        }
+    }
+
     pub(crate) fn register_mut(&mut self, r: Reg) -> &mut Cell<'sym> {
+        // eprintln!("reg mut: {:?}", r);
+        // eprintln!("reg mut: {:?} {:?}", r, self.stack);
         match r {
             Reg::X(i) => &mut self.registers[i],
-            Reg::Y(i) => {
-                // eprintln!("{} {:?}", self.e, self.stack);
-                let e = self.e;
-                &mut self.stack[e].variables[i]
-            }
+            Reg::Y(i) => self.stack[i].cell_mut().unwrap(),
         }
     }
 }

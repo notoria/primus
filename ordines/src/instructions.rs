@@ -1,7 +1,7 @@
 use crate::clause;
 use crate::machine;
 use crate::machine::{Addr, Machine, Mode};
-use crate::stack::Frame;
+use crate::stack;
 
 use std::mem;
 
@@ -12,7 +12,7 @@ use std::mem;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reg {
     // A(usize), // Temporary variables: variables on the registers.
-    X(usize), // Temporary variables: variables on the heap or register.
+    X(usize), // Temporary variables: variables on the registers (and heap).
     Y(usize), // Permanent variables: local variables on the stack.
 }
 
@@ -20,14 +20,21 @@ pub enum Reg {
  * Instructions's declarations and basic implementations.
  */
 
+// This data structure adds an extra `mem::size_of::<usize>()` for the tag.
 #[derive(Debug, Clone)]
 pub enum Instr<'sym> {
-    // Choice(ChoiceInstruction),
+    Choice(ChoiceInstruction),
     Control(ControlInstruction<'sym>),
     // Cut(CutInstruction),
     Fact(FactInstruction<'sym>),
     // Indexing(IndexingInstruction),
     Query(QueryInstruction<'sym>),
+}
+
+impl<'sym> From<ChoiceInstruction> for Instr<'sym> {
+    fn from(instr: ChoiceInstruction) -> Instr<'sym> {
+        Instr::Choice(instr)
+    }
 }
 
 impl<'sym> From<ControlInstruction<'sym>> for Instr<'sym> {
@@ -46,6 +53,13 @@ impl<'sym> From<QueryInstruction<'sym>> for Instr<'sym> {
     fn from(instr: QueryInstruction<'sym>) -> Instr<'sym> {
         Instr::Query(instr)
     }
+}
+
+#[derive(Debug, Clone)]
+pub enum ChoiceInstruction {
+    TryMeElse(usize),
+    RetryMeElse(usize),
+    TrustMe,
 }
 
 #[derive(Debug, Clone)]
@@ -82,22 +96,31 @@ impl<'sym> Machine<'sym> {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr<'sym>]) {
         // TODO: Implement a code pointer.
+        // Use one bit to distinguish query from normal code.
         let cp = self.codes.len();
         // eprintln!("instr: {:?}", instructions);
-        // let first_instr = instructions.first().unwrap();
-        // match first_instr {
-        //     Instr::Control(ControlInstruction::Allocate(_)) => (),
-        //     _ => self.codes.push(Instr::from(ControlInstruction::Allocate(0))),
-        // }
         self.codes.extend(instructions.iter().cloned());
-        // match first_instr {
-        //     Instr::Control(ControlInstruction::Allocate(_)) => (),
-        //     _ => self.codes.push(Instr::from(ControlInstruction::Deallocate)),
-        // }
+        // self.codes
+        //     .iter()
+        //     .enumerate()
+        //     .for_each(|c| eprintln!("{:?}", c));
         debug_assert!(self.p == cp);
         // eprintln!("codes: {:?}", self.codes);
         self.cp = self.codes.len();
-        self.execute();
+        // No interactive backtracking.
+        for _i in 0.. {
+            self.execute();
+            // eprintln!("{} {:?} {:?}", _i, self.heap, self.stack);
+            // eprintln!("{:?}", self);
+            if self.b != self.stack.len() {
+                self.backtrack();
+            } else {
+                break;
+            }
+            if self.fail {
+                break;
+            }
+        }
         self.codes.truncate(cp);
         self.p = cp;
     }
@@ -107,7 +130,11 @@ impl<'sym> Machine<'sym> {
     pub fn execute(&mut self) {
         loop {
             let instr = match self.codes.get(self.p) {
-                Some(instr) => instr.clone(), // TODO: Fix the clone issue.
+                // TODO: Make the instruction smaller and `Copy`.
+                // The entire machine needs to be mutable when executing a
+                // call instruction. A call instruction should be able to
+                // change the entire machine even `codes`.
+                Some(instr) => instr.clone(),
                 None => {
                     // No more instruction.
                     break;
@@ -115,12 +142,84 @@ impl<'sym> Machine<'sym> {
             };
             // eprintln!("Instr: {:?} {:?}", self.p, instr);
             match &instr {
+                Instr::Choice(instr) => self.execute_choice(instr),
                 Instr::Control(instr) => self.execute_control(instr),
                 Instr::Fact(instr) => self.execute_fact(instr),
                 Instr::Query(instr) => self.execute_query(instr),
             }
-            // eprintln!("{:?}", self);
+            // Backtracking is moved here. This could slow down the machine.
+            // TODO: Verify the effect.
+            if self.fail {
+                self.backtrack();
+            }
+            if self.fail {
+                break;
+            }
         }
+    }
+
+    // Page 39 of wambook.
+    pub fn execute_choice<'a, 'b: 'a>(
+        &'a mut self,
+        instr: &'b ChoiceInstruction,
+    ) {
+        match *instr {
+            ChoiceInstruction::TryMeElse(l) => {
+                let b = self.stack.len();
+                self.stack.push(stack::Cell::Num(self.noa));
+                let n = self.noa;
+                for i in 0..n {
+                    self.stack
+                        .push(stack::Cell::Cell(self.registers[i].clone()));
+                }
+                self.stack.push(stack::Cell::Num(self.e));
+                self.stack.push(stack::Cell::Num(self.cp));
+                self.stack.push(stack::Cell::Num(self.b));
+                self.stack.push(stack::Cell::Num(self.p + l));
+                self.stack.push(stack::Cell::Num(self.tr));
+                self.stack.push(stack::Cell::Num(self.h));
+                self.b = b;
+                self.hb = self.h;
+            }
+            ChoiceInstruction::RetryMeElse(l) => {
+                let b = self.b;
+                let n = self.stack[b].num().unwrap();
+                for i in 0..n {
+                    self.registers[i] =
+                        self.stack[b + 1 + i].cell().unwrap().clone();
+                }
+                self.e = self.stack[b + n + 1].num().unwrap();
+                self.cp = self.stack[b + n + 2].num().unwrap();
+                *self.stack[b + n + 4].num_mut().unwrap() = self.p + l;
+                let tr = self.stack[b + n + 5].num().unwrap();
+                self.unwind_trail(tr, self.tr);
+                self.tr = tr;
+                self.trail.truncate(tr);
+                self.h = self.stack[b + n + 6].num().unwrap();
+                self.hb = self.h;
+                self.heap.truncate(self.h);
+            }
+            ChoiceInstruction::TrustMe => {
+                let b = self.b;
+                let n = self.stack[b].num().unwrap();
+                for i in 0..n {
+                    self.registers[i] =
+                        self.stack[b + 1 + i].cell().unwrap().clone();
+                }
+                self.e = self.stack[b + n + 1].num().unwrap();
+                self.cp = self.stack[b + n + 2].num().unwrap();
+                let tr = self.stack[b + n + 5].num().unwrap();
+                self.unwind_trail(tr, self.tr);
+                self.tr = tr;
+                self.trail.truncate(tr);
+                self.h = self.stack[b + n + 6].num().unwrap();
+                self.b = self.stack[b + n + 3].num().unwrap();
+                self.hb = self.h;
+                self.stack.truncate(b);
+                self.heap.truncate(self.h);
+            }
+        }
+        self.p += 1;
     }
 
     // Page 21, 26 and 30 of wambook.
@@ -131,6 +230,7 @@ impl<'sym> Machine<'sym> {
         match *instr {
             ControlInstruction::Call(ref pi) => {
                 self.cp = self.p + 1;
+                self.noa = pi.arity();
                 match self.code(pi) {
                     Some(p) => self.p = p,
                     None => self.fail = true, // If it doesn't exist.
@@ -138,29 +238,26 @@ impl<'sym> Machine<'sym> {
             }
             ControlInstruction::Proceed => self.p = self.cp,
             ControlInstruction::Allocate(n) => {
-                let ce = self.e;
-                let cp = self.cp;
-                let variables = (0..)
-                    .take(n)
-                    .map(|i| machine::Cell::Ref(Addr::Stack(i)))
-                    .collect();
-                let frame = Frame {
-                    ce,
-                    cp,
-                    n,
-                    variables,
-                };
-                self.stack.push(frame);
-                let new_e = self.stack.len() - 1;
-
-                self.e = new_e;
+                // Using `push`, so no arithmetic.
+                let e = self.stack.len();
+                self.stack.push(stack::Cell::Num(self.e));
+                self.stack.push(stack::Cell::Num(self.cp));
+                self.stack.push(stack::Cell::Num(n));
+                for i in 0..n {
+                    let addr = machine::Cell::Ref(Addr::Stack(e + 3 + i));
+                    self.stack.push(stack::Cell::Cell(addr));
+                }
+                self.e = e;
                 self.p += 1;
             }
             ControlInstruction::Deallocate => {
                 let e = self.e;
-                self.p = self.stack[e].cp;
-                self.e = self.stack[e].ce;
-                self.stack.pop();
+                self.p = self.stack[e + 1].num().unwrap();
+                self.e = self.stack[e].num().unwrap();
+                // B = E = 0 is possible.
+                if self.b <= self.e {
+                    self.stack.truncate(e);
+                }
             }
         }
     }
@@ -183,7 +280,7 @@ impl<'sym> Machine<'sym> {
                 let h = self.h;
                 self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
                 // self.registers[i] = self.heap[h].clone();
-                *self.register_mut(i) = self.heap[h].clone();
+                *self.register_mut(i) = self.heap[h].clone(); // Use macro?
                 self.h += 1;
             }
             QueryInstruction::SetValue(i) => {
@@ -191,19 +288,30 @@ impl<'sym> Machine<'sym> {
                 self.heap.push(self.register(i).clone());
                 self.h += 1;
             }
-            QueryInstruction::PutVariable(n, i) => {
-                let h = self.h;
-                self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
-                // self.registers[n] = self.heap[h].clone();
-                // self.registers[i] = self.heap[h].clone();
-                *self.register_mut(n) = self.heap[h].clone();
-                *self.register_mut(Reg::X(i)) = self.heap[h].clone();
-                self.h += 1;
-            }
-            QueryInstruction::PutValue(n, i) => {
-                // self.registers[i] = self.registers[n].clone();
-                *self.register_mut(Reg::X(i)) = self.register(n).clone();
-            }
+            QueryInstruction::PutVariable(n, i) => match n {
+                // Appendix B of wambook.
+                // FIXME: Do without the appendix?
+                Reg::X(n) => {
+                    let h = self.h;
+                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.registers[n] = self.heap[h].clone();
+                    self.registers[i] = self.heap[h].clone();
+                    self.h += 1;
+                }
+                Reg::Y(n) => {
+                    let idx = self.e + 3 + n;
+                    let addr = machine::Cell::Ref(Addr::Stack(idx));
+                    self.stack[idx] = stack::Cell::Cell(addr.clone());
+                    self.registers[i] = addr;
+                }
+            },
+            QueryInstruction::PutValue(n, i) => match n {
+                Reg::X(n) => self.registers[i] = self.registers[n].clone(),
+                Reg::Y(n) => {
+                    let idx = self.e + 3 + n;
+                    self.registers[i] = self.stack[idx].cell().unwrap().clone();
+                }
+            },
         }
         self.p += 1;
     }
@@ -243,18 +351,18 @@ impl<'sym> Machine<'sym> {
                     _ => self.fail = true,
                 }
             }
-            FactInstruction::UnifyVariable(i) => {
+            FactInstruction::UnifyVariable(r) => {
                 match self.mode {
                     Mode::Read => {
                         let s = self.s;
                         // self.registers[i] = self.heap[s].clone();
-                        *self.register_mut(i) = self.heap[s].clone();
+                        *self.register_mut(r) = self.heap[s].clone();
                     }
                     Mode::Write => {
                         let h = self.h;
                         self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
                         // self.registers[i] = self.heap[h].clone();
-                        *self.register_mut(i) = self.heap[h].clone();
+                        *self.register_mut(r) = self.heap[h].clone();
                         self.h += 1;
                     }
                 }
@@ -283,13 +391,21 @@ impl<'sym> Machine<'sym> {
                 self.s += 1;
             }
             FactInstruction::GetVariable(n, i) => {
-                // self.registers[n] = self.registers[i].clone();
-                *self.register_mut(n) = self.register(Reg::X(i)).clone();
+                match n {
+                    Reg::X(n) => self.registers[n] = self.registers[i].clone(),
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        let idx = e + 3 + n;
+                        *self.stack[idx].cell_mut().unwrap() =
+                            self.registers[i].clone()
+                    }
+                }
             }
             FactInstruction::GetValue(n, i) => {
                 // self.unify(Addr::Reg(n), Addr::Reg(i));
                 let a = match n {
-                    Reg::X(n) => Addr::Reg(n), // Or heap?
+                    Reg::X(n) => Addr::Reg(n),
+                    // TODO: Is it right?
                     Reg::Y(n) => Addr::Stack(n),
                 };
                 self.unify(a, Addr::Reg(i));

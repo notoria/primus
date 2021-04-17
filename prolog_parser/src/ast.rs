@@ -489,10 +489,10 @@ impl Constant {
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Term<'sym> {
     AnonVar,
+    Atomic(Constant<'sym>),
     Compound(Sym<'sym>, Vec<Term<'sym>>),
     // Compound(Sym, Box<[Term]>),
     Cons(Box<Term<'sym>>, Box<Term<'sym>>),
-    Atomic(Constant<'sym>),
     Var(Sym<'sym>),
 }
 
@@ -507,10 +507,10 @@ impl<'sym> Term<'sym> {
     }
     // */
 
-    pub fn try_into_constant(self) -> Result<Constant<'sym>, &'static str> {
+    pub fn try_into_constant(self) -> Result<Constant<'sym>, Term<'sym>> {
         match self {
             Term::Atomic(c) => Ok(c),
-            _ => Err("cannot convert into a constant"),
+            term => Err(term),
         }
     }
 
