@@ -37,12 +37,44 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         Instr::Query(QueryInstruction::SetValue(i))
     }
 
+    fn unsafe_value(i: Reg) -> Instr<'sym> {
+        Instr::Query(QueryInstruction::SetLocalValue(i))
+    }
+
+    fn constant(c: Constant<'sym>) -> Instr<'sym> {
+        Instr::Query(QueryInstruction::SetConstant(c))
+    }
+
+    fn void(n: usize) -> Instr<'sym> {
+        Instr::Query(QueryInstruction::SetVoid(n))
+    }
+
+    fn list(i: usize) -> Instr<'sym> {
+        Instr::Query(QueryInstruction::PutList(i))
+    }
+
     fn arg_variable(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Query(QueryInstruction::PutVariable(n, i))
     }
 
     fn arg_value(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Query(QueryInstruction::PutValue(n, i))
+    }
+
+    fn arg_unsafe_value(n: Reg, i: usize) -> Instr<'sym> {
+        let n = match n {
+            Reg::X(_) => panic!("Query: Unexpected register for unsafe variable"),
+            Reg::Y(n) => n,
+        };
+        Instr::Query(QueryInstruction::PutUnsafeValue(n, i))
+    }
+
+    fn arg_constant(c: Constant<'sym>, i: usize) -> Instr<'sym> {
+        Instr::Query(QueryInstruction::PutConstant(c, i))
+    }
+
+    fn is_query() -> bool {
+        true
     }
 
     fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>> {
@@ -92,6 +124,14 @@ impl<'term, 'sym: 'term> Iterator for QueryIterator<'term, 'sym> {
                     if let TermRef::Compound(.., ref args) = term_ref {
                         let mut new = args.clone();
                         new.reverse();
+                        self.stack.push(term_ref);
+                        let stack = mem::replace(&mut self.stack, new);
+                        self.stacks.push(stack);
+                        continue;
+                    } else if let TermRef::Cons(.., ref left, ref right) =
+                        term_ref
+                    {
+                        let mut new = vec![*right.clone(), *left.clone()];
                         self.stack.push(term_ref);
                         let stack = mem::replace(&mut self.stack, new);
                         self.stacks.push(stack);

@@ -1,5 +1,6 @@
 use prolog_parser::ast::ParsingStream;
 use prolog_parser::ops;
+use prolog_parser::Constant;
 use prolog_parser::LexerFlags;
 use prolog_parser::Parser;
 use prolog_parser::{Fixity, Ops, Specifier};
@@ -58,7 +59,8 @@ impl PartialEq for Addr {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell<'sym> {
-    // Atom(Sym),
+    Con(Constant<'sym>),
+    Lis(usize), // Always stored on the heap.
     Ref(Addr),
     Str(usize), // Always stored on the heap.
     StrFunc(clause::Pi<'sym>),
@@ -126,6 +128,9 @@ impl<'sym> Machine<'sym> {
 
         let registers =
             (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
+        let mut stack = Stack::with_capacity(32);
+        // One dummy element since zero is used to represent no element.
+        stack.push(stack::Cell::Num(0));
 
         Machine {
             interner,
@@ -147,7 +152,7 @@ impl<'sym> Machine<'sym> {
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
-            stack: Stack::with_capacity(32),
+            stack,
             trail: Trail::with_capacity(32),
         }
     }
@@ -157,7 +162,8 @@ impl<'sym> Machine<'sym> {
         self.s = 0;
         self.p = self.codes.len();
         self.cp = self.codes.len();
-        self.e = 0; // Or self.stack.len()?
+        self.e = 0;
+        self.b = 0;
         self.fail = false;
         self.noa = 0;
         self.heap.clear();
@@ -166,7 +172,7 @@ impl<'sym> Machine<'sym> {
             .iter_mut()
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
-        self.stack.clear();
+        self.stack.truncate(1); // Keep the first element.
     }
 
     // Page 17 of wambook.
@@ -211,6 +217,15 @@ impl<'sym> Machine<'sym> {
         }
     }
 
+    // Page 16 of the wambook.
+    pub(crate) fn store_mut(&mut self, a0: Addr) -> &mut Cell<'sym> {
+        match a0 {
+            Addr::Heap(h) => &mut self.heap[h],
+            Addr::Reg(i) => &mut self.registers[i],
+            Addr::Stack(i) => self.stack[i].cell_mut().unwrap(),
+        }
+    }
+
     // Page 25 or 113 of the wambook.
     pub(crate) fn deref(&self, mut a: Addr) -> Addr {
         loop {
@@ -240,6 +255,9 @@ impl<'sym> Machine<'sym> {
             let cell1 = self.store(d1);
             match (cell0, cell1) {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
+                (Cell::Con(c0), Cell::Con(c1)) => {
+                    self.fail = !Constant::equal(c0, c1)
+                }
                 (Cell::Str(h0), Cell::Str(h1)) => {
                     let pi0 = match self.store(Addr::Heap(*h0)) {
                         Cell::StrFunc(pi) => pi,
@@ -299,9 +317,11 @@ impl<'sym> Machine<'sym> {
 
     // Page 39 (and 112) of wambook.
     pub(crate) fn backtrack(&mut self) {
-        if self.b == self.stack.len() {
+        // eprintln!("{:?}", self);
+        // if self.b == self.stack.len() {
+        if self.b == 0 {
             // The stack should be empty.
-            debug_assert!(self.stack.is_empty());
+            // debug_assert!(self.stack.is_empty());
             self.fail = true;
         } else {
             self.fail = false;

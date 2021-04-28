@@ -422,7 +422,40 @@ pub enum Constant<'sym> {
     Rational(Rc<PRational>),
     Float(OrderedFloat<f64>),
     String(Rc<String>),
-    Usize(usize),
+    // Usize(usize),
+}
+
+impl<'sym> Constant<'sym> {
+    pub fn equal(c0: &Constant<'sym>, c1: &Constant<'sym>) -> bool {
+        match (c0, c1) {
+            (c0, c1) if c0 == c1 => true,
+            (Constant::Atom(sym), Constant::Char(c))
+            | (Constant::Char(c), Constant::Atom(sym)) => {
+                // c.to_string() == *sym
+                let mut chars = sym.chars();
+                if let Some(ch) = chars.next() {
+                    if chars.next().is_some() {
+                        false
+                    } else {
+                        ch == *c
+                    }
+                } else {
+                    false
+                }
+            }
+            (Constant::Atom(sym), Constant::EmptyList)
+            | (Constant::EmptyList, Constant::Atom(sym)) => *sym == "[]",
+            (Constant::Fixnum(n), Constant::Integer(i))
+            | (Constant::Integer(i), Constant::Fixnum(n)) => {
+                if let Some(m) = i.to_isize() {
+                    m == *n
+                } else {
+                    false
+                }
+            }
+            _ => false,
+        }
+    }
 }
 
 /*

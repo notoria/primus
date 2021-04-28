@@ -1,5 +1,5 @@
 # Ordines
-This is a L3 implementation from [Warren's Abstract Machine: A Tutorial
+An implementation of pure Prolog from [Warren's Abstract Machine: A Tutorial
 Reconstruction](http://wambook.sourceforge.net/wambook.pdf).
 # How to run it?
 ```

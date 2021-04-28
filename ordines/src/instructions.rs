@@ -2,6 +2,7 @@ use crate::clause;
 use crate::machine;
 use crate::machine::{Addr, Machine, Mode};
 use crate::stack;
+use prolog_parser::Constant;
 
 use std::mem;
 
@@ -68,6 +69,7 @@ pub enum ControlInstruction<'sym> {
     Proceed,
     Allocate(usize),
     Deallocate,
+    Execute(clause::Pi<'sym>),
 }
 
 #[derive(Debug, Clone)]
@@ -77,6 +79,11 @@ pub enum FactInstruction<'sym> {
     UnifyValue(Reg),
     GetVariable(Reg, usize),
     GetValue(Reg, usize),
+    GetConstant(Constant<'sym>, usize),
+    UnifyConstant(Constant<'sym>),
+    GetList(usize),
+    UnifyVoid(usize),
+    UnifyLocalValue(Reg),
 }
 
 #[derive(Debug, Clone)]
@@ -86,6 +93,12 @@ pub enum QueryInstruction<'sym> {
     SetValue(Reg),
     PutVariable(Reg, usize),
     PutValue(Reg, usize),
+    PutConstant(Constant<'sym>, usize),
+    SetConstant(Constant<'sym>),
+    PutList(usize),
+    SetVoid(usize),
+    PutUnsafeValue(usize, usize),
+    SetLocalValue(Reg),
 }
 
 /*
@@ -112,7 +125,7 @@ impl<'sym> Machine<'sym> {
             self.execute();
             // eprintln!("{} {:?} {:?}", _i, self.heap, self.stack);
             // eprintln!("{:?}", self);
-            if self.b != self.stack.len() {
+            if self.b != 0 {
                 self.backtrack();
             } else {
                 break;
@@ -252,11 +265,20 @@ impl<'sym> Machine<'sym> {
             }
             ControlInstruction::Deallocate => {
                 let e = self.e;
-                self.p = self.stack[e + 1].num().unwrap();
+                self.cp = self.stack[e + 1].num().unwrap();
+                // self.cp = self.stack[e + 1].num().unwrap();
                 self.e = self.stack[e].num().unwrap();
                 // B = E = 0 is possible.
                 if self.b <= self.e {
                     self.stack.truncate(e);
+                }
+                self.p += 1;
+            }
+            ControlInstruction::Execute(ref pi) => {
+                self.noa = pi.arity();
+                match self.code(pi) {
+                    Some(p) => self.p = p,
+                    None => self.fail = true, // If it doesn't exist.
                 }
             }
         }
@@ -283,9 +305,16 @@ impl<'sym> Machine<'sym> {
                 *self.register_mut(i) = self.heap[h].clone(); // Use macro?
                 self.h += 1;
             }
-            QueryInstruction::SetValue(i) => {
+            QueryInstruction::SetValue(r) => {
                 // self.heap.push(self.registers[i].clone());
-                self.heap.push(self.register(i).clone());
+                let cell = match r {
+                    Reg::X(i) => &self.registers[i],
+                    Reg::Y(n) => {
+                        let idx = self.e + 3 + n;
+                        self.stack[idx].cell().unwrap()
+                    }
+                };
+                self.heap.push(cell.clone());
                 self.h += 1;
             }
             QueryInstruction::PutVariable(n, i) => match n {
@@ -312,6 +341,60 @@ impl<'sym> Machine<'sym> {
                     self.registers[i] = self.stack[idx].cell().unwrap().clone();
                 }
             },
+            QueryInstruction::PutConstant(ref c, i) => {
+                self.registers[i] = machine::Cell::Con(c.clone())
+            }
+            QueryInstruction::SetConstant(ref c) => {
+                self.heap.push(machine::Cell::Con(c.clone()));
+                self.h += 1;
+            }
+            QueryInstruction::PutList(i) => {
+                let h = self.h;
+                self.registers[i] = machine::Cell::Lis(h);
+            }
+            QueryInstruction::SetVoid(n) => {
+                let h = self.h;
+                for i in 0..n {
+                    let c = machine::Cell::Ref(Addr::Heap(h + i));
+                    self.heap.push(c);
+                }
+                self.h += n;
+            }
+            QueryInstruction::PutUnsafeValue(n, i) => {
+                let e = self.e;
+                let addr = self.deref(Addr::Stack(e + n + 1));
+                if addr < Addr::Stack(e) {
+                    self.registers[i] = self.store(addr).clone();
+                } else {
+                    let h = self.h;
+                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.bind(addr, Addr::Heap(h));
+                    self.registers[i] = self.heap[h].clone();
+                    self.h += 1;
+                }
+            }
+            QueryInstruction::SetLocalValue(n) => {
+                let v_n = match n {
+                    Reg::X(n) => Addr::Reg(n),
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        Addr::Stack(e + n + 1)
+                    }
+                };
+                let addr = self.deref(v_n);
+                let h = self.h;
+                if addr < Addr::Heap(h) {
+                    let a = match addr {
+                        Addr::Heap(a) => a,
+                        _ => unreachable!(),
+                    };
+                    self.heap.push(self.heap[a].clone());
+                } else {
+                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.bind(addr, Addr::Heap(h));
+                }
+                self.h += 1;
+            }
         }
         self.p += 1;
     }
@@ -377,38 +460,134 @@ impl<'sym> Machine<'sym> {
                             Reg::X(i) => {
                                 self.unify(Addr::Reg(i), Addr::Heap(s))
                             }
-                            Reg::Y(i) => {
-                                self.unify(Addr::Stack(i), Addr::Heap(s))
+                            Reg::Y(n) => {
+                                let idx = self.e + 3 + n;
+                                self.unify(Addr::Stack(idx), Addr::Heap(s))
                             }
                         }
                     }
                     Mode::Write => {
                         // self.heap.push(self.registers[i].clone());
-                        self.heap.push(self.register(r).clone());
+                        let cell = match r {
+                            Reg::X(i) => &self.registers[i],
+                            Reg::Y(n) => {
+                                let idx = self.e + 3 + n;
+                                self.stack[idx].cell().unwrap()
+                            }
+                        };
+                        self.heap.push(cell.clone());
                         self.h += 1;
                     }
                 }
                 self.s += 1;
             }
-            FactInstruction::GetVariable(n, i) => {
-                match n {
-                    Reg::X(n) => self.registers[n] = self.registers[i].clone(),
-                    Reg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        *self.stack[idx].cell_mut().unwrap() =
-                            self.registers[i].clone()
-                    }
+            FactInstruction::GetVariable(n, i) => match n {
+                Reg::X(n) => self.registers[n] = self.registers[i].clone(),
+                Reg::Y(n) => {
+                    let e = self.e;
+                    let idx = e + 3 + n;
+                    *self.stack[idx].cell_mut().unwrap() =
+                        self.registers[i].clone()
                 }
-            }
+            },
             FactInstruction::GetValue(n, i) => {
                 // self.unify(Addr::Reg(n), Addr::Reg(i));
                 let a = match n {
                     Reg::X(n) => Addr::Reg(n),
-                    // TODO: Is it right?
-                    Reg::Y(n) => Addr::Stack(n),
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        let idx = e + 3 + n;
+                        Addr::Stack(idx)
+                    }
                 };
                 self.unify(a, Addr::Reg(i));
+            }
+            FactInstruction::GetConstant(ref c, i) => {
+                let a = self.deref(Addr::Reg(i));
+                match *self.store(a) {
+                    machine::Cell::Ref(_) => {
+                        *self.store_mut(a) = machine::Cell::Con(c.clone());
+                        self.trail(a);
+                    }
+                    machine::Cell::Con(ref c1) => self.fail = c != c1,
+                    _ => self.fail = true,
+                }
+            }
+            FactInstruction::UnifyConstant(ref c) => match self.mode {
+                Mode::Read => {
+                    let a = self.deref(Addr::Heap(self.s));
+                    match *self.store(a) {
+                        machine::Cell::Ref(_) => {
+                            *self.store_mut(a) = machine::Cell::Con(c.clone());
+                            self.trail(a);
+                        }
+                        machine::Cell::Con(ref c1) => self.fail = c != c1,
+                        _ => self.fail = true,
+                    }
+                }
+                Mode::Write => {
+                    self.heap.push(machine::Cell::Con(c.clone()));
+                    self.h += 1;
+                }
+            },
+            FactInstruction::GetList(i) => {
+                let addr = self.deref(Addr::Reg(i));
+                match *self.store(addr) {
+                    machine::Cell::Ref(_) => {
+                        let h = self.h;
+                        self.heap.push(machine::Cell::Lis(h + 1));
+                        self.bind(addr, Addr::Heap(h));
+                        self.h += 1;
+                        self.mode = Mode::Write;
+                    }
+                    machine::Cell::Lis(a) => {
+                        self.s = a;
+                        self.mode = Mode::Read;
+                    }
+                    _ => self.fail = true,
+                }
+            }
+            FactInstruction::UnifyVoid(n) => match self.mode {
+                Mode::Read => self.s += n,
+                Mode::Write => {
+                    let h = self.h;
+                    for i in 0..n {
+                        let c = machine::Cell::Ref(Addr::Heap(h + i));
+                        self.heap.push(c);
+                    }
+                    self.h += n
+                }
+            },
+            FactInstruction::UnifyLocalValue(n) => {
+                let v_n = match n {
+                    Reg::X(n) => Addr::Reg(n),
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        Addr::Stack(e + n + 1)
+                    }
+                };
+                match self.mode {
+                    Mode::Read => {
+                        let s = self.s;
+                        self.unify(v_n, Addr::Heap(s))
+                    }
+                    Mode::Write => {
+                        let addr = self.deref(v_n);
+                        let h = self.h;
+                        if addr < Addr::Heap(h) {
+                            let a = match addr {
+                                Addr::Heap(a) => a,
+                                _ => unreachable!(),
+                            };
+                            self.heap.push(self.heap[a].clone());
+                        } else {
+                            self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                            self.bind(addr, Addr::Heap(h));
+                        }
+                        self.h += 1;
+                    }
+                }
+                self.s += 1;
             }
         }
         self.p += 1;

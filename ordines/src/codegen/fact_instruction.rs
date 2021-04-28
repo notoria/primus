@@ -31,12 +31,36 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         Instr::Fact(FactInstruction::UnifyValue(i))
     }
 
+    fn unsafe_value(i: Reg) -> Instr<'sym> {
+        Instr::Fact(FactInstruction::UnifyLocalValue(i))
+    }
+
+    fn constant(c: Constant<'sym>) -> Instr<'sym> {
+        Instr::Fact(FactInstruction::UnifyConstant(c))
+    }
+
+    fn void(n: usize) -> Instr<'sym> {
+        Instr::Fact(FactInstruction::UnifyVoid(n))
+    }
+
+    fn list(i: usize) -> Instr<'sym> {
+        Instr::Fact(FactInstruction::GetList(i))
+    }
+
     fn arg_variable(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Fact(FactInstruction::GetVariable(n, i))
     }
 
     fn arg_value(n: Reg, i: usize) -> Instr<'sym> {
         Instr::Fact(FactInstruction::GetValue(n, i))
+    }
+
+    fn arg_constant(c: Constant<'sym>, i: usize) -> Instr<'sym> {
+        Instr::Fact(FactInstruction::GetConstant(c, i))
+    }
+
+    fn is_fact() -> bool {
+        true
     }
 
     fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>> {
@@ -76,6 +100,11 @@ impl<'term, 'sym: 'term> Iterator for FactIterator<'term, 'sym> {
                 if let TermRef::Compound(.., ref args) = term_ref {
                     let mut new = args.clone();
                     new.reverse();
+                    mem::swap(&mut self.stack, &mut new);
+                    self.stack.append(&mut new);
+                } else if let TermRef::Cons(.., ref left, ref right) = term_ref
+                {
+                    let mut new = vec![*right.clone(), *left.clone()];
                     mem::swap(&mut self.stack, &mut new);
                     self.stack.append(&mut new);
                 }
