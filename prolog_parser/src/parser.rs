@@ -88,7 +88,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
                 pre: pri,
                 inf: 0,
                 post: 0,
-                spec: ExSpecifier::Specifier(spec),
+                spec: ExSpecifier::from(spec),
             })
         } else if name == "-" {
             // op_desc.spec |= NEGATIVE_SIGN;
@@ -96,7 +96,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
                 pre: 0,
                 inf: 0,
                 post: 0,
-                spec: ExSpecifier::NegSign,
+                spec: ExSpecifier::neg_sign(),
             })
         }
     }
@@ -109,7 +109,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
                 pre: 0,
                 inf: 0,
                 post: pri,
-                spec: ExSpecifier::Specifier(spec),
+                spec: ExSpecifier::from(spec),
             })
         }
     }
@@ -122,7 +122,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
                 pre: 0,
                 inf: pri,
                 post: 0,
-                spec: ExSpecifier::Specifier(spec),
+                spec: ExSpecifier::from(spec),
             })
         }
     }
@@ -148,8 +148,8 @@ fn affirm_xfx(
     d1: TokenDesc,
 ) -> bool {
     d2.priority <= priority
-        && d3.spec.is_term()
-        && d1.spec.is_term()
+        && d3.spec.is_term
+        && d1.spec.is_term
         && d3.priority < d2.priority
         && d1.priority < d2.priority
 }
@@ -161,9 +161,9 @@ fn affirm_yfx(
     d1: TokenDesc,
 ) -> bool {
     d2.priority <= priority
-        && ((d3.spec.is_term() && d3.priority < d2.priority)
-            || (d3.spec.is_lterm() && d3.priority == d2.priority))
-        && d1.spec.is_term()
+        && ((d3.spec.is_term && d3.priority < d2.priority)
+            || (d3.spec.is_lterm && d3.priority == d2.priority))
+        && d1.spec.is_term
         && d1.priority < d2.priority
 }
 
@@ -174,27 +174,27 @@ fn affirm_xfy(
     d1: TokenDesc,
 ) -> bool {
     d2.priority < priority
-        && d3.spec.is_term()
+        && d3.spec.is_term
         && d3.priority < d2.priority
-        && d1.spec.is_term()
+        && d1.spec.is_term
         && d1.priority <= d2.priority
 }
 
 fn affirm_yf(d1: TokenDesc, d2: TokenDesc) -> bool {
-    let is_valid_lterm = d2.spec.is_lterm() && d2.priority == d1.priority;
-    (d2.spec.is_term() && d2.priority < d1.priority) || is_valid_lterm
+    let is_valid_lterm = d2.spec.is_lterm && d2.priority == d1.priority;
+    (d2.spec.is_term && d2.priority < d1.priority) || is_valid_lterm
 }
 
 fn affirm_xf(d1: TokenDesc, d2: TokenDesc) -> bool {
-    d2.spec.is_term() && d2.priority < d1.priority
+    d2.spec.is_term && d2.priority < d1.priority
 }
 
 fn affirm_fy(priority: Priority, d1: TokenDesc, d2: TokenDesc) -> bool {
-    d2.priority < priority && d1.spec.is_term() && d1.priority <= d2.priority
+    d2.priority < priority && d1.spec.is_term && d1.priority <= d2.priority
 }
 
 fn affirm_fx(priority: Priority, d1: TokenDesc, d2: TokenDesc) -> bool {
-    d2.priority <= priority && d1.spec.is_term() && d1.priority < d2.priority
+    d2.priority <= priority && d1.spec.is_term && d1.priority < d2.priority
 }
 
 fn sep_to_atom(tt: TokenType) -> Option<Atom> {
@@ -294,10 +294,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         match td.tt {
             TokenType::HeadTailSeparator => {
                 let atom = self.lexer.interner.intern(Atom::from("|"));
-                Some((
-                    atom,
-                    Some((td.priority, td.spec.get_specifier().unwrap())),
-                ))
+                Some((atom, Some((td.priority, td.spec.specifier.unwrap()))))
             }
             TokenType::Comma => {
                 let atom = self.lexer.interner.intern(Atom::from(","));
@@ -306,11 +303,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             TokenType::Term => match self.terms.pop() {
                 Some(Term::Atomic(Constant::Atom(sym))) => {
                     let _op_desc = get_desc(sym, self.ops);
-                    // eprintln!("{:?} {:?}, {:?}", td, op_desc, self.lexer.interner.resolve(sym));
-                    Some((
-                        sym,
-                        Some((td.priority, td.spec.get_specifier().unwrap())),
-                    ))
+                    // eprintln!("{:?} {:?}", td, _op_desc);
+                    Some((sym, Some((td.priority, td.spec.specifier.unwrap()))))
                 }
                 Some(term) => {
                     self.terms.push(term);
@@ -346,6 +340,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         spec: ExSpecifier,
         assoc: ExSpecifier,
     ) {
+        // TODO: Inspect this.
         // eprintln!("unary --> td: {:?}, spec: {:?}", td, spec);
         if let Some(mut arg1) = self.terms.pop() {
             if let Some(mut name) = self.terms.pop() {
@@ -442,17 +437,17 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         if desc2.spec.is_xfx()
                             && affirm_xfx(priority, desc2, desc3, desc1)
                         {
-                            self.push_binary_op(desc2, ExSpecifier::LTerm);
+                            self.push_binary_op(desc2, ExSpecifier::lterm());
                             continue;
                         } else if desc2.spec.is_yfx()
                             && affirm_yfx(priority, desc2, desc3, desc1)
                         {
-                            self.push_binary_op(desc2, ExSpecifier::LTerm);
+                            self.push_binary_op(desc2, ExSpecifier::lterm());
                             continue;
                         } else if desc2.spec.is_xfy()
                             && affirm_xfy(priority, desc2, desc3, desc1)
                         {
-                            self.push_binary_op(desc2, ExSpecifier::Term);
+                            self.push_binary_op(desc2, ExSpecifier::term());
                             continue;
                         } else {
                             self.stack.push(desc3);
@@ -462,15 +457,15 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     if desc1.spec.is_yf() && affirm_yf(desc1, desc2) {
                         self.push_unary_op(
                             desc1,
-                            ExSpecifier::LTerm,
-                            ExSpecifier::Specifier(Specifier::YF),
+                            ExSpecifier::lterm(),
+                            ExSpecifier::from(Specifier::YF),
                         );
                         continue;
                     } else if desc1.spec.is_xf() && affirm_xf(desc1, desc2) {
                         self.push_unary_op(
                             desc1,
-                            ExSpecifier::LTerm,
-                            ExSpecifier::Specifier(Specifier::XF),
+                            ExSpecifier::lterm(),
+                            ExSpecifier::from(Specifier::XF),
                         );
                         continue;
                     } else if desc2.spec.is_fy()
@@ -478,8 +473,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     {
                         self.push_unary_op(
                             desc2,
-                            ExSpecifier::Term,
-                            ExSpecifier::Specifier(Specifier::FY),
+                            ExSpecifier::term(),
+                            ExSpecifier::from(Specifier::FY),
                         );
                         continue;
                     } else if desc2.spec.is_fx()
@@ -487,8 +482,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     {
                         self.push_unary_op(
                             desc2,
-                            ExSpecifier::Term,
-                            ExSpecifier::Specifier(Specifier::FX),
+                            ExSpecifier::term(),
+                            ExSpecifier::from(Specifier::FX),
                         );
                         continue;
                     } else {
@@ -512,9 +507,9 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 // expect a term or non-comma operator.
                 if let TokenType::Comma = desc.tt {
                     return None;
-                } else if desc.spec.is_term()
+                } else if desc.spec.is_term
                     || desc.spec.is_op()
-                    || desc.spec.is_negate()
+                    || desc.spec.is_neg_sign
                 {
                     arity += 1;
                 } else {
@@ -604,7 +599,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     {
                         *tt = TokenType::Term;
                         *priority = 0;
-                        *spec = ExSpecifier::Term;
+                        *spec = ExSpecifier::term();
                     }
 
                     return true;
@@ -660,7 +655,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 // expect a term or non-comma operator.
                 if let TokenType::Comma = desc.tt {
                     return None;
-                } else if desc.spec.is_term() || desc.spec.is_op() {
+                } else if desc.spec.is_term || desc.spec.is_op() {
                     arity += 1;
                 } else {
                     return None;
@@ -690,7 +685,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
         if let Some(ref mut td) = self.stack.last_mut() {
             if td.tt == TokenType::OpenList {
-                td.spec = ExSpecifier::Term;
+                td.spec = ExSpecifier::term();
                 td.tt = TokenType::Term;
                 td.priority = 0;
 
@@ -744,7 +739,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         self.stack.push(TokenDesc {
             tt: TokenType::Term,
             priority: 0,
-            spec: ExSpecifier::Term,
+            spec: ExSpecifier::term(),
         });
         self.terms.push(list);
 
@@ -760,7 +755,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             if td.tt == TokenType::OpenCurly {
                 td.tt = TokenType::Term;
                 td.priority = 0;
-                td.spec = ExSpecifier::Term;
+                td.spec = ExSpecifier::term();
 
                 let atom = self.lexer.interner.intern(Atom::from("{}"));
                 let term = Term::Atomic(Constant::Atom(atom));
@@ -781,7 +776,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     if oc.tt == TokenType::OpenCurly {
                         oc.tt = TokenType::Term;
                         oc.priority = 0;
-                        oc.spec = ExSpecifier::Term;
+                        oc.spec = ExSpecifier::term();
 
                         let term = match self.terms.pop() {
                             Some(term) => term,
@@ -832,7 +827,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         self.terms.push(Term::Atomic(Constant::Atom(atom)));
                     }
 
-                    self.stack[idx].spec = ExSpecifier::Term;
+                    self.stack[idx].spec = ExSpecifier::term();
                     self.stack[idx].tt = TokenType::Term;
                     self.stack[idx].priority = 0;
                     true
@@ -848,7 +843,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         // eprintln!("neg: {:?} {:?}", name, self.lexer.interner.resolve(name));
         if let Some(mut ops) = get_desc(name.clone(), self.ops) {
             // eprintln!("ops: {:?}", ops);
-            let is_neg = ops.iter().any(|op| op.spec.is_negate());
+            let is_neg = ops.iter().any(|op| op.spec.is_neg_sign);
             // eprintln!("neg: {}", is_neg);
             let mut pre_op = if ops[0].spec.is_prefix() {
                 vec![ops.remove(0)]
@@ -872,8 +867,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         let priority = op.inf + op.post;
                         self.reduce_op(priority);
 
-                        let fixity =
-                            op.spec.get_specifier().unwrap().to_fixity();
+                        let fixity = op.spec.specifier.unwrap().to_fixity();
 
                         let pri_spec = self.ops.get(&(name, fixity)).cloned();
 
@@ -891,17 +885,14 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                             self.stack.last().cloned()
                         {
                             // rterm.c: 412
-                            if pspec.is_term() {
+                            if pspec.is_term {
                                 // let fixity = if op.inf > 0 {
                                 //     Fixity::In
                                 // } else {
                                 //     Fixity::Post
                                 // };
-                                let fixity = op
-                                    .spec
-                                    .get_specifier()
-                                    .unwrap()
-                                    .to_fixity();
+                                let fixity =
+                                    op.spec.specifier.unwrap().to_fixity();
                                 let pri_spec =
                                     self.ops.get(&(name, fixity)).cloned();
 
@@ -936,17 +927,14 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     match (inf_post_op.pop(), pre_op.pop()) {
                         (Some(op), _) => {
                             let pri = op.inf + op.post;
-                            (
-                                op,
-                                Some((pri, (op.spec.get_specifier().unwrap()))),
-                            )
+                            (op, Some((pri, (op.spec.specifier.unwrap()))))
                         }
-                        (None, Some(op)) => (
-                            op,
-                            Some((op.pre, op.spec.get_specifier().unwrap())),
-                        ),
+                        (None, Some(op)) => {
+                            (op, Some((op.pre, op.spec.specifier.unwrap())))
+                        }
                         (None, None) => panic!(),
                     };
+                // eprintln!("else: {:?}", (op, pri_spec));
                 /*
                 let op = inf_post_op.pop().unwrap();
                 let pri_spec = self
@@ -1101,7 +1089,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     Term::Atomic(Constant::Atom(name))
                         if name == "-"
                             && (desc.spec.is_prefix()
-                                || desc.spec.is_negate()) =>
+                                || desc.spec.is_neg_sign) =>
                     {
                         self.stack.pop();
                         self.terms.pop();
@@ -1109,7 +1097,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         self.shift(
                             Token::Constant(constr(negator(n))),
                             0,
-                            ExSpecifier::Term,
+                            ExSpecifier::term(),
                         );
                         return;
                     }
@@ -1118,7 +1106,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             }
         }
 
-        self.shift(Token::Constant(constr(n)), 0, ExSpecifier::Term);
+        self.shift(Token::Constant(constr(n)), 0, ExSpecifier::term());
     }
 
     fn shift_token(&mut self, token: Token<'sym>) -> Result<(), ParserError> {
@@ -1154,18 +1142,18 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 if let Some(atom) = self.atomize_constant(&c) {
                     let atom_id = self.lexer.interner.intern(atom);
                     if !self.shift_op(atom_id)? {
-                        self.shift(Token::Constant(c), 0, ExSpecifier::Term);
+                        self.shift(Token::Constant(c), 0, ExSpecifier::term());
                     }
                 } else {
-                    self.shift(Token::Constant(c), 0, ExSpecifier::Term);
+                    self.shift(Token::Constant(c), 0, ExSpecifier::term());
                 }
             }
-            Token::Var(v) => self.shift(Token::Var(v), 0, ExSpecifier::Term),
+            Token::Var(v) => self.shift(Token::Var(v), 0, ExSpecifier::term()),
             Token::Open => {
-                self.shift(Token::Open, 1300, ExSpecifier::Delimiter)
+                self.shift(Token::Open, 1300, ExSpecifier::delimiter())
             }
             Token::OpenCT => {
-                self.shift(Token::OpenCT, 1300, ExSpecifier::Delimiter)
+                self.shift(Token::OpenCT, 1300, ExSpecifier::delimiter())
             }
             Token::Close => {
                 if !self.reduce_term() {
@@ -1178,7 +1166,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 }
             }
             Token::OpenList => {
-                self.shift(Token::OpenList, 1300, ExSpecifier::Delimiter)
+                self.shift(Token::OpenList, 1300, ExSpecifier::delimiter())
             }
             Token::CloseList => {
                 if !self.reduce_list()? {
@@ -1189,7 +1177,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 }
             }
             Token::OpenCurly => {
-                self.shift(Token::OpenCurly, 1300, ExSpecifier::Delimiter)
+                self.shift(Token::OpenCurly, 1300, ExSpecifier::delimiter())
             }
             Token::CloseCurly => {
                 if !self.reduce_curly()? {
@@ -1215,9 +1203,9 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                                 }
                             })
                             .next()
-                            .unwrap_or((1000, ExSpecifier::Delimiter))
+                            .unwrap_or((1000, ExSpecifier::delimiter()))
                     })
-                    .unwrap_or((1000, ExSpecifier::Delimiter));
+                    .unwrap_or((1000, ExSpecifier::delimiter()));
 
                 self.reduce_op(priority);
                 self.shift(Token::HeadTailSeparator, priority, spec);
@@ -1227,7 +1215,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 self.shift(
                     Token::Comma,
                     1000,
-                    ExSpecifier::Specifier(Specifier::XFY),
+                    ExSpecifier::from(Specifier::XFY),
                 );
             }
             Token::End => match self.stack.last().map(|t| t.tt) {

@@ -28,103 +28,143 @@ macro_rules! rc_var {
 }
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
-pub enum ExSpecifier {
-    Specifier(Specifier),
-    Delimiter,
-    Term,
-    LTerm,
-    NegSign,
+pub struct ExSpecifier {
+    pub specifier: Option<Specifier>,
+    pub is_delimiter: bool,
+    pub is_term: bool,
+    pub is_lterm: bool,
+    pub is_neg_sign: bool,
+}
+
+impl From<Specifier> for ExSpecifier {
+    fn from(specifier: Specifier) -> ExSpecifier {
+        let mut es = ExSpecifier::new();
+        es.specifier = Some(specifier);
+        es
+    }
 }
 
 impl ExSpecifier {
-    #[inline]
-    pub fn is_term(&self) -> bool {
-        *self == ExSpecifier::Term
-    }
-
-    #[inline]
-    pub fn is_lterm(&self) -> bool {
-        *self == ExSpecifier::LTerm
-    }
-
-    #[inline]
-    pub fn is_negate(&self) -> bool {
-        *self == ExSpecifier::NegSign
-    }
-
-    #[inline]
-    pub fn is_op(&self) -> bool {
-        //*self == ExSpecifier::Specifier(_)
-        match *self {
-            ExSpecifier::Specifier(_) => true,
-            _ => false,
+    pub fn new() -> ExSpecifier {
+        ExSpecifier {
+            specifier: None,
+            is_delimiter: false,
+            is_term: false,
+            is_lterm: false,
+            is_neg_sign: false,
         }
     }
 
     #[inline]
+    pub fn delimiter() -> ExSpecifier {
+        let mut es = ExSpecifier::new();
+        es.is_delimiter = true;
+        es
+    }
+
+    #[inline]
+    pub fn term() -> ExSpecifier {
+        let mut es = ExSpecifier::new();
+        es.is_term = true;
+        es
+    }
+
+    #[inline]
+    pub fn lterm() -> ExSpecifier {
+        let mut es = ExSpecifier::term();
+        es.is_lterm = true;
+        es
+    }
+
+    #[inline]
+    pub fn neg_sign() -> ExSpecifier {
+        let mut es = ExSpecifier::new();
+        es.is_neg_sign = true;
+        es
+    }
+
+    #[inline]
+    pub fn is_op(&self) -> bool {
+        self.specifier.is_some()
+    }
+
+    #[inline]
     pub fn is_xfx(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::XFX)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::XFX,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_xfy(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::XFY)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::XFY,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_yfx(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::YFX)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::YFX,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_xf(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::XF)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::XF,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_yf(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::YF)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::YF,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_fx(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::FX)
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::FX,
+            None => false,
+        }
     }
 
     #[inline]
     pub fn is_fy(&self) -> bool {
-        *self == ExSpecifier::Specifier(Specifier::FY)
-    }
-
-    #[inline]
-    pub fn get_specifier(&self) -> Option<Specifier> {
-        match *self {
-            ExSpecifier::Specifier(specifier) => Some(specifier),
-            _ => None,
+        match self.specifier {
+            Some(specifier) => specifier == Specifier::FY,
+            None => false,
         }
     }
 
     #[inline]
     pub fn is_infix(&self) -> bool {
-        match self {
-            ExSpecifier::Specifier(specifier) => specifier.is_infix(),
-            _ => false,
+        match self.specifier {
+            Some(specifier) => specifier.is_infix(),
+            None => false,
         }
     }
 
     #[inline]
     pub fn is_prefix(&self) -> bool {
-        match self {
-            ExSpecifier::Specifier(specifier) => specifier.is_prefix(),
-            _ => false,
+        match self.specifier {
+            Some(specifier) => specifier.is_prefix(),
+            None => false,
         }
     }
 
     #[inline]
     pub fn is_postfix(&self) -> bool {
-        match self {
-            ExSpecifier::Specifier(specifier) => specifier.is_postfix(),
-            _ => false,
+        match self.specifier {
+            Some(specifier) => specifier.is_postfix(),
+            None => false,
         }
     }
 }
@@ -173,114 +213,14 @@ impl Specifier {
         }
     }
 
-    // pub fn to_op_position(self) -> OpPosition {
-    //     match self {
-    //         Specifier::XFX | Specifier::XFY | Specifier::YFX => OpPosition::In,
-    //         Specifier::XF | Specifier::YF => OpPosition::Pre,
-    //         Specifier::FX | Specifier::FY => OpPosition::Post,
-    //     }
-    // }
-
     pub fn to_fixity(self) -> Fixity {
         match self {
             Specifier::XFX | Specifier::XFY | Specifier::YFX => Fixity::In,
-            Specifier::XF | Specifier::YF => Fixity::Pre,
-            Specifier::FX | Specifier::FY => Fixity::Post,
+            Specifier::FX | Specifier::FY => Fixity::Pre,
+            Specifier::XF | Specifier::YF => Fixity::Post,
         }
     }
 }
-
-// #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
-// pub enum OpPosition {
-//     In,
-//     Post,
-//     Pre,
-// }
-
-// Associativity.
-// Priority, Specifier.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Associativity(Priority, Specifier);
-
-impl Associativity {
-    #[inline]
-    pub fn new(priority: Priority, fix: Specifier) -> Self {
-        debug_assert!(priority <= 1200, "Invalid priority");
-        Associativity(priority, fix)
-    }
-
-    #[inline]
-    pub fn arity(&self) -> Priority {
-        if !self.1.is_infix() {
-            1
-        } else {
-            2
-        }
-    }
-
-    #[inline]
-    pub fn priority(&self) -> Priority {
-        self.0
-    }
-
-    #[inline]
-    pub fn specifier(&self) -> Specifier {
-        self.1
-    }
-}
-
-/*
-pub type OpDirKey = (Sym, Fixity);
-
-#[derive(Debug, Clone)]
-pub struct OpDirValue(pub SharedOpDesc, pub Sym);
-
-impl OpDirValue {
-    pub fn new(spec: Specifier, priority: Priority, module_name: Sym) -> Self {
-        OpDirValue(SharedOpDesc::new(priority, spec), module_name)
-    }
-
-    #[inline]
-    pub fn shared_op_desc(&self) -> SharedOpDesc {
-        self.0.clone()
-    }
-
-    #[inline]
-    pub fn owning_module(&self) -> Sym {
-        self.1.clone()
-    }
-}
-
-// name and fixity -> operator type and precedence.
-pub type OpDir = HashMap<OpDirKey, OpDirValue>;
-
-// (name, fixity) -> (priority, specifier).
-// pub type OpDir = HashMap<(Sym, Fixity), (Priority, Specifier)>;
-
-pub fn default_op_dir(interner: &mut Interner) -> OpDir {
-    let module_name = interner.get_or_intern(Atom::from("builtins"));
-    let mut op_dir = OpDir::new();
-
-    op_dir.insert(
-        (interner.get_or_intern(Atom::from(":-")), Fixity::In),
-        OpDirValue::new(Specifier::XFX, 1200, module_name.clone()),
-    );
-    op_dir.insert(
-        (interner.get_or_intern(Atom::from(":-")), Fixity::Pre),
-        OpDirValue::new(Specifier::FX, 1200, module_name.clone()),
-    );
-    op_dir.insert(
-        (interner.get_or_intern(Atom::from("?-")), Fixity::Pre),
-        OpDirValue::new(Specifier::FX, 1200, module_name.clone()),
-    );
-    op_dir.insert(
-        (interner.get_or_intern(Atom::from(",")), Fixity::In),
-        OpDirValue::new(Specifier::XFY, 1000, module_name),
-    );
-
-    op_dir
-}
-// */
 
 #[derive(Debug)]
 pub enum ParserError {
@@ -358,60 +298,6 @@ pub enum Fixity {
     Pre,
 }
 
-/*
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct SharedOpDesc(Priority, Specifier);
-
-impl SharedOpDesc {
-    #[inline]
-    pub fn new(priority: Priority, spec: Specifier) -> Self {
-        SharedOpDesc(priority, spec)
-    }
-
-    // #[inline]
-    // pub fn ptr_eq(lop_desc: &SharedOpDesc, rop_desc: &SharedOpDesc) -> bool {
-    //     Rc::ptr_eq(&lop_desc.0, &rop_desc.0)
-    // }
-
-    #[inline]
-    pub fn arity(&self) -> usize {
-        self.1.arity()
-    }
-
-    #[inline]
-    pub fn get(&self) -> (Priority, Specifier) {
-        (self.0, self.1)
-    }
-
-    #[inline]
-    pub fn set(&mut self, prec: Priority, spec: Specifier) {
-        self.0 = prec;
-        self.1 = spec;
-    }
-
-    #[inline]
-    pub fn prec(&self) -> Priority {
-        self.0
-    }
-
-    #[inline]
-    pub fn assoc(&self) -> Specifier {
-        self.1
-    }
-}
-
-// this ensures that SharedOpDesc (which is not consistently placed in
-// every atom!) doesn't affect the value of an atom hash. If
-// SharedOpDesc values are to be indexed, a BTreeMap or BTreeSet
-// should be used, obviously.
-impl Hash for SharedOpDesc {
-    // TODO: Inspect this.
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        0.hash(state)
-    }
-}
-// */
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Constant<'sym> {
     Atom(Sym<'sym>),
@@ -459,46 +345,51 @@ impl<'sym> Constant<'sym> {
 }
 
 /*
-impl fmt::Display for Constant {
+use std::fmt;
+
+// TODO: Implement the printer in Prolog. This is incomplete.
+impl<'sym> fmt::Display for Constant<'sym> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
-            Constant::Atom(ref atom) => {
-                let str_atom = atom.as_str();
-                let first = str_atom.chars().next();
+            Constant::Atom(sym) => {
+                let first = sym.chars().next();
                 match first {
                     None => write!(f, "''"),
                     Some(first) => {
-                        // TODO: Finish this.
                         if alpha_char!(first)
                             && (first.is_uppercase() || first == '_')
                         {
-                            write!(f, "'{}'", atom.as_str())
+                            write!(f, "'{}'", sym)
                         } else if decimal_digit_char!(first) {
-                            write!(f, "'{}'", atom.as_str())
-                        } else if str_atom
-                            .chars()
-                            .any(|c| !alpha_numeric_char!(c))
-                        {
-                            write!(f, "'{}'", atom.as_str())
+                            write!(f, "'{}'", sym)
+                        } else if sym.chars().any(|c| {
+                            !(alpha_numeric_char!(c) || graphic_token_char!(c))
+                        }) {
+                            write!(f, "'{}'", sym)
                         } else {
-                            write!(f, "{}", atom.as_str())
+                            write!(f, "{}", sym)
                         }
                     }
                 }
             }
-            Constant::Char(c) => write!(f, "'{}'", c as u32),
+            Constant::Char(c) => {
+                if c == ',' || c == '_' || (alpha_char!(c) && c.is_uppercase())
+                {
+                    write!(f, "'{}'", c)
+                } else {
+                    write!(f, "{}", c)
+                }
+            }
             Constant::EmptyList => write!(f, "[]"),
             Constant::Fixnum(n) => write!(f, "{}", n),
             Constant::Integer(ref n) => write!(f, "{}", n),
             Constant::Rational(ref n) => write!(f, "{}", n),
             Constant::Float(ref n) => write!(f, "{}", n),
             Constant::String(ref s) => write!(f, "\"{}\"", &s),
-            Constant::Usize(integer) => write!(f, "u{}", integer),
         }
     }
 }
 // */
-
 #[allow(dead_code)]
 fn defrock_brackets(s: &str) -> &str {
     if s.starts_with('(') && s.ends_with(')') {
