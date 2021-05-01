@@ -77,9 +77,9 @@ checksum = "56d855069fafbb9b344c0f962150cd2c1187975cb1c22c1522c240d8c4986714"
 
 [[package]]
 name = "num-bigint"
-version = "0.3.2"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d0a3d5e207573f948a9e5376662aa743a2ea13f7c50a554d7af443a73fbfeba"
+checksum = "4e0d047c1062aa51e256408c560894e5251f08925980e53cf1aa5bd00eec6512"
 dependencies = [
  "autocfg",
  "num-integer",
@@ -98,9 +98,9 @@ dependencies = [
 
 [[package]]
 name = "num-rational"
-version = "0.3.2"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "12ac428b1cb17fce6f731001d307d351ec70a6d202fc2e60f7d4c5e42d8f4f07"
+checksum = "d41702bd167c2df5520b384281bc111a4b5efcf7fbc4c9c222c815b07e0a6a6a"
 dependencies = [
  "autocfg",
  "num-bigint",
@@ -130,18 +130,19 @@ dependencies = [
 name = "ordines"
 version = "0.1.0"
 dependencies = [
- "prolog_integer",
+ "prolog_number",
  "prolog_parser",
 ]
 
 [[package]]
-name = "prolog_integer"
+name = "prolog_number"
 version = "0.0.0"
 dependencies = [
  "num-bigint",
  "num-integer",
  "num-rational",
  "num-traits",
+ "ordered-float",
  "rug",
 ]
 
@@ -150,8 +151,7 @@ name = "prolog_parser"
 version = "0.8.59"
 dependencies = [
  "lexical-core",
- "ordered-float",
- "prolog_integer",
+ "prolog_number",
  "string-interner",
  "unicode_reader",
 ]

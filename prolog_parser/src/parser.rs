@@ -1,4 +1,4 @@
-use ordered_float::OrderedFloat;
+use prolog_number::{Number, OrderedFloat, PInteger};
 
 use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, Term, *};
 use crate::interner::{Interner, Sym};
@@ -393,7 +393,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
                 for c in s.chars().rev() {
                     list = Term::Cons(
-                        Box::new(Term::Atomic(Constant::Fixnum(c as isize))),
+                        Box::new(Term::Atomic(Constant::from(c as isize))),
                         Box::new(list),
                     );
                 }
@@ -1070,15 +1070,9 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         }
     }
 
-    fn negate_number<N, Negator, ToConstant>(
-        &mut self,
-        n: N,
-        negator: Negator,
-        constr: ToConstant,
-    ) where
-        N: std::fmt::Debug,
-        Negator: Fn(N) -> N,
-        ToConstant: Fn(N) -> Constant<'sym>,
+    fn negate_number<F>(&mut self, negator: F, n: Number)
+    where
+        F: Fn(Number) -> Number,
     {
         // eprintln!("negate_number: {:?}", n);
         if let Some(desc) = self.stack.last().cloned() {
@@ -1094,8 +1088,9 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                         self.stack.pop();
                         self.terms.pop();
 
+                        let constant = Constant::Number(negator(n));
                         self.shift(
-                            Token::Constant(constr(negator(n))),
+                            Token::Constant(constant),
                             0,
                             ExSpecifier::term(),
                         );
@@ -1106,38 +1101,34 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             }
         }
 
-        self.shift(Token::Constant(constr(n)), 0, ExSpecifier::term());
+        let constant = Constant::Number(n);
+        self.shift(Token::Constant(constant), 0, ExSpecifier::term());
     }
 
     fn shift_token(&mut self, token: Token<'sym>) -> Result<(), ParserError> {
-        use std::fmt::Debug;
-        use std::ops::Neg;
-
-        fn negate_rc<T: Debug + Neg<Output = T>>(t: Rc<T>) -> Rc<T> {
-            Rc::new(-Rc::try_unwrap(t).unwrap())
-            /*
-            match Rc::try_unwrap(t) {
-                Ok(t) => Rc::new(-t),
-                Err(t) => t // This should probably panic.
+        let negator = |n: Number| -> Number {
+            match n {
+                Number::Isize(n) => {
+                    if let Some(n0) = n.checked_neg() {
+                        Number::Isize(n0)
+                    } else {
+                        Number::from(-PInteger::from(n))
+                    }
+                }
+                Number::Int(n) => Number::from(-Rc::try_unwrap(n).unwrap()),
+                Number::Ratio(r) => {
+                    Number::Ratio(Rc::new(-Rc::try_unwrap(r).unwrap()))
+                }
+                // TODO: Is this right?
+                Number::Float(f) => {
+                    Number::Float(OrderedFloat(-f.into_inner()))
+                }
             }
-            // */
-        }
-
+        };
         match token {
-            Token::Constant(Constant::Fixnum(n)) => {
-                self.negate_number(n, |n| -n, Constant::Fixnum)
+            Token::Constant(Constant::Number(n)) => {
+                self.negate_number(negator, n)
             }
-            Token::Constant(Constant::Integer(n)) => {
-                self.negate_number(n, negate_rc, Constant::Integer)
-            }
-            Token::Constant(Constant::Rational(n)) => {
-                self.negate_number(n, negate_rc, Constant::Rational)
-            }
-            Token::Constant(Constant::Float(n)) => self.negate_number(
-                n,
-                |n| OrderedFloat(-n.into_inner()),
-                Constant::Float,
-            ),
             Token::Constant(c) => {
                 if let Some(atom) = self.atomize_constant(&c) {
                     let atom_id = self.lexer.interner.intern(atom);

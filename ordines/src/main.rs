@@ -1,6 +1,6 @@
 #![allow(unused_imports)]
 
-extern crate prolog_integer;
+extern crate prolog_number;
 #[macro_use]
 extern crate prolog_parser;
 

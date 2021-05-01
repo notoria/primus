@@ -9,9 +9,9 @@ license = "MIT/Apache-2.0"
 
 [features]
 default = ["num"]
-num = ["prolog_parser/num", "prolog_integer/num_wrapper"]
-rug = ["prolog_parser/rug", "prolog_integer/rug_wrapper"]
+num = ["prolog_parser/num", "prolog_number/num_wrapper"]
+rug = ["prolog_parser/rug", "prolog_number/rug_wrapper"]
 
 [dependencies]
-prolog_integer = { path = "../prolog_integer", default-features = false }
+prolog_number = { path = "../prolog_number", default-features = false }
 prolog_parser = { path = "../prolog_parser", default-features = false }

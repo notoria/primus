@@ -1,5 +1,4 @@
-use ordered_float::*;
-use prolog_integer::{PInteger, PRational};
+use prolog_number::{Number, OrderedFloat, PInteger, PRational};
 
 use crate::interner::Sym;
 use crate::put_back_n::*;
@@ -303,12 +302,44 @@ pub enum Constant<'sym> {
     Atom(Sym<'sym>),
     Char(char),
     EmptyList,
-    Fixnum(isize),
-    Integer(Rc<PInteger>),
-    Rational(Rc<PRational>),
-    Float(OrderedFloat<f64>),
+    Number(Number),
     String(Rc<String>),
-    // Usize(usize),
+}
+
+impl<'sym> From<Sym<'sym>> for Constant<'sym> {
+    fn from(sym: Sym<'sym>) -> Constant<'sym> {
+        Constant::Atom(sym) // Char?
+    }
+}
+
+impl<'sym> From<isize> for Constant<'sym> {
+    fn from(n: isize) -> Constant<'sym> {
+        Constant::Number(Number::from(n))
+    }
+}
+
+impl<'sym> From<PInteger> for Constant<'sym> {
+    fn from(n: PInteger) -> Constant<'sym> {
+        Constant::Number(Number::from(n))
+    }
+}
+
+impl<'sym> From<PRational> for Constant<'sym> {
+    fn from(r: PRational) -> Constant<'sym> {
+        Constant::Number(Number::from(r))
+    }
+}
+
+impl<'sym> From<f64> for Constant<'sym> {
+    fn from(f: f64) -> Constant<'sym> {
+        Constant::Number(Number::from(f))
+    }
+}
+
+impl<'sym> From<OrderedFloat<f64>> for Constant<'sym> {
+    fn from(f: OrderedFloat<f64>) -> Constant<'sym> {
+        Constant::Number(Number::from(f))
+    }
 }
 
 impl<'sym> Constant<'sym> {
@@ -331,14 +362,6 @@ impl<'sym> Constant<'sym> {
             }
             (Constant::Atom(sym), Constant::EmptyList)
             | (Constant::EmptyList, Constant::Atom(sym)) => *sym == "[]",
-            (Constant::Fixnum(n), Constant::Integer(i))
-            | (Constant::Integer(i), Constant::Fixnum(n)) => {
-                if let Some(m) = i.to_isize() {
-                    m == *n
-                } else {
-                    false
-                }
-            }
             _ => false,
         }
     }

@@ -1,6 +1,5 @@
 use lexical_core::parse_lossy;
-use ordered_float::*;
-use prolog_integer::PInteger;
+use prolog_number::{Number, PInteger};
 
 use crate::ast::{Atom, Constant, ParserError, ParsingStream, Var};
 use crate::interner::{Interner, Sym};
@@ -493,18 +492,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 token.push(self.skip_char()?);
             }
 
-            isize::from_str_radix(&token, 16)
-                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                .or_else(|_| {
-                    PInteger::from_str_radix(&token, 16)
-                        .map(|n| Token::Constant(Constant::Integer(Rc::new(n))))
-                        .map_err(|_| {
-                            ParserError::ParseBigInt(
-                                self.line_num,
-                                self.col_num,
-                            )
-                        })
-                })
+            self.number_from_str_radix(&token, 16)
         } else {
             self.return_char('x');
             Err(ParserError::ParseBigInt(self.line_num, self.col_num))
@@ -521,18 +509,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 token.push(self.skip_char()?);
             }
 
-            isize::from_str_radix(&token, 8)
-                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                .or_else(|_| {
-                    PInteger::from_str_radix(&token, 8)
-                        .map(|n| Token::Constant(Constant::Integer(Rc::new(n))))
-                        .map_err(|_| {
-                            ParserError::ParseBigInt(
-                                self.line_num,
-                                self.col_num,
-                            )
-                        })
-                })
+            self.number_from_str_radix(&token, 8)
         } else {
             self.return_char('o');
             Err(ParserError::ParseBigInt(self.line_num, self.col_num))
@@ -549,18 +526,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 token.push(self.skip_char()?);
             }
 
-            isize::from_str_radix(&token, 2)
-                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                .or_else(|_| {
-                    PInteger::from_str_radix(&token, 2)
-                        .map(|n| Token::Constant(Constant::Integer(Rc::new(n))))
-                        .map_err(|_| {
-                            ParserError::ParseBigInt(
-                                self.line_num,
-                                self.col_num,
-                            )
-                        })
-                })
+            self.number_from_str_radix(&token, 2)
         } else {
             self.return_char('b');
             Err(ParserError::ParseBigInt(self.line_num, self.col_num))
@@ -641,9 +607,24 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
     fn vacate_with_float(&mut self, mut token: String) -> Token<'sym> {
         self.return_char(token.pop().unwrap());
 
-        let result =
-            OrderedFloat(parse_lossy::<f64>(token.as_bytes()).unwrap());
-        Token::Constant(Constant::Float(result))
+        let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
+        Token::Constant(Constant::from(f))
+    }
+
+    pub fn number_from_str_radix(
+        &self,
+        token: &str,
+        base: u32,
+    ) -> Result<Token<'sym>, ParserError> {
+        let n = match isize::from_str_radix(&token, base) {
+            Ok(n) => Number::from(n),
+            Err(_) => PInteger::from_str_radix(&token, base)
+                .map(|n| Number::from(n))
+                .map_err(|_| {
+                    ParserError::ParseBigInt(self.line_num, self.col_num)
+                })?,
+        };
+        Ok(Token::Constant(Constant::Number(n)))
     }
 
     pub fn number_token(&mut self) -> Result<Token<'sym>, ParserError> {
@@ -664,21 +645,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
             if self.reader.peek().is_none() {
                 self.return_char('.');
 
-                isize::from_str_radix(&token, 10)
-                    .map(|n| Token::Constant(Constant::Fixnum(n)))
-                    .or_else(|_| {
-                        token
-                            .parse::<PInteger>()
-                            .map(|n| {
-                                Token::Constant(Constant::Integer(Rc::new(n)))
-                            })
-                            .map_err(|_| {
-                                ParserError::ParseBigInt(
-                                    self.line_num,
-                                    self.col_num,
-                                )
-                            })
-                    })
+                self.number_from_str_radix(&token, 10)
             } else if decimal_digit_char!(self.lookahead_char()?) {
                 token.push('.');
                 token.push(self.skip_char()?);
@@ -727,60 +694,26 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                             token.push(self.skip_char()?);
                         }
 
-                        let n = OrderedFloat(
-                            parse_lossy::<f64>(token.as_bytes()).unwrap(),
-                        );
-                        Ok(Token::Constant(Constant::Float(n)))
+                        let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
+                        Ok(Token::Constant(Constant::from(f)))
                     } else {
                         Ok(self.vacate_with_float(token))
                     }
                 } else {
-                    let n = OrderedFloat(
-                        parse_lossy::<f64>(token.as_bytes()).unwrap(),
-                    );
-                    Ok(Token::Constant(Constant::Float(n)))
+                    let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
+                    Ok(Token::Constant(Constant::from(f)))
                 }
             } else {
                 self.return_char('.');
 
-                isize::from_str_radix(&token, 10)
-                    .map(|n| Token::Constant(Constant::Fixnum(n)))
-                    .or_else(|_| {
-                        token
-                            .parse::<PInteger>()
-                            .map(|n| {
-                                Token::Constant(Constant::Integer(Rc::new(n)))
-                            })
-                            .map_err(|_| {
-                                ParserError::ParseBigInt(
-                                    self.line_num,
-                                    self.col_num,
-                                )
-                            })
-                    })
+                self.number_from_str_radix(&token, 10)
             }
         } else {
             if token.starts_with('0') && token.len() == 1 {
                 if c == 'x' {
                     self.hexadecimal_constant().or_else(|e| {
                         if let ParserError::ParseBigInt(..) = e {
-                            isize::from_str_radix(&token, 16)
-                                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                                .or_else(|_| {
-                                    token
-                                        .parse::<PInteger>()
-                                        .map(|n| {
-                                            Token::Constant(Constant::Integer(
-                                                Rc::new(n),
-                                            ))
-                                        })
-                                        .map_err(|_| {
-                                            ParserError::ParseBigInt(
-                                                self.line_num,
-                                                self.col_num,
-                                            )
-                                        })
-                                })
+                            self.number_from_str_radix(&token, 16)
                         } else {
                             Err(e)
                         }
@@ -788,23 +721,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 } else if c == 'o' {
                     self.octal_constant().or_else(|e| {
                         if let ParserError::ParseBigInt(..) = e {
-                            isize::from_str_radix(&token, 8)
-                                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                                .or_else(|_| {
-                                    token
-                                        .parse::<PInteger>()
-                                        .map(|n| {
-                                            Token::Constant(Constant::Integer(
-                                                Rc::new(n),
-                                            ))
-                                        })
-                                        .map_err(|_| {
-                                            ParserError::ParseBigInt(
-                                                self.line_num,
-                                                self.col_num,
-                                            )
-                                        })
-                                })
+                            self.number_from_str_radix(&token, 8)
                         } else {
                             Err(e)
                         }
@@ -812,23 +729,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 } else if c == 'b' {
                     self.binary_constant().or_else(|e| {
                         if let ParserError::ParseBigInt(..) = e {
-                            isize::from_str_radix(&token, 2)
-                                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                                .or_else(|_| {
-                                    token
-                                        .parse::<PInteger>()
-                                        .map(|n| {
-                                            Token::Constant(Constant::Integer(
-                                                Rc::new(n),
-                                            ))
-                                        })
-                                        .map_err(|_| {
-                                            ParserError::ParseBigInt(
-                                                self.line_num,
-                                                self.col_num,
-                                            )
-                                        })
-                                })
+                            self.number_from_str_radix(&token, 2)
                         } else {
                             Err(e)
                         }
@@ -843,7 +744,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                             self.return_char('\\');
                             self.return_char('\'');
 
-                            return Ok(Token::Constant(Constant::Fixnum(0)));
+                            return Ok(Token::Constant(Constant::from(0)));
                         } else {
                             self.return_char('\\');
                         }
@@ -851,64 +752,18 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
 
                     self.get_single_quoted_char()
                         .and_then(|c| {
-                            Ok(Token::Constant(Constant::Fixnum(c as isize)))
+                            Ok(Token::Constant(Constant::from(c as isize)))
                         })
                         .or_else(|_| {
                             self.return_char(c);
 
-                            isize::from_str_radix(&token, 10)
-                                .map(|n| Token::Constant(Constant::Fixnum(n)))
-                                .or_else(|_| {
-                                    token
-                                        .parse::<PInteger>()
-                                        .map(|n| {
-                                            Token::Constant(Constant::Integer(
-                                                Rc::new(n),
-                                            ))
-                                        })
-                                        .map_err(|_| {
-                                            ParserError::ParseBigInt(
-                                                self.line_num,
-                                                self.col_num,
-                                            )
-                                        })
-                                })
+                            self.number_from_str_radix(&token, 10)
                         })
                 } else {
-                    isize::from_str_radix(&token, 10)
-                        .map(|n| Token::Constant(Constant::Fixnum(n)))
-                        .or_else(|_| {
-                            token
-                                .parse::<PInteger>()
-                                .map(|n| {
-                                    Token::Constant(Constant::Integer(Rc::new(
-                                        n,
-                                    )))
-                                })
-                                .map_err(|_| {
-                                    ParserError::ParseBigInt(
-                                        self.line_num,
-                                        self.col_num,
-                                    )
-                                })
-                        })
+                    self.number_from_str_radix(&token, 10)
                 }
             } else {
-                isize::from_str_radix(&token, 10)
-                    .map(|n| Token::Constant(Constant::Fixnum(n)))
-                    .or_else(|_| {
-                        token
-                            .parse::<PInteger>()
-                            .map(|n| {
-                                Token::Constant(Constant::Integer(Rc::new(n)))
-                            })
-                            .map_err(|_| {
-                                ParserError::ParseBigInt(
-                                    self.line_num,
-                                    self.col_num,
-                                )
-                            })
-                    })
+                self.number_from_str_radix(&token, 10)
             }
         }
     }

@@ -2,6 +2,7 @@
 members = [
     "ordines",
     "prolog_parser",
-    "prolog_integer"
+    "prolog_number"
 ]
-# exclude = ["prolog_integer"]
+exclude = ["prolog_integer"]
+# exclude = ["prolog_number"]
