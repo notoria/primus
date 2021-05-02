@@ -10,28 +10,24 @@ use std::rc::Rc;
 // #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[derive(Debug, Clone)]
 pub enum Number {
+    Float(OrderedFloat<f64>),
+    Ratio(Rc<PRational>),
     Isize(isize),
     Int(Rc<PInteger>),
-    Ratio(Rc<PRational>),
-    Float(OrderedFloat<f64>),
 }
 
 impl Ord for Number {
     fn cmp(&self, other: &Number) -> Ordering {
-        // Isize or Int < Rational < Float
+        // Float < Rational < Isize or Int
         match (self, other) {
-            (Number::Isize(n0), Number::Isize(n1)) => n0.cmp(n1),
-            (Number::Isize(n0), Number::Int(n1)) => {
-                if let Some(n2) = n1.to_isize() {
-                    n0.cmp(&n2)
-                } else {
-                    PInteger::from(*n0).cmp(&**n1)
-                }
-            }
-            (Number::Isize(_), _) => Ordering::Less,
-            // (Number::Isize(n0), Number::Int(n1)) => n0.cmp(n1),
-            // (Number::Isize(n0), Number::Ratio(r1)) => n0.cmp(n1),
-            // (Number::Isize(n0), Number::Float(f1)) => n0.cmp(n1),
+            (Number::Float(f0), Number::Float(f1)) => f0.cmp(f1),
+            (Number::Float(_), _) => Ordering::Less,
+            (Number::Ratio(_), Number::Float(_)) => Ordering::Greater,
+            (Number::Ratio(r0), Number::Ratio(r1)) => r0.cmp(r1),
+            (Number::Ratio(_), _) => Ordering::Less,
+
+            (Number::Int(_), Number::Float(_)) => Ordering::Greater,
+            (Number::Int(_), Number::Ratio(_)) => Ordering::Greater,
             (Number::Int(n0), Number::Isize(n1)) => {
                 if let Some(n2) = n0.to_isize() {
                     n2.cmp(n1)
@@ -40,18 +36,17 @@ impl Ord for Number {
                 }
             }
             (Number::Int(n0), Number::Int(n1)) => n0.cmp(n1),
-            (Number::Int(_), _) => Ordering::Less,
-            // (Number::Int(n0), Number::Isize(n1)) => n0.cmp(n1),
-            // (Number::Int(n0), Number::Ratio(r1)) => n0.cmp(n1),
-            // (Number::Int(n0), Number::Float(f1)) => n0.cmp(n1),
-            (Number::Ratio(r0), Number::Ratio(r1)) => r0.cmp(r1),
-            (Number::Ratio(_), Number::Float(_)) => Ordering::Less,
-            (Number::Ratio(_), _) => Ordering::Greater,
-            // (Number::Ratio(r0), Number::Isize(n1)) => r0.cmp(r1),
-            // (Number::Ratio(r0), Number::Int(n1)) => r0.cmp(r1),
-            // (Number::Ratio(r0), Number::Float(f1)) => r0.cmp(r1),
-            (Number::Float(f0), Number::Float(f1)) => f0.cmp(f1),
-            (Number::Float(_), _) => Ordering::Greater,
+
+            (Number::Isize(_), Number::Float(_)) => Ordering::Greater,
+            (Number::Isize(_), Number::Ratio(_)) => Ordering::Greater,
+            (Number::Isize(n0), Number::Isize(n1)) => n0.cmp(n1),
+            (Number::Isize(n0), Number::Int(n1)) => {
+                if let Some(n2) = n1.to_isize() {
+                    n0.cmp(&n2)
+                } else {
+                    PInteger::from(*n0).cmp(&**n1)
+                }
+            }
         }
     }
 }
@@ -73,29 +68,6 @@ impl Eq for Number {}
 impl Hash for Number {
     fn hash<H: Hasher>(&self, state: &mut H) {
         match self {
-            Number::Isize(n) => n.hash(state),
-            Number::Int(n) => {
-                if let Some(n0) = n.to_isize() {
-                    n0.hash(state)
-                } else {
-                    n.hash(state)
-                }
-            }
-            Number::Ratio(r) => {
-                /*
-                if *r.denom() == PInteger::from(1) {
-                    let n = r.numer();
-                    if let Some(n0) = n.to_isize() {
-                        n0.hash(state)
-                    } else {
-                        n.hash(state)
-                    }
-                } else {
-                    r.hash(state)
-                }
-                // */
-                r.hash(state)
-            }
             Number::Float(f) => {
                 /*
                 if f.fract() == 0. {
@@ -114,7 +86,55 @@ impl Hash for Number {
                 // */
                 f.hash(state)
             }
+            Number::Ratio(r) => {
+                /*
+                if *r.denom() == PInteger::from(1) {
+                    let n = r.numer();
+                    if let Some(n0) = n.to_isize() {
+                        n0.hash(state)
+                    } else {
+                        n.hash(state)
+                    }
+                } else {
+                    r.hash(state)
+                }
+                // */
+                r.hash(state)
+            }
+            Number::Isize(n) => n.hash(state),
+            Number::Int(n) => {
+                if let Some(n0) = n.to_isize() {
+                    n0.hash(state)
+                } else {
+                    n.hash(state)
+                }
+            }
         }
+    }
+}
+
+impl From<f64> for Number {
+    fn from(f: f64) -> Number {
+        Number::Float(OrderedFloat(f))
+    }
+}
+
+impl From<OrderedFloat<f64>> for Number {
+    fn from(f: OrderedFloat<f64>) -> Number {
+        Number::Float(f)
+    }
+}
+
+impl From<PRational> for Number {
+    fn from(r: PRational) -> Number {
+        /*
+        if r.denom() == PInteger::from(1) {
+            Number::From(r.numer().clone())
+        } else {
+            Number::Ratio(Rc::new(r))
+        }
+        // */
+        Number::Ratio(Rc::new(r))
     }
 }
 
@@ -134,37 +154,9 @@ impl From<PInteger> for Number {
     }
 }
 
-impl From<PRational> for Number {
-    fn from(r: PRational) -> Number {
-        /*
-        if r.denom() == PInteger::from(1) {
-            Number::From(r.numer().clone())
-        } else {
-            Number::Ratio(Rc::new(r))
-        }
-        // */
-        Number::Ratio(Rc::new(r))
-    }
-}
-
-impl From<f64> for Number {
-    fn from(f: f64) -> Number {
-        Number::Float(OrderedFloat(f))
-    }
-}
-
-impl From<OrderedFloat<f64>> for Number {
-    fn from(f: OrderedFloat<f64>) -> Number {
-        Number::Float(f)
-    }
-}
-
 impl fmt::Display for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Number::Isize(n) => write!(f, "{}", n),
-            Number::Int(n) => write!(f, "{}", n),
-            Number::Ratio(r) => write!(f, "{}", r),
             Number::Float(f0) => {
                 /*
                 use std::io::{Cursor, Write};
@@ -181,16 +173,20 @@ impl fmt::Display for Number {
                     write!(f, "{}.0", s)
                 }
             }
+            Number::Ratio(r) => write!(f, "{}", r),
+            Number::Isize(n) => write!(f, "{}", n),
+            Number::Int(n) => write!(f, "{}", n),
         }
     }
 }
 
 // TODO: Create number from a string.
 impl Number {
-    pub fn is_integer(&self) -> bool {
-        match self {
-            Number::Isize(_) | Number::Int(_) => true,
-            _ => false,
+    pub fn is_float(&self) -> bool {
+        if let Number::Float(_) = self {
+            true
+        } else {
+            false
         }
     }
 
@@ -202,11 +198,10 @@ impl Number {
         }
     }
 
-    pub fn is_float(&self) -> bool {
-        if let Number::Float(_) = self {
-            true
-        } else {
-            false
+    pub fn is_integer(&self) -> bool {
+        match self {
+            Number::Isize(_) | Number::Int(_) => true,
+            _ => false,
         }
     }
 
@@ -224,48 +219,9 @@ impl Number {
     // FIXME: Find a better name.
     pub fn partial_cmp2(n0: &Number, n1: &Number) -> Option<Ordering> {
         match (n0, n1) {
-            (Number::Isize(n0), Number::Isize(n1)) => Some(n0.cmp(n1)),
-            (Number::Isize(n0), Number::Int(n1)) => {
-                if let Some(n2) = n1.to_isize() {
-                    Some(n0.cmp(&n2))
-                } else {
-                    Some(PInteger::from(*n0).cmp(&**n1))
-                }
-            }
-            (Number::Isize(n), Number::Ratio(r)) => {
-                Some(PRational::from(*n).cmp(&**r))
-            }
-            (Number::Isize(n), Number::Float(f)) => {
-                Some(OrderedFloat(*n as f64).cmp(f))
-            }
-            (Number::Int(n0), Number::Isize(n1)) => {
-                if let Some(n2) = n0.to_isize() {
-                    Some(n2.cmp(n1))
-                } else {
-                    Some((**n0).cmp(&PInteger::from(*n1)))
-                }
-            }
-            (Number::Int(n0), Number::Int(n1)) => Some(n0.cmp(n1)),
-            (Number::Int(n), Number::Ratio(r)) => {
-                if *r.denom() == PInteger::from(1) {
-                    Some((**n).cmp(r.numer()))
-                } else {
-                    Some(PRational::from((**n).clone()).cmp(r))
-                }
-            }
-            (Number::Int(n), Number::Float(f)) => match n.to_f64() {
-                Some(f0) if f0.is_finite() => Some(OrderedFloat(f0).cmp(f)),
-                None | Some(_) => None,
-            },
-            (Number::Ratio(r), Number::Isize(n)) => {
-                Some((**r).cmp(&PRational::from(*n)))
-            }
-            (Number::Ratio(r), Number::Int(n)) => {
-                Some((**r).cmp(&PRational::from((**n).clone())))
-            }
-            (Number::Ratio(r0), Number::Ratio(r1)) => Some(r0.cmp(r1)),
-            (Number::Ratio(r), Number::Float(f)) => match r.to_f64() {
-                Some(f0) if f0.is_finite() => Some(OrderedFloat(f0).cmp(f)),
+            (Number::Float(f0), Number::Float(f1)) => Some(f0.cmp(f1)),
+            (Number::Float(f), Number::Ratio(r)) => match r.to_f64() {
+                Some(f0) if f0.is_finite() => Some(f.cmp(&OrderedFloat(f0))),
                 None | Some(_) => None,
             },
             (Number::Float(f), Number::Isize(n)) => {
@@ -275,11 +231,53 @@ impl Number {
                 Some(f0) if f0.is_finite() => Some(f.cmp(&OrderedFloat(f0))),
                 None | Some(_) => None,
             },
-            (Number::Float(f), Number::Ratio(r)) => match r.to_f64() {
-                Some(f0) if f0.is_finite() => Some(f.cmp(&OrderedFloat(f0))),
+
+            (Number::Ratio(r), Number::Float(f)) => match r.to_f64() {
+                Some(f0) if f0.is_finite() => Some(OrderedFloat(f0).cmp(f)),
                 None | Some(_) => None,
             },
-            (Number::Float(f0), Number::Float(f1)) => Some(f0.cmp(f1)),
+            (Number::Ratio(r0), Number::Ratio(r1)) => Some(r0.cmp(r1)),
+            (Number::Ratio(r), Number::Isize(n)) => {
+                Some((**r).cmp(&PRational::from(*n)))
+            }
+            (Number::Ratio(r), Number::Int(n)) => {
+                Some((**r).cmp(&PRational::from((**n).clone())))
+            }
+
+            (Number::Isize(n), Number::Float(f)) => {
+                Some(OrderedFloat(*n as f64).cmp(f))
+            }
+            (Number::Isize(n), Number::Ratio(r)) => {
+                Some(PRational::from(*n).cmp(&**r))
+            }
+            (Number::Isize(n0), Number::Isize(n1)) => Some(n0.cmp(n1)),
+            (Number::Isize(n0), Number::Int(n1)) => {
+                if let Some(n2) = n1.to_isize() {
+                    Some(n0.cmp(&n2))
+                } else {
+                    Some(PInteger::from(*n0).cmp(&**n1))
+                }
+            }
+
+            (Number::Int(n), Number::Float(f)) => match n.to_f64() {
+                Some(f0) if f0.is_finite() => Some(OrderedFloat(f0).cmp(f)),
+                None | Some(_) => None,
+            },
+            (Number::Int(n), Number::Ratio(r)) => {
+                if *r.denom() == PInteger::from(1) {
+                    Some((**n).cmp(r.numer()))
+                } else {
+                    Some(PRational::from((**n).clone()).cmp(r))
+                }
+            }
+            (Number::Int(n0), Number::Isize(n1)) => {
+                if let Some(n2) = n0.to_isize() {
+                    Some(n2.cmp(n1))
+                } else {
+                    Some((**n0).cmp(&PInteger::from(*n1)))
+                }
+            }
+            (Number::Int(n0), Number::Int(n1)) => Some(n0.cmp(n1)),
         }
     }
 }
