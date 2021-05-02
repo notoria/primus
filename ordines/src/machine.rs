@@ -241,7 +241,7 @@ impl<'sym> Machine<'sym> {
         a
     }
 
-    // Page 20 of the wambook.
+    // Page 20 and 116 of the wambook.
     pub(crate) fn unify(&mut self, a0: Addr, a1: Addr) {
         let mut pdl = vec![a0, a1];
         self.fail = false;
@@ -257,6 +257,12 @@ impl<'sym> Machine<'sym> {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
                 (Cell::Con(c0), Cell::Con(c1)) => {
                     self.fail = !Constant::equal(c0, c1)
+                }
+                (Cell::Lis(h0), Cell::Lis(h1)) => {
+                    for i in 0..2 {
+                        pdl.push(Addr::Heap(h0 + i));
+                        pdl.push(Addr::Heap(h1 + i));
+                    }
                 }
                 (Cell::Str(h0), Cell::Str(h1)) => {
                     let pi0 = match self.store(Addr::Heap(*h0)) {
@@ -277,11 +283,9 @@ impl<'sym> Machine<'sym> {
                         pdl.push(Addr::Heap(h1 + i));
                     }
                 }
-                (cell0, cell1) => {
-                    eprintln!("Unify error");
-                    eprintln!("cells: {:?} {:?}", cell0, cell1);
-                    eprintln!("addrs: {:?} {:?}", d0, d1);
+                _ => {
                     self.fail = true;
+                    break;
                 }
             }
         }
