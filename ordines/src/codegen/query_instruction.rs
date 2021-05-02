@@ -1,6 +1,7 @@
 use prolog_parser::{Constant, Sym, Term};
 
 use crate::clause;
+#[allow(unused_imports)]
 use crate::codegen;
 use crate::codegen::{TermCompilation, TermRef};
 use crate::instructions::{ControlInstruction, Instr, QueryInstruction, Reg};
@@ -63,7 +64,9 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
 
     fn arg_unsafe_value(n: Reg, i: usize) -> Instr<'sym> {
         let n = match n {
-            Reg::X(_) => panic!("Query: Unexpected register for unsafe variable"),
+            Reg::X(_) => {
+                panic!("Query: Unexpected register for unsafe variable")
+            }
             Reg::Y(n) => n,
         };
         Instr::Query(QueryInstruction::PutUnsafeValue(n, i))
@@ -131,7 +134,7 @@ impl<'term, 'sym: 'term> Iterator for QueryIterator<'term, 'sym> {
                     } else if let TermRef::Cons(.., ref left, ref right) =
                         term_ref
                     {
-                        let mut new = vec![*right.clone(), *left.clone()];
+                        let new = vec![*right.clone(), *left.clone()];
                         self.stack.push(term_ref);
                         let stack = mem::replace(&mut self.stack, new);
                         self.stacks.push(stack);

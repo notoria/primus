@@ -1,7 +1,6 @@
 use prolog_parser::{Constant, Sym, Term};
 
 use crate::clause;
-use crate::codegen;
 use crate::codegen::{Reg, TermCompilation, TermRef};
 use crate::instructions::{ControlInstruction, FactInstruction, Instr};
 

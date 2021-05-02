@@ -1,4 +1,5 @@
 // TODO: Rewrite this module.
+#![allow(unused_imports)]
 use prolog_parser::{Constant, Sym, Term};
 
 mod fact_instruction;
@@ -33,6 +34,7 @@ pub enum TermRef<'term, 'sym: 'term> {
 }
 
 impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
+    #[allow(dead_code)]
     pub(crate) fn symbol(&self) -> Option<Sym<'sym>> {
         match *self {
             TermRef::Compound(_, _, sym, ..) => Some(sym),
@@ -42,6 +44,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn register(&mut self) -> Reg {
         match *self {
             TermRef::AnonVar(_, ref reg_type) => reg_type.clone(),
@@ -74,6 +77,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
         }
     }
 
+    #[allow(dead_code)]
     pub(crate) fn is_atom(&self) -> bool {
         match *self {
             TermRef::Atomic(.., Constant::Atom(_)) => true,
@@ -137,7 +141,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                         .map(|arg| {
                             if !arg.is_variable() {
                                 arg.set_register(idx);
-                                idx += 1;
+                                idx += 1; // FIXME: Not for all.
                             } else {
                                 if let TermRef::Var(_, ref mut reg, sym) = arg {
                                     match bindings
@@ -171,12 +175,8 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                     new.reverse();
                     mem::swap(&mut new, &mut next);
                     next.append(&mut new);
-                } else if let TermRef::Cons(
-                    ..,
-                    Reg::X(ref mut i),
-                    ref mut left,
-                    ref mut right,
-                ) = term_ref
+                } else if let TermRef::Cons(.., ref mut left, ref mut right) =
+                    term_ref
                 {
                     let mut new = vec![&mut **left, &mut **right];
                     new.iter_mut().for_each(|arg| {
@@ -384,16 +384,14 @@ pub trait TermCompilation<'term, 'sym: 'term> {
     fn structure(pi: (Sym<'sym>, usize), i: Reg) -> Instr<'sym>;
     fn variable(i: Reg) -> Instr<'sym>;
     fn value(i: Reg) -> Instr<'sym>;
-    fn unsafe_value(i: Reg) -> Instr<'sym> {
-        panic!("Unexpected unsafe value")
-    }
+    fn unsafe_value(i: Reg) -> Instr<'sym>;
     fn constant(c: Constant<'sym>) -> Instr<'sym>;
     fn void(n: usize) -> Instr<'sym>;
     fn list(i: usize) -> Instr<'sym>;
 
     fn arg_variable(n: Reg, i: usize) -> Instr<'sym>;
     fn arg_value(n: Reg, i: usize) -> Instr<'sym>;
-    fn arg_unsafe_value(n: Reg, i: usize) -> Instr<'sym> {
+    fn arg_unsafe_value(_n: Reg, _i: usize) -> Instr<'sym> {
         panic!("Unexpected unsafe value")
     }
     fn arg_constant(c: Constant<'sym>, i: usize) -> Instr<'sym>;
@@ -418,7 +416,7 @@ where
     T: TermCompilation<'term, 'sym>,
 {
     match *term {
-        TermRef::Atomic(_, i, c) => T::constant(c.clone()),
+        TermRef::Atomic(_, _i, c) => T::constant(c.clone()),
         /*
         TermRef::Atomic(_, i, Constant::Atom(_)) => {
             if bindings.contains(&i) {
@@ -441,8 +439,7 @@ where
                 if binding.2 {
                     if binding.3 {
                         T::value(i)
-                    }
-                    else {
+                    } else {
                         binding.3 = true; // Heap.
                         T::unsafe_value(i)
                     }
@@ -475,7 +472,6 @@ where
                 T::variable(r)
             }
         }
-        ref term => panic!("Unexpected term: {:?}", term),
     }
 }
 
@@ -493,7 +489,7 @@ where
     let mut term_ref = TermRef::from(term);
     let next_available_reg = term_ref.allocate_registers(shift, bindings);
 
-    // eprintln!("term_ref: {:?}", term_ref);
+    // eprintln!("--> term_ref: {:?}", term_ref);
     let iter = T::into_iter(term_ref);
     for term_ref in iter {
         // eprintln!("term_ref: {:?}", term_ref);
@@ -596,7 +592,7 @@ where
                 }
                 // */
             }
-            TermRef::Var(Some(i), n, .., sym) => {
+            TermRef::Var(Some(i), n, ..) => {
                 /*
                 if singletons.contains(&sym) {
                     if let Some(instr) = code.last_mut() {
@@ -639,8 +635,7 @@ where
                                     Reg::Y(_) => binding.3 = true, // Heap.
                                     _ => (), // TODO: Check this.
                                 }
-                            } else
-                            if T::is_query() {
+                            } else if T::is_query() {
                                 // TODO: Fact instruction too?
                                 match n {
                                     // This is safe.

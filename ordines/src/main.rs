@@ -1,7 +1,5 @@
-#![allow(unused_imports)]
-
 extern crate prolog_number;
-#[macro_use]
+// #[macro_use]
 extern crate prolog_parser;
 
 mod clause;
@@ -11,13 +9,11 @@ mod machine;
 mod stack;
 
 use crate::clause::Clause;
-use crate::codegen::TermCompilation;
-use crate::instructions::{FactInstruction, QueryInstruction};
 use crate::machine::{Code, Machine};
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
-use prolog_parser::{Constant, Interner, Sym, Term};
+use prolog_parser::{Interner, Term};
 
 use std::convert::TryFrom;
 use std::env;
@@ -71,8 +67,7 @@ fn main() {
                 if sym == "?-" && args.len() == 1 =>
             {
                 // eprintln!("{:?}", clause::gather_predicates(&clauses));
-                let (mut pis, mut codes) =
-                    codegen::compile_predicates(&clauses);
+                let (pis, codes) = codegen::compile_predicates(&clauses);
                 // eprintln!("{:?}", &clauses);
                 // eprintln!("{:?}", &pis);
                 // codes.iter().for_each(|code| eprintln!("{:?}", code));
