@@ -33,7 +33,6 @@ fn main() {
     let mut clauses = Vec::new();
 
     loop {
-        // let mut parser = m.parser(&mut stream);
         let clause = {
             let mut parser =
                 Parser::new(&interner, &mut stream, m.flags.lexer, &m.ops);

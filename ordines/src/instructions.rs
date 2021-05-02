@@ -200,6 +200,7 @@ impl<'sym> fmt::Debug for QueryInstruction<'sym> {
 impl<'sym> Machine<'sym> {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr<'sym>]) {
+        // Atom/Char could be implemented as an enum like `Number`.
         // TODO: Implement a code pointer.
         // Use one bit to distinguish query from normal code.
         let cp = self.codes.len();
@@ -215,7 +216,7 @@ impl<'sym> Machine<'sym> {
         // No interactive backtracking.
         for _i in 0.. {
             self.execute();
-            // eprintln!("{} {:?} {:?}", _i, self.heap, self.stack);
+            // eprintln!("{} Heap({:?}) Stack({:?})", _i, self.heap, self.stack);
             // eprintln!("{:?}", self);
             if self.b != 0 {
                 self.backtrack();

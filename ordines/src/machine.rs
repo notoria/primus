@@ -1,29 +1,25 @@
-use prolog_parser::ast::ParsingStream;
 use prolog_parser::ops;
 use prolog_parser::Constant;
+use prolog_parser::Interner;
 use prolog_parser::LexerFlags;
-use prolog_parser::Parser;
 use prolog_parser::{Fixity, Ops, Specifier};
-use prolog_parser::{Interner, Sym};
 
 use crate::clause;
-use crate::instructions::{Instr, Reg};
+use crate::instructions::Instr;
 use crate::stack;
-// use crate::stack::Frame;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::io::Read;
 use std::mem;
-use std::rc::Rc;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {
     Read,
     Write,
 }
 
-#[derive(Debug, Clone, Copy, Eq)]
+// The default `Hash` implementation is correct.
+#[derive(Debug, Clone, Copy, Eq, Hash)]
 pub enum Addr {
     Heap(usize),
     Reg(usize),
@@ -32,6 +28,7 @@ pub enum Addr {
 
 // Page 117 of wambook.
 impl Ord for Addr {
+    // The default implementation of 'Ord' could work after re-order.
     fn cmp(&self, other: &Addr) -> Ordering {
         match (*self, *other) {
             (Addr::Reg(r0), Addr::Reg(r1)) => r0.cmp(&r1),
@@ -60,9 +57,9 @@ impl PartialEq for Addr {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell<'sym> {
     Con(Constant<'sym>),
-    Lis(usize), // Always stored on the heap.
+    Lis(usize), // Always pointing to the heap.
     Ref(Addr),
-    Str(usize), // Always stored on the heap.
+    Str(usize), // Always pointing to the heap.
     StrFunc(clause::Pi<'sym>),
 }
 
@@ -89,7 +86,7 @@ pub struct Flags {
 
 #[derive(Debug, Clone)]
 pub struct Machine<'sym> {
-    interner: &'sym Interner<'sym>,
+    pub interner: &'sym Interner<'sym>,
     pub flags: Flags,
     pub ops: Ops<'sym>,
     pub codes: Vec<Instr<'sym>>,
@@ -120,7 +117,6 @@ pub struct Machine<'sym> {
 
 impl<'sym> Machine<'sym> {
     pub fn new(interner: &'sym Interner<'sym>) -> Machine<'sym> {
-        // let mut interner = Interner::new();
         let mut ops = ops::default_ops(interner);
         let sym = interner.intern_str("?-");
         ops.insert((sym, Fixity::Pre), (1200, Specifier::FX));
@@ -197,7 +193,6 @@ impl<'sym> Machine<'sym> {
             mem::swap(&mut a0, &mut a1);
             mem::swap(&mut c0, &mut c1);
         }
-        // eprintln!("bind: {:?} -> {:?}, {:?} -> {:?}", a0, c0, a1, c1);
         debug_assert!(self.is_unbound(a0));
         match a0 {
             Addr::Heap(h) => self.heap[h] = c1.clone(),
@@ -291,7 +286,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 21 of the wambook.
-    pub(crate) fn code(&self, pi: &clause::Pi) -> Option<usize> {
+    pub(crate) fn code(&self, pi: &clause::Pi<'sym>) -> Option<usize> {
         self.pi_code.get(pi).cloned()
     }
 
@@ -300,7 +295,6 @@ impl<'sym> Machine<'sym> {
         let h = self.h;
         let b = self.b;
         if a < Addr::Heap(hb) || (Addr::Heap(h) < a && a < Addr::Stack(b)) {
-            // self.tr = self.trail.len(); // Bad.
             self.trail.push(a);
             self.tr += 1;
         }
@@ -320,44 +314,26 @@ impl<'sym> Machine<'sym> {
 
     // Page 39 (and 112) of wambook.
     pub(crate) fn backtrack(&mut self) {
-        // eprintln!("{:?}", self);
-        // if self.b == self.stack.len() {
         if self.b == 0 {
-            // The stack should be empty.
-            // debug_assert!(self.stack.is_empty());
+            // No choice point remains.
             self.fail = true;
         } else {
             self.fail = false;
             let b = self.b;
-            // eprintln!("backtrack: {:?}", self.stack);
             let n = self.stack[b].num().unwrap();
             self.p = self.stack[b + n + 4].num().unwrap();
-        }
-    }
-
-    pub(crate) fn register(&self, r: Reg) -> &Cell<'sym> {
-        // eprintln!("reg: {:?}", r);
-        match r {
-            Reg::X(i) => &self.registers[i],
-            Reg::Y(i) => self.stack[i].cell().unwrap(),
-        }
-    }
-
-    pub(crate) fn register_mut(&mut self, r: Reg) -> &mut Cell<'sym> {
-        // eprintln!("reg mut: {:?}", r);
-        // eprintln!("reg mut: {:?} {:?}", r, self.stack);
-        match r {
-            Reg::X(i) => &mut self.registers[i],
-            Reg::Y(i) => self.stack[i].cell_mut().unwrap(),
         }
     }
 }
 
 /*
-    pub fn parser<'read, 'sym: 'read, R: Read>(
-        &'read mut self,
-        stream: &'read mut ParsingStream<R>,
-    ) -> Parser<'read, 'sym, R> {
-        Parser::new(&self.interner, stream, self.flags.lexer, &self.ops)
-    }
+use prolog_parser::ast::ParsingStream;
+use prolog_parser::Parser;
+use std::io::Read;
+pub fn parser<'read, 'sym: 'read, R: Read>(
+    m: &'read Machine<'sym>,
+    stream: &'read mut ParsingStream<R>,
+) -> Parser<'read, 'sym, R> {
+    Parser::new(&m.interner, stream, m.flags.lexer, &m.ops)
+}
 // */
