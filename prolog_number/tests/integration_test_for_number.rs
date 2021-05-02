@@ -20,7 +20,6 @@ fn cmp() {
 
     assert!(n2 < n3);
 
-
     assert!(!(n0 >= n4));
 
     assert!(!(n0 != n1));

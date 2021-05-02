@@ -17,6 +17,6 @@ pub mod pinteger;
 pub mod prational;
 
 pub use number::Number;
+pub use ordered_float::OrderedFloat;
 pub use pinteger::PInteger;
 pub use prational::PRational;
-pub use ordered_float::OrderedFloat;

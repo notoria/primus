@@ -1,7 +1,6 @@
 #![allow(clippy::all)]
 extern crate lexical_core;
 extern crate prolog_number;
-extern crate string_interner;
 extern crate unicode_reader;
 
 pub mod interner;

@@ -4,5 +4,4 @@ members = [
     "prolog_parser",
     "prolog_number"
 ]
-exclude = ["prolog_integer"]
-# exclude = ["prolog_number"]
+# exclude = ["prolog_integer"]
