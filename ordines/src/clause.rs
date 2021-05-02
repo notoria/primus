@@ -1,5 +1,8 @@
 use prolog_parser::ast;
-use prolog_parser::{Interner, Sym, Term};
+use prolog_parser::Constant;
+use prolog_parser::{Sym, Term};
+
+use std::convert::TryFrom;
 
 /// Predicate Indicator.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -23,10 +26,10 @@ pub enum Clause<'sym> {
 }
 
 impl<'sym> Clause<'sym> {
-    pub fn name(&self) -> Sym<'sym> {
+    pub fn name(&self) -> Option<Sym<'sym>> {
         match self {
-            Clause::Fact(term) => term.name().unwrap(),
-            Clause::Rule(term, ..) => term.name().unwrap(),
+            Clause::Fact(term) => term.name(),
+            Clause::Rule(term, ..) => term.name(),
         }
     }
 
@@ -38,15 +41,29 @@ impl<'sym> Clause<'sym> {
     }
 }
 
-impl<'sym> From<Term<'sym>> for Clause<'sym> {
-    fn from(term: Term<'sym>) -> Clause<'sym> {
+impl<'sym> TryFrom<Term<'sym>> for Clause<'sym> {
+    type Error = Term<'sym>;
+
+    fn try_from(term: Term<'sym>) -> Result<Clause<'sym>, Term<'sym>> {
+        // TODO: Check even deeper that a 'Term' is a valid `Clause`.
+        // Example: ?- 1.
+        match term {
+            Term::Compound(sym, ref args) if sym == ":-" && args.len() == 2 => {
+                match args.first().unwrap() {
+                    Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
+                    _ => return Err(term),
+                }
+            }
+            Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
+            term => return Err(term),
+        }
         match term {
             Term::Compound(sym, mut args) if sym == ":-" && args.len() == 2 => {
                 let body = args.pop().unwrap();
                 let head = args.pop().unwrap();
-                Clause::Rule(head, ast::unfold_by_str(body, ","))
+                Ok(Clause::Rule(head, ast::unfold_by_str(body, ",")))
             }
-            term => Clause::Fact(term),
+            term => Ok(Clause::Fact(term)),
         }
     }
 }
@@ -69,7 +86,7 @@ pub fn gather_predicates<'sym>(
             }
         }
         i += 1;
-        predicates.push(clauses[..i].to_vec());
+        predicates.push(Predicate::from(&clauses[..i]));
         clauses = &clauses[i..];
     }
     predicates

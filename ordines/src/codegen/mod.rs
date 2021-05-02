@@ -861,7 +861,7 @@ pub fn compile_predicates<'sym>(
     let mut codes = Vec::new();
     for predicate in predicates {
         let clause = predicate.first().unwrap();
-        pis.push(clause::Pi(clause.name(), clause.arity()));
+        pis.push(clause::Pi(clause.name().unwrap(), clause.arity()));
         let mut code = Code::new();
         if predicate.len() == 1 {
             compile_clause(&mut code, clause);
