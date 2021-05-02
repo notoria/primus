@@ -3,10 +3,18 @@ use prolog_parser::Constant;
 use prolog_parser::{Sym, Term};
 
 use std::convert::TryFrom;
+use std::fmt;
 
 /// Predicate Indicator.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Pi<'sym>(pub Sym<'sym>, pub usize);
+
+impl<'sym> fmt::Debug for Pi<'sym> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Pi(sym, arity) = self;
+        write!(f, "{:?}/{:?}", sym, arity)
+    }
+}
 
 impl<'sym> Pi<'sym> {
     pub fn new(s: Sym<'sym>, arity: usize) -> Pi {

@@ -4,7 +4,8 @@ use crate::machine::{Addr, Machine, Mode};
 use crate::stack;
 use prolog_parser::Constant;
 
-use std::mem;
+use std::fmt;
+// use std::mem;
 
 // This data structure resembles `Addr`.
 // An alternatives data structure `pub struct Reg(usize);` and use one bit
@@ -72,7 +73,7 @@ pub enum ControlInstruction<'sym> {
     Execute(clause::Pi<'sym>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum FactInstruction<'sym> {
     GetStructure(clause::Pi<'sym>, Reg),
     UnifyVariable(Reg),
@@ -86,7 +87,50 @@ pub enum FactInstruction<'sym> {
     UnifyLocalValue(Reg),
 }
 
-#[derive(Debug, Clone)]
+impl<'sym> fmt::Debug for FactInstruction<'sym> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FactInstruction::GetStructure(pi, reg) => {
+                f.debug_tuple("GetStructure").field(pi).field(reg).finish()
+            }
+            FactInstruction::UnifyVariable(reg) => {
+                f.debug_tuple("UnifyVariable").field(reg).finish()
+            }
+            FactInstruction::UnifyValue(reg) => {
+                f.debug_tuple("UnifyValue").field(reg).finish()
+            }
+            FactInstruction::GetVariable(reg, i) => f
+                .debug_tuple("GetVariable")
+                .field(reg)
+                .field(&Reg::X(*i))
+                .finish(),
+            FactInstruction::GetValue(reg, i) => f
+                .debug_tuple("GetValue")
+                .field(reg)
+                .field(&Reg::X(*i))
+                .finish(),
+            FactInstruction::GetConstant(c, i) => f
+                .debug_tuple("GetConstant")
+                .field(c)
+                .field(&Reg::X(*i))
+                .finish(),
+            FactInstruction::UnifyConstant(c) => {
+                f.debug_tuple("UnifyConstant").field(c).finish()
+            }
+            FactInstruction::GetList(i) => {
+                f.debug_tuple("GetList").field(&Reg::X(*i)).finish()
+            }
+            FactInstruction::UnifyVoid(n) => {
+                f.debug_tuple("UnifyVoid").field(n).finish()
+            }
+            FactInstruction::UnifyLocalValue(reg) => {
+                f.debug_tuple("UnifyLocalValue").field(reg).finish()
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
 pub enum QueryInstruction<'sym> {
     PutStructure(clause::Pi<'sym>, Reg),
     SetVariable(Reg),
@@ -99,6 +143,54 @@ pub enum QueryInstruction<'sym> {
     SetVoid(usize),
     PutUnsafeValue(usize, usize),
     SetLocalValue(Reg),
+}
+
+impl<'sym> fmt::Debug for QueryInstruction<'sym> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            QueryInstruction::PutStructure(pi, reg) => {
+                f.debug_tuple("PutStructure").field(pi).field(reg).finish()
+            }
+            QueryInstruction::SetVariable(reg) => {
+                f.debug_tuple("SetVariable").field(reg).finish()
+            }
+            QueryInstruction::SetValue(reg) => {
+                f.debug_tuple("SetValue").field(reg).finish()
+            }
+            QueryInstruction::PutVariable(reg, i) => f
+                .debug_tuple("PutVariable")
+                .field(reg)
+                .field(&Reg::X(*i))
+                .finish(),
+            QueryInstruction::PutValue(reg, i) => f
+                .debug_tuple("PutValue")
+                .field(reg)
+                .field(&Reg::X(*i))
+                .finish(),
+            QueryInstruction::PutConstant(c, i) => f
+                .debug_tuple("PutConstant")
+                .field(c)
+                .field(&Reg::X(*i))
+                .finish(),
+            QueryInstruction::SetConstant(c) => {
+                f.debug_tuple("SetConstant").field(c).finish()
+            }
+            QueryInstruction::PutList(i) => {
+                f.debug_tuple("PutList").field(&Reg::X(*i)).finish()
+            }
+            QueryInstruction::SetVoid(n) => {
+                f.debug_tuple("SetVoid").field(n).finish()
+            }
+            QueryInstruction::PutUnsafeValue(n, i) => f
+                .debug_tuple("PutUnsafeValue")
+                .field(&Reg::Y(*n))
+                .field(&Reg::X(*i))
+                .finish(),
+            QueryInstruction::SetLocalValue(reg) => {
+                f.debug_tuple("SetLocalValue").field(reg).finish()
+            }
+        }
+    }
 }
 
 /*
