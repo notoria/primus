@@ -79,7 +79,6 @@ impl<'sym> Cell<'sym> {
 pub type Heap<'a> = Vec<Cell<'a>>;
 pub type Registers<'a> = Vec<Cell<'a>>;
 pub type Code<'a> = Vec<Instr<'a>>;
-// pub type Stack<'a> = Vec<Frame<'a>>;
 pub type Stack<'a> = Vec<stack::Cell<'a>>;
 pub type Trail = Vec<Addr>;
 
@@ -128,9 +127,9 @@ impl<'sym> Machine<'sym> {
 
         let registers =
             (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
-        let mut stack = Stack::with_capacity(32);
-        // One dummy element since zero is used to represent no element.
-        stack.push(stack::Cell::Num(0));
+        // let mut stack = Stack::with_capacity(32);
+        // // One dummy element since zero is used to represent no element.
+        // stack.push(stack::Cell::Num(0));
 
         Machine {
             interner,
@@ -152,7 +151,7 @@ impl<'sym> Machine<'sym> {
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
-            stack,
+            stack: Stack::with_capacity(32),
             trail: Trail::with_capacity(32),
         }
     }
@@ -172,7 +171,7 @@ impl<'sym> Machine<'sym> {
             .iter_mut()
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
-        self.stack.truncate(1); // Keep the first element.
+        // self.stack.truncate(1); // Keep the first element.
     }
 
     // Page 17 of wambook.

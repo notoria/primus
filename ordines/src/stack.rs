@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use crate::machine;
 
 // Page 28 of wambook.
@@ -30,8 +31,10 @@ pub enum Frame<'sym> {
     Or(OrFrame<'sym>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Cell<'sym> {
+    B, // Tag.
+    E, // Tag.
     Num(usize),
     Cell(machine::Cell<'sym>),
 }
@@ -40,28 +43,28 @@ impl<'sym> Cell<'sym> {
     pub fn cell(&self) -> Option<&machine::Cell<'sym>> {
         match self {
             Cell::Cell(cell) => Some(cell),
-            Cell::Num(_) => None,
+            _ => None,
         }
     }
 
     pub fn cell_mut(&mut self) -> Option<&mut machine::Cell<'sym>> {
         match self {
             Cell::Cell(cell) => Some(cell),
-            Cell::Num(_) => None,
+            _ => None,
         }
     }
 
     pub fn num(&self) -> Option<usize> {
         match self {
             Cell::Num(num) => Some(*num),
-            Cell::Cell(_) => None,
+            _ => None,
         }
     }
 
     pub fn num_mut(&mut self) -> Option<&mut usize> {
         match self {
             Cell::Num(num) => Some(num),
-            Cell::Cell(_) => None,
+            _ => None,
         }
     }
 }

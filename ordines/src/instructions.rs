@@ -267,6 +267,7 @@ impl<'sym> Machine<'sym> {
     pub fn execute_choice(&mut self, instr: ChoiceInstruction) {
         match instr {
             ChoiceInstruction::TryMeElse(l) => {
+                self.stack.push(stack::Cell::B);
                 let b = self.stack.len();
                 self.stack.push(stack::Cell::Num(self.noa));
                 let n = self.noa;
@@ -318,6 +319,7 @@ impl<'sym> Machine<'sym> {
                 self.b = self.stack[b + n + 3].num().unwrap();
                 self.hb = self.h;
                 self.stack.truncate(b);
+                debug_assert!(self.stack.pop().unwrap() == stack::Cell::B);
                 self.heap.truncate(self.h);
             }
         }
@@ -338,6 +340,7 @@ impl<'sym> Machine<'sym> {
             ControlInstruction::Proceed => self.p = self.cp,
             ControlInstruction::Allocate(n) => {
                 // Using `push`, so no arithmetic.
+                self.stack.push(stack::Cell::E);
                 let e = self.stack.len();
                 self.stack.push(stack::Cell::Num(self.e));
                 self.stack.push(stack::Cell::Num(self.cp));
@@ -357,6 +360,7 @@ impl<'sym> Machine<'sym> {
                 // B = E = 0 is possible.
                 if self.b <= self.e {
                     self.stack.truncate(e);
+                    debug_assert!(self.stack.pop().unwrap() == stack::Cell::E);
                 }
                 self.p += 1;
             }
