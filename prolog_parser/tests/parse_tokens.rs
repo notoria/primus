@@ -28,7 +28,7 @@ fn read_all_tokens<'read, 'sym: 'read>(
 fn empty_multiline_comment() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, "/**/ 4\n")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Fixnum(4))]);
+    assert_eq!(tokens, [Token::Constant(Constant::from(4))]);
     Ok(())
 }
 
@@ -36,7 +36,7 @@ fn empty_multiline_comment() -> Result<(), ParserError> {
 fn any_char_multiline_comment() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, "/* █╗╚═══╝ © */ 4\n")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Fixnum(4))]);
+    assert_eq!(tokens, [Token::Constant(Constant::from(4))]);
     Ok(())
 }
 
@@ -44,7 +44,7 @@ fn any_char_multiline_comment() -> Result<(), ParserError> {
 fn simple_char() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, "'a'\n")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Char('a'))]);
+    assert_eq!(tokens, [Token::Constant(Constant::Atom("a"))]);
     Ok(())
 }
 
@@ -55,10 +55,10 @@ fn char_with_meta_seq() -> Result<(), ParserError> {
     assert_eq!(
         tokens,
         [
-            Token::Constant(Constant::Char('\\')),
-            Token::Constant(Constant::Char('\'')),
-            Token::Constant(Constant::Char('"')),
-            Token::Constant(Constant::Char('`'))
+            Token::Constant(Constant::Atom("\\")),
+            Token::Constant(Constant::Atom("'")),
+            Token::Constant(Constant::Atom("\"")),
+            Token::Constant(Constant::Atom("`"))
         ]
     );
     Ok(())
@@ -72,13 +72,13 @@ fn char_with_control_seq() -> Result<(), ParserError> {
     assert_eq!(
         tokens,
         [
-            Token::Constant(Constant::Char('\u{07}')),
-            Token::Constant(Constant::Char('\u{08}')),
-            Token::Constant(Constant::Char('\r')),
-            Token::Constant(Constant::Char('\u{0c}')),
-            Token::Constant(Constant::Char('\t')),
-            Token::Constant(Constant::Char('\n')),
-            Token::Constant(Constant::Char('\u{0b}')),
+            Token::Constant(Constant::Atom("\u{07}")),
+            Token::Constant(Constant::Atom("\u{08}")),
+            Token::Constant(Constant::Atom("\r")),
+            Token::Constant(Constant::Atom("\u{0c}")),
+            Token::Constant(Constant::Atom("\t")),
+            Token::Constant(Constant::Atom("\n")),
+            Token::Constant(Constant::Atom("\u{0b}")),
         ]
     );
     Ok(())
@@ -88,7 +88,7 @@ fn char_with_control_seq() -> Result<(), ParserError> {
 fn char_with_octseq() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, r"'\60433\' ")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Char('愛'))]); // Japanese character
+    assert_eq!(tokens, [Token::Constant(Constant::Atom("愛"))]); // Japanese character
     Ok(())
 }
 
@@ -96,7 +96,7 @@ fn char_with_octseq() -> Result<(), ParserError> {
 fn char_with_octseq_0() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, r"'\0\' ")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Char('\u{0000}'))]);
+    assert_eq!(tokens, [Token::Constant(Constant::Atom("\u{0000}"))]);
     Ok(())
 }
 
@@ -104,7 +104,7 @@ fn char_with_octseq_0() -> Result<(), ParserError> {
 fn char_with_hexseq() -> Result<(), ParserError> {
     let interner = Interner::new();
     let tokens = read_all_tokens(&interner, r"'\x2124\' ")?;
-    assert_eq!(tokens, [Token::Constant(Constant::Char('ℤ'))]); // Z math symbol
+    assert_eq!(tokens, [Token::Constant(Constant::Atom("ℤ"))]); // Z math symbol
     Ok(())
 }
 

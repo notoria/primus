@@ -2,7 +2,7 @@ use prolog_number::{Number, OrderedFloat, PInteger};
 
 use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, Term, *};
 use crate::interner::{Interner, Sym};
-use crate::lexer::{Lexer, LexerFlags, Token};
+use crate::lexer::{DoubleQuotes, Lexer, LexerFlags, Token};
 use crate::ops::Ops;
 
 use std::io::Read;
@@ -386,21 +386,42 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         spec: ExSpecifier,
     ) {
         let tt = match token {
-            Token::Constant(Constant::String(s))
-                if self.lexer.flags.double_quotes.is_codes() =>
-            {
-                let mut list = Term::Atomic(Constant::EmptyList);
-
-                for c in s.chars().rev() {
-                    list = Term::Cons(
-                        Box::new(Term::Atomic(Constant::from(c as isize))),
-                        Box::new(list),
-                    );
+            Token::String(s) => match self.lexer.flags.double_quotes {
+                DoubleQuotes::Atom => {
+                    let sym = self.lexer.interner.intern_str(&*s);
+                    self.terms.push(Term::Atomic(Constant::Atom(sym)));
+                    TokenType::Term
                 }
+                DoubleQuotes::Chars => {
+                    let sym = self.lexer.interner.intern_str("[]");
+                    let mut list = Term::Atomic(Constant::Atom(sym));
 
-                self.terms.push(list);
-                TokenType::Term
-            }
+                    for c in s.chars().rev() {
+                        let sym = self.lexer.interner.intern(Atom::from(c));
+                        list = Term::Cons(
+                            Box::new(Term::Atomic(Constant::Atom(sym))),
+                            Box::new(list),
+                        );
+                    }
+
+                    self.terms.push(list);
+                    TokenType::Term
+                }
+                DoubleQuotes::Codes => {
+                    let sym = self.lexer.interner.intern_str("[]");
+                    let mut list = Term::Atomic(Constant::Atom(sym));
+
+                    for c in s.chars().rev() {
+                        list = Term::Cons(
+                            Box::new(Term::Atomic(Constant::from(c as isize))),
+                            Box::new(list),
+                        );
+                    }
+
+                    self.terms.push(list);
+                    TokenType::Term
+                }
+            },
             Token::Constant(c) => {
                 self.terms.push(Term::Atomic(c));
                 TokenType::Term
@@ -573,22 +594,21 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
                 let mut subterms: Vec<_> = self.terms.drain(idx..).collect();
 
-                if let Some(atom) =
+                if let Some(sym) =
                     self.terms.pop().and_then(|t| self.atomize_term(&t))
                 {
                     // reduce the '.' functor to a cons cell if it applies.
-                    if atom.as_str() == "." && subterms.len() == 2 {
+                    if sym == "." && subterms.len() == 2 {
                         let tail = subterms.pop().unwrap();
                         let head = subterms.pop().unwrap();
 
                         self.terms
                             .push(Term::Cons(Box::new(head), Box::new(tail)));
                     } else {
-                        let id = self.lexer.interner.intern(atom);
                         // TODO: Inspect this.
                         let _spec =
-                            get_clause_spec(id, subterms.len(), self.ops);
-                        self.terms.push(Term::Compound(id, subterms));
+                            get_clause_spec(sym, subterms.len(), self.ops);
+                        self.terms.push(Term::Compound(sym, subterms));
                     }
 
                     if let Some(&mut TokenDesc {
@@ -689,7 +709,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 td.tt = TokenType::Term;
                 td.priority = 0;
 
-                self.terms.push(Term::Atomic(Constant::EmptyList));
+                let sym = self.lexer.interner.intern_str("[]");
+                self.terms.push(Term::Atomic(Constant::Atom(sym)));
                 return Ok(true);
             }
         }
@@ -706,7 +727,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         let list_len = self.stack.len() - 2 * arity;
 
         let end_term = if self.stack[idx].tt != TokenType::HeadTailSeparator {
-            Term::Atomic(Constant::EmptyList)
+            let sym = self.lexer.interner.intern_str("[]");
+            Term::Atomic(Constant::Atom(sym))
         } else {
             let term = match self.terms.pop() {
                 Some(term) => term,
@@ -1054,18 +1076,16 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         }
     }
 
-    fn atomize_term(&self, term: &Term) -> Option<Atom> {
+    fn atomize_term(&self, term: &Term<'sym>) -> Option<Sym<'sym>> {
         match *term {
             Term::Atomic(ref c) => self.atomize_constant(c),
             _ => None,
         }
     }
 
-    fn atomize_constant(&self, c: &Constant) -> Option<Atom> {
+    fn atomize_constant(&self, c: &Constant<'sym>) -> Option<Sym<'sym>> {
         match *c {
-            Constant::Atom(id) => Some(Atom::from(id)),
-            Constant::Char(c) => Some(Atom::from(c.to_string())),
-            Constant::EmptyList => Some(Atom::from("[]")),
+            Constant::Atom(sym) => Some(sym),
             _ => None,
         }
     }
@@ -1130,14 +1150,16 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 self.negate_number(negator, n)
             }
             Token::Constant(c) => {
-                if let Some(atom) = self.atomize_constant(&c) {
-                    let atom_id = self.lexer.interner.intern(atom);
-                    if !self.shift_op(atom_id)? {
+                if let Some(sym) = self.atomize_constant(&c) {
+                    if !self.shift_op(sym)? {
                         self.shift(Token::Constant(c), 0, ExSpecifier::term());
                     }
                 } else {
                     self.shift(Token::Constant(c), 0, ExSpecifier::term());
                 }
+            }
+            token @ Token::String(..) => {
+                self.shift(token, 0, ExSpecifier::term())
             }
             Token::Var(v) => self.shift(Token::Var(v), 0, ExSpecifier::term()),
             Token::Open => {

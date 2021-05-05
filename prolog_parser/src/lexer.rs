@@ -35,6 +35,7 @@ macro_rules! consume_chars_with {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Token<'sym> {
     Constant(Constant<'sym>),
+    String(Rc<str>),
     Var(Sym<'sym>),
     Open,              // '('
     OpenCT,            // '('
@@ -574,11 +575,8 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 if single_quote_char!(self.lookahead_char()?) {
                     self.skip_char()?;
 
-                    if !token.is_empty() && token.chars().nth(1).is_none() {
-                        if let Some(c) = token.chars().next() {
-                            return Ok(Token::Constant(Constant::Char(c)));
-                        }
-                    }
+                    let sym = self.interner.intern(Atom::from(token));
+                    return Ok(Token::Constant(Constant::Atom(sym)));
                 } else {
                     return Err(ParserError::InvalidSingleQuotedCharacter(
                         self.lookahead_char()?,
@@ -596,12 +594,8 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
             },
         }
 
-        if token.as_str() == "[]" {
-            Ok(Token::Constant(Constant::EmptyList))
-        } else {
-            let atom = self.interner.intern(Atom::from(token));
-            Ok(Token::Constant(Constant::Atom(atom)))
-        }
+        let atom = self.interner.intern(Atom::from(token));
+        Ok(Token::Constant(Constant::Atom(atom)))
     }
 
     fn vacate_with_float(&mut self, mut token: String) -> Token<'sym> {
@@ -881,13 +875,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 if c == '"' {
                     let s = self.char_code_list_token()?;
 
-                    if let DoubleQuotes::Atom = self.flags.double_quotes {
-                        let atom = self.interner.intern(Atom::from(s));
-                        return Ok(Token::Constant(Constant::Atom(atom)));
-                    } else {
-                        let s = Rc::new(s);
-                        return Ok(Token::Constant(Constant::String(s)));
-                    }
+                    return Ok(Token::String(Rc::from(s)));
                 }
 
                 self.name_token(c)

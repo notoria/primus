@@ -249,9 +249,7 @@ impl<'sym> Machine<'sym> {
             let cell1 = self.store(d1);
             match (cell0, cell1) {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
-                (Cell::Con(c0), Cell::Con(c1)) => {
-                    self.fail = !Constant::equal(c0, c1)
-                }
+                (Cell::Con(c0), Cell::Con(c1)) => self.fail = c0 != c1,
                 (Cell::Lis(h0), Cell::Lis(h1)) => {
                     for i in 0..2 {
                         pdl.push(Addr::Heap(h0 + i));

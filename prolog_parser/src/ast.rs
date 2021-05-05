@@ -6,7 +6,6 @@ use crate::put_back_n::*;
 // use std::fmt;
 use std::hash::Hash;
 use std::io::{Bytes, Error as IOError, Read};
-use std::rc::Rc;
 use std::vec::Vec;
 
 use unicode_reader::CodePoints;
@@ -18,13 +17,6 @@ pub type Var = String;
 pub type Priority = u16;
 
 pub const MAX_ARITY: usize = 1023;
-
-#[macro_export]
-macro_rules! rc_var {
-    ($e:expr) => {
-        Rc::new(Var::from($e))
-    };
-}
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub struct ExSpecifier {
@@ -297,18 +289,16 @@ pub enum Fixity {
     Pre,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+// The default implementation of `Ord` is correct.
+#[derive(Debug, Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
 pub enum Constant<'sym> {
-    Atom(Sym<'sym>),
-    Char(char),
-    EmptyList,
     Number(Number),
-    String(Rc<String>),
+    Atom(Sym<'sym>),
 }
 
 impl<'sym> From<Sym<'sym>> for Constant<'sym> {
     fn from(sym: Sym<'sym>) -> Constant<'sym> {
-        Constant::Atom(sym) // Char?
+        Constant::Atom(sym)
     }
 }
 
@@ -339,31 +329,6 @@ impl<'sym> From<f64> for Constant<'sym> {
 impl<'sym> From<OrderedFloat<f64>> for Constant<'sym> {
     fn from(f: OrderedFloat<f64>) -> Constant<'sym> {
         Constant::Number(Number::from(f))
-    }
-}
-
-impl<'sym> Constant<'sym> {
-    pub fn equal(c0: &Constant<'sym>, c1: &Constant<'sym>) -> bool {
-        match (c0, c1) {
-            (c0, c1) if c0 == c1 => true,
-            (Constant::Atom(sym), Constant::Char(c))
-            | (Constant::Char(c), Constant::Atom(sym)) => {
-                // c.to_string() == *sym
-                let mut chars = sym.chars();
-                if let Some(ch) = chars.next() {
-                    if chars.next().is_some() {
-                        false
-                    } else {
-                        ch == *c
-                    }
-                } else {
-                    false
-                }
-            }
-            (Constant::Atom(sym), Constant::EmptyList)
-            | (Constant::EmptyList, Constant::Atom(sym)) => *sym == "[]",
-            _ => false,
-        }
     }
 }
 

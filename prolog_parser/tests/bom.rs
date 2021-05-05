@@ -24,10 +24,8 @@ fn skip_utf8_bom() {
     let bytes: &[u8] = &[0xEF, 0xBB, 0xBF, '4' as u8, '\n' as u8];
     let mut stream = ast::parsing_stream(bytes).expect("valid stream");
     let mut lexer = Lexer::new(&mut interner, flags, &mut stream);
-    match lexer.next_token() {
-        Ok(Token::Constant(Constant::Fixnum(4))) => {}
-        _ => assert!(false),
-    }
+    let token = lexer.next_token().unwrap();
+    assert!(token == Token::Constant(Constant::from(4)));
 }
 
 #[test]
