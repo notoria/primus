@@ -320,7 +320,7 @@ impl<'sym> Machine<'sym> {
                 self.b = self.stack[b + n + 3].num().unwrap();
                 self.hb = self.h;
                 self.stack.truncate(b);
-                debug_assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                assert!(self.stack.pop().unwrap() == stack::Cell::B);
                 self.heap.truncate(self.h);
             }
         }
@@ -361,7 +361,7 @@ impl<'sym> Machine<'sym> {
                 // B = E = 0 is possible.
                 if self.b <= self.e {
                     self.stack.truncate(e);
-                    debug_assert!(self.stack.pop().unwrap() == stack::Cell::E);
+                    assert!(self.stack.pop().unwrap() == stack::Cell::E);
                 }
                 self.p += 1;
             }
