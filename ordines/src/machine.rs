@@ -60,7 +60,7 @@ pub enum Cell<'sym> {
     Lis(usize), // Always pointing to the heap.
     Ref(Addr),
     Str(usize), // Always pointing to the heap.
-    StrFunc(clause::Pi<'sym>),
+    Fn(clause::Pi<'sym>),
 }
 
 impl<'sym> Cell<'sym> {
@@ -258,11 +258,11 @@ impl<'sym> Machine<'sym> {
                 }
                 (Cell::Str(h0), Cell::Str(h1)) => {
                     let pi0 = match self.store(Addr::Heap(*h0)) {
-                        Cell::StrFunc(pi) => pi,
+                        Cell::Fn(pi) => pi,
                         _ => unreachable!(),
                     };
                     let pi1 = match self.store(Addr::Heap(*h1)) {
-                        Cell::StrFunc(pi) => pi,
+                        Cell::Fn(pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {

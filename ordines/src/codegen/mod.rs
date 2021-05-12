@@ -45,13 +45,13 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
     }
 
     #[allow(dead_code)]
-    pub(crate) fn register(&mut self) -> Reg {
+    pub(crate) fn register(&self) -> Reg {
         match *self {
-            TermRef::AnonVar(_, ref reg_type) => reg_type.clone(),
-            TermRef::Compound(_, ref reg_type, ..) => reg_type.clone(),
-            TermRef::Cons(_, ref reg_type, ..) => reg_type.clone(),
-            TermRef::Atomic(_, ref reg_type, ..) => reg_type.clone(),
-            TermRef::Var(_, ref reg_type, ..) => reg_type.clone(),
+            TermRef::AnonVar(_, reg) => reg,
+            TermRef::Compound(_, reg, ..) => reg,
+            TermRef::Cons(_, reg, ..) => reg,
+            TermRef::Atomic(_, reg, ..) => reg,
+            TermRef::Var(_, reg, ..) => reg,
         }
     }
 

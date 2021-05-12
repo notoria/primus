@@ -24,9 +24,15 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         QueryIterator::new(term)
     }
 
-    fn structure((atom, arity): (Sym<'sym>, usize), i: Reg) -> Instr<'sym> {
+    fn structure((atom, arity): (Sym<'sym>, usize), reg: Reg) -> Instr<'sym> {
         // TODO: Where is the module?
         let pi = clause::Pi::new(atom, arity);
+        let i = match reg {
+            Reg::X(i) => i,
+            reg => {
+                panic!("Unexpected register {:?} for structure {:?}", reg, pi)
+            }
+        };
         Instr::Query(QueryInstruction::PutStructure(pi, i))
     }
 

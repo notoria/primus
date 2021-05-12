@@ -5,7 +5,6 @@ use crate::stack;
 use prolog_parser::Constant;
 
 use std::fmt;
-// use std::mem;
 
 // This data structure resembles `Addr`.
 // An alternatives data structure `pub struct Reg(usize);` and use one bit
@@ -75,7 +74,7 @@ pub enum ControlInstruction<'sym> {
 
 #[derive(Clone)]
 pub enum FactInstruction<'sym> {
-    GetStructure(clause::Pi<'sym>, Reg),
+    GetStructure(clause::Pi<'sym>, usize),
     UnifyVariable(Reg),
     UnifyValue(Reg),
     GetVariable(Reg, usize),
@@ -90,9 +89,11 @@ pub enum FactInstruction<'sym> {
 impl<'sym> fmt::Debug for FactInstruction<'sym> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FactInstruction::GetStructure(pi, reg) => {
-                f.debug_tuple("GetStructure").field(pi).field(reg).finish()
-            }
+            FactInstruction::GetStructure(pi, i) => f
+                .debug_tuple("GetStructure")
+                .field(pi)
+                .field(&Reg::X(*i))
+                .finish(),
             FactInstruction::UnifyVariable(reg) => {
                 f.debug_tuple("UnifyVariable").field(reg).finish()
             }
@@ -132,7 +133,7 @@ impl<'sym> fmt::Debug for FactInstruction<'sym> {
 
 #[derive(Clone)]
 pub enum QueryInstruction<'sym> {
-    PutStructure(clause::Pi<'sym>, Reg),
+    PutStructure(clause::Pi<'sym>, usize),
     SetVariable(Reg),
     SetValue(Reg),
     PutVariable(Reg, usize),
@@ -148,9 +149,11 @@ pub enum QueryInstruction<'sym> {
 impl<'sym> fmt::Debug for QueryInstruction<'sym> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            QueryInstruction::PutStructure(pi, reg) => {
-                f.debug_tuple("PutStructure").field(pi).field(reg).finish()
-            }
+            QueryInstruction::PutStructure(pi, i) => f
+                .debug_tuple("PutStructure")
+                .field(pi)
+                .field(&Reg::X(*i))
+                .finish(),
             QueryInstruction::SetVariable(reg) => {
                 f.debug_tuple("SetVariable").field(reg).finish()
             }
@@ -378,23 +381,16 @@ impl<'sym> Machine<'sym> {
     // Page 14 and 23 of wambook.
     pub fn execute_query(&mut self, instr: QueryInstruction<'sym>) {
         match instr {
-            QueryInstruction::PutStructure(pi, r) => {
+            QueryInstruction::PutStructure(pi, i) => {
                 let h = self.h;
                 self.heap.push(machine::Cell::Str(h + 1));
-                self.heap.push(machine::Cell::StrFunc(pi.clone()));
-                // self.registers[i] = self.heap[h].clone();
-                // *self.register_mut(i) = self.heap[h].clone();
-                match r {
-                    Reg::X(i) => self.registers[i] = self.heap[h].clone(),
-                    Reg::Y(_n) => unreachable!(),
-                }
+                self.heap.push(machine::Cell::Fn(pi.clone()));
+                self.registers[i] = self.heap[h].clone();
                 self.h += 2;
             }
             QueryInstruction::SetVariable(r) => {
                 let h = self.h;
                 self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
-                // self.registers[i] = self.heap[h].clone();
-                // *self.register_mut(i) = self.heap[h].clone(); // Use macro?
                 match r {
                     Reg::X(i) => self.registers[i] = self.heap[h].clone(),
                     Reg::Y(n) => {
@@ -407,7 +403,6 @@ impl<'sym> Machine<'sym> {
                 self.h += 1;
             }
             QueryInstruction::SetValue(r) => {
-                // self.heap.push(self.registers[i].clone());
                 let cell = match r {
                     Reg::X(i) => &self.registers[i],
                     Reg::Y(n) => {
@@ -421,7 +416,6 @@ impl<'sym> Machine<'sym> {
             }
             QueryInstruction::PutVariable(n, i) => match n {
                 // Appendix B of wambook.
-                // FIXME: Do without the appendix?
                 Reg::X(n) => {
                     let h = self.h;
                     self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
@@ -432,9 +426,9 @@ impl<'sym> Machine<'sym> {
                 Reg::Y(n) => {
                     let e = self.e;
                     let idx = e + 3 + n;
-                    let addr = machine::Cell::Ref(Addr::Stack(idx));
-                    self.stack[idx] = stack::Cell::Cell(addr.clone());
-                    self.registers[i] = addr;
+                    let cell = machine::Cell::Ref(Addr::Stack(idx));
+                    self.stack[idx] = stack::Cell::Cell(cell.clone());
+                    self.registers[i] = cell;
                 }
             },
             QueryInstruction::PutValue(n, i) => match n {
@@ -507,30 +501,27 @@ impl<'sym> Machine<'sym> {
     // Page 18 and 23 of wambook.
     pub fn execute_fact(&mut self, instr: FactInstruction<'sym>) {
         match instr {
-            FactInstruction::GetStructure(ref pi0, r) => {
-                // let a0 = self.deref(Addr::Reg(i));
-                let a0 = match r {
-                    Reg::X(i) => self.deref(Addr::Reg(i)),
-                    Reg::Y(_) => panic!("{:?}", instr), // TODO: Is it possible?
-                };
+            FactInstruction::GetStructure(pi0, i) => {
+                let a0 = self.deref(Addr::Reg(i));
                 match *self.store(a0) {
                     machine::Cell::Ref(_) => {
                         let h = self.h;
                         self.heap.push(machine::Cell::Str(h + 1));
-                        self.heap.push(machine::Cell::StrFunc(pi0.clone()));
+                        self.heap.push(machine::Cell::Fn(pi0));
                         self.bind(a0, Addr::Heap(h));
                         self.h += 2;
                         self.mode = Mode::Write;
                     }
                     machine::Cell::Str(a) => {
-                        let cell = &self.heap[a];
-                        if let machine::Cell::StrFunc(ref pi) = *cell {
-                            if pi == pi0 {
+                        if let machine::Cell::Fn(pi) = &self.heap[a] {
+                            if *pi == pi0 {
                                 self.s = a + 1;
                                 self.mode = Mode::Read;
                             } else {
                                 self.fail = true;
                             }
+                        } else {
+                            unreachable!()
                         }
                     }
                     _ => self.fail = true,
@@ -540,8 +531,6 @@ impl<'sym> Machine<'sym> {
                 match self.mode {
                     Mode::Read => {
                         let s = self.s;
-                        // self.registers[i] = self.heap[s].clone();
-                        // *self.register_mut(r) = self.heap[s].clone();
                         match r {
                             Reg::X(i) => {
                                 self.registers[i] = self.heap[s].clone()
@@ -557,8 +546,6 @@ impl<'sym> Machine<'sym> {
                     Mode::Write => {
                         let h = self.h;
                         self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
-                        // self.registers[i] = self.heap[h].clone();
-                        // *self.register_mut(r) = self.heap[h].clone();
                         match r {
                             Reg::X(i) => {
                                 self.registers[i] = self.heap[h].clone()
@@ -579,7 +566,6 @@ impl<'sym> Machine<'sym> {
                 match self.mode {
                     Mode::Read => {
                         let s = self.s;
-                        // self.unify(Addr::Reg(i), Addr::Heap(s))
                         match r {
                             Reg::X(i) => {
                                 self.unify(Addr::Reg(i), Addr::Heap(s))
@@ -592,7 +578,6 @@ impl<'sym> Machine<'sym> {
                         }
                     }
                     Mode::Write => {
-                        // self.heap.push(self.registers[i].clone());
                         let cell = match r {
                             Reg::X(i) => &self.registers[i],
                             Reg::Y(n) => {
@@ -617,8 +602,7 @@ impl<'sym> Machine<'sym> {
                 }
             },
             FactInstruction::GetValue(n, i) => {
-                // self.unify(Addr::Reg(n), Addr::Reg(i));
-                let a = match n {
+                let v_n = match n {
                     Reg::X(n) => Addr::Reg(n),
                     Reg::Y(n) => {
                         let e = self.e;
@@ -626,7 +610,7 @@ impl<'sym> Machine<'sym> {
                         Addr::Stack(idx)
                     }
                 };
-                self.unify(a, Addr::Reg(i));
+                self.unify(v_n, Addr::Reg(i));
             }
             FactInstruction::GetConstant(c, i) => {
                 let a = self.deref(Addr::Reg(i));

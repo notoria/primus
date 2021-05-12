@@ -16,9 +16,15 @@ impl<'term, 'sym: 'term> TermCompilation<'term, 'sym>
         FactIterator::new(term_ref)
     }
 
-    fn structure((atom, arity): (Sym<'sym>, usize), i: Reg) -> Instr {
+    fn structure((atom, arity): (Sym<'sym>, usize), reg: Reg) -> Instr {
         // TODO: Where is the module?
         let pi = clause::Pi::new(atom, arity);
+        let i = match reg {
+            Reg::X(i) => i,
+            reg => {
+                panic!("Unexpected register {:?} for structure {:?}", reg, pi)
+            }
+        };
         Instr::Fact(FactInstruction::GetStructure(pi, i))
     }
 
