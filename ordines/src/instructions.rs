@@ -2,6 +2,7 @@ use crate::clause;
 use crate::machine;
 use crate::machine::{Addr, Machine, Mode};
 use crate::stack;
+use prolog_number::Number;
 use prolog_parser::Constant;
 
 use std::fmt;
@@ -25,7 +26,7 @@ pub enum Reg {
 pub enum Instr<'sym> {
     Choice(ChoiceInstruction),
     Control(ControlInstruction<'sym>),
-    // Cut(CutInstruction),
+    Cut(CutInstruction),
     Fact(FactInstruction<'sym>),
     // Indexing(IndexingInstruction),
     Query(QueryInstruction<'sym>),
@@ -40,6 +41,12 @@ impl<'sym> From<ChoiceInstruction> for Instr<'sym> {
 impl<'sym> From<ControlInstruction<'sym>> for Instr<'sym> {
     fn from(instr: ControlInstruction<'sym>) -> Instr<'sym> {
         Instr::Control(instr)
+    }
+}
+
+impl<'sym> From<CutInstruction> for Instr<'sym> {
+    fn from(instr: CutInstruction) -> Instr<'sym> {
+        Instr::Cut(instr)
     }
 }
 
@@ -69,6 +76,15 @@ pub enum ControlInstruction<'sym> {
     Allocate(usize),
     Deallocate,
     Execute(clause::Pi<'sym>),
+}
+
+#[derive(Debug, Clone)]
+pub enum CutInstruction {
+    BlockCut,
+    NeckCut,
+    GetLevel(Reg),
+    SetLevel(Reg),
+    Cut(Reg),
 }
 
 #[derive(Clone)]
@@ -252,6 +268,7 @@ impl<'sym> Machine<'sym> {
             match instr {
                 Instr::Choice(instr) => self.execute_choice(instr),
                 Instr::Control(instr) => self.execute_control(instr),
+                Instr::Cut(instr) => self.execute_cut(instr),
                 Instr::Fact(instr) => self.execute_fact(instr),
                 Instr::Query(instr) => self.execute_query(instr),
             }
@@ -284,6 +301,7 @@ impl<'sym> Machine<'sym> {
                 self.stack.push(stack::Cell::Num(self.p + l));
                 self.stack.push(stack::Cell::Num(self.tr));
                 self.stack.push(stack::Cell::Num(self.h));
+                self.stack.push(stack::Cell::Num(self.b0));
                 self.b = b;
                 self.hb = self.h;
             }
@@ -378,6 +396,127 @@ impl<'sym> Machine<'sym> {
                 }
             }
         }
+    }
+
+    // Based on page 111 of wambook.
+    pub fn execute_cut(&mut self, instr: CutInstruction) {
+        use std::convert::TryInto;
+        // use std::cmp;
+
+        match instr {
+            CutInstruction::BlockCut => self.b0 = self.b,
+            CutInstruction::NeckCut => {
+                if self.b > self.b0 {
+                    let mut b = self.b;
+                    self.b = self.b0;
+                    // From wamerratum.txt
+                    // let n = self.stack[b].num().unwrap();
+                    // self.hb = self.stack[b + n + 6].num().unwrap();
+
+                    if b > self.e {
+                        // self.stack.truncate(b);
+                        // assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                        // let mut b = cmp::min(b - 1, self.b + 8);
+                        // while b < self.stack.len()
+                        //     && self.stack[b] != stack::Cell::B
+                        // {
+                        //     b += 1;
+                        // }
+                        loop {
+                            let n = self.stack[b].num().unwrap();
+                            let old_b = self.stack[b + n + 3].num().unwrap();
+                            if self.b < old_b && self.e < old_b {
+                                b = old_b;
+                            } else {
+                                break;
+                            }
+                        }
+                        self.stack.truncate(b);
+                        assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                    }
+                    self.tidy_trail();
+                }
+            }
+            CutInstruction::GetLevel(r) => {
+                let b0: isize = self.b0.try_into().unwrap();
+                let number = Number::from(b0);
+                let constant = Constant::Number(number);
+                let cell = machine::Cell::Con(constant);
+                match r {
+                    Reg::X(i) => self.registers[i] = cell,
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        let idx = e + 3 + n;
+                        *self.stack[idx].cell_mut().unwrap() = cell;
+                    }
+                }
+            }
+            CutInstruction::SetLevel(r) => {
+                let cell = match r {
+                    Reg::X(i) => &self.registers[i],
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        let idx = e + 3 + n;
+                        self.stack[idx].cell().unwrap()
+                    }
+                };
+                let b0: usize = match cell {
+                    machine::Cell::Con(Constant::Number(Number::Isize(n))) => {
+                        (*n).try_into().unwrap()
+                    }
+                    _ => unreachable!(),
+                };
+                self.b0 = b0;
+            }
+            CutInstruction::Cut(r) => {
+                let cell = match r {
+                    Reg::X(i) => &self.registers[i],
+                    Reg::Y(n) => {
+                        let e = self.e;
+                        let idx = e + 3 + n;
+                        self.stack[idx].cell().unwrap()
+                    }
+                };
+                let b0 = match cell {
+                    machine::Cell::Con(Constant::Number(Number::Isize(n))) => {
+                        (*n).try_into().unwrap()
+                    }
+                    _ => unreachable!(),
+                };
+                if self.b > b0 {
+                    let mut b = self.b;
+                    self.b = b0;
+                    // From wamerratum.txt
+                    // let n = self.stack[b].num().unwrap();
+                    // self.hb = self.stack[b + n + 6].num().unwrap();
+
+                    if b > self.e {
+                        // self.stack.truncate(b);
+                        // assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                        // let mut b = cmp::min(b - 1, self.b + 8);
+                        // while b < self.stack.len()
+                        //     && self.stack[b] != stack::Cell::B
+                        // {
+                        //     b += 1;
+                        // }
+                        // self.stack.truncate(b);
+                        loop {
+                            let n = self.stack[b].num().unwrap();
+                            let old_b = self.stack[b + n + 3].num().unwrap();
+                            if self.b < old_b && self.e < old_b {
+                                b = old_b;
+                            } else {
+                                break;
+                            }
+                        }
+                        self.stack.truncate(b);
+                        assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                    }
+                    self.tidy_trail();
+                }
+            }
+        }
+        self.p += 1;
     }
 
     // Page 14 and 23 of wambook.

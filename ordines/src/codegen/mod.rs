@@ -8,8 +8,8 @@ mod query_instruction;
 use crate::clause;
 use crate::clause::Clause;
 use crate::instructions::{
-    ChoiceInstruction, ControlInstruction, FactInstruction, Instr,
-    QueryInstruction, Reg,
+    ChoiceInstruction, ControlInstruction, CutInstruction, FactInstruction,
+    Instr, QueryInstruction, Reg,
 };
 use crate::machine::Code;
 
@@ -490,7 +490,7 @@ where
     let next_available_reg = term_ref.allocate_registers(shift, bindings);
 
     // eprintln!("--> term_ref: {:?}", term_ref);
-    let iter = T::into_iter(term_ref);
+    let iter = T::into_iter(term_ref.clone());
     for term_ref in iter {
         // eprintln!("term_ref: {:?}", term_ref);
         match term_ref {
@@ -659,6 +659,29 @@ where
             _ => (), // Everything here have been dealt with.
         }
     }
+    match term_ref {
+        TermRef::Atomic(.., Constant::Atom(sym))
+            if *sym == "!" && T::is_query() =>
+        {
+            let n = bindings
+                .iter()
+                .filter(|b| b.1 == Some("!"))
+                .map(|b| match b.0 {
+                    Reg::Y(n) => n,
+                    Reg::X(_) => unreachable!(),
+                })
+                .next()
+                .unwrap();
+            match code.last().unwrap() {
+                // NeckCut
+                Instr::Control(ControlInstruction::Allocate(_)) => (),
+                // NeckCut or GetLevel(_)
+                Instr::Cut(_) => (),
+                _ => code.push(Instr::Cut(CutInstruction::Cut(Reg::Y(n)))),
+            }
+        }
+        _ => (),
+    }
     next_available_reg
 }
 
@@ -711,13 +734,20 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     if let Some(ref body) = body {
         for goal in body.iter() {
             let mut body_vs = Vec::new();
-            term_pre_order_tree_walk(
-                &mut |term: &Term<'sym>| match term {
-                    Term::Var(sym) => body_vs.push(*sym),
-                    _ => (),
-                },
-                goal,
-            );
+            match goal {
+                Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
+                    body_vs.push(*sym)
+                }
+                _ => {
+                    term_pre_order_tree_walk(
+                        &mut |term: &Term<'sym>| match term {
+                            Term::Var(sym) => body_vs.push(*sym),
+                            _ => (),
+                        },
+                        goal,
+                    );
+                }
+            }
             body_vss.push(body_vs);
         }
     }
@@ -729,14 +759,18 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             vs.iter().for_each(|v| {
                 *vs_num.entry(*v).or_insert(0) += 1;
                 if !ys.contains(v) {
-                    body_vss.iter().skip(1).any(|body_vs| {
-                        if body_vs.contains(v) {
-                            ys.push(v);
-                            true
-                        } else {
-                            false
-                        }
-                    });
+                    if *v != "!" {
+                        body_vss.iter().skip(1).any(|body_vs| {
+                            if body_vs.contains(v) {
+                                ys.push(v);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    } else {
+                        ys.push(v);
+                    }
                 }
             });
         }
@@ -744,14 +778,18 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             body_vss[i].iter().for_each(|v| {
                 *vs_num.entry(*v).or_insert(0) += 1;
                 if !ys.contains(v) {
-                    body_vss.iter().skip(i + 1).any(|body_vs| {
-                        if body_vs.contains(v) {
-                            ys.push(v);
-                            true
-                        } else {
-                            false
-                        }
-                    });
+                    if *v != "!" {
+                        body_vss.iter().skip(i + 1).any(|body_vs| {
+                            if body_vs.contains(v) {
+                                ys.push(v);
+                                true
+                            } else {
+                                false
+                            }
+                        });
+                    } else {
+                        ys.push(v);
+                    }
                 }
             });
         }
@@ -779,8 +817,42 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     // body's goal.
     // TODO: Information to track: is on heap for unsafe variable.
     if let Some(ref terms) = body {
-        if terms.len() > 1 {
+        let is_neck_cut = match terms.get(0).unwrap() {
+            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => true,
+            _ => false,
+        };
+        if is_neck_cut {
+            if terms.len() > 2 {
+                code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
+                if vs_num["!"] > 1 {
+                    let n = match bindings.iter().find(|&b| b.1 == Some("!")) {
+                        Some(binding) => {
+                            if let Reg::Y(n) = binding.0 {
+                                n
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        None => unreachable!(),
+                    };
+                    code.push(Instr::from(CutInstruction::GetLevel(Reg::Y(n))));
+                }
+            }
+        } else if terms.len() > 1 {
             code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
+            if vs_num.get(&"!").is_some() {
+                let n = match bindings.iter().find(|&b| b.1 == Some("!")) {
+                    Some(binding) => {
+                        if let Reg::Y(n) = binding.0 {
+                            n
+                        } else {
+                            unreachable!()
+                        }
+                    }
+                    None => unreachable!(),
+                };
+                code.push(Instr::from(CutInstruction::GetLevel(Reg::Y(n))));
+            }
         }
         // code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
     }
@@ -808,7 +880,19 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     // eprintln!("bindings: {:?}", bindings);
     if let Some(ref terms) = body {
         let len = terms.len();
+        let has_neck_cut = match terms.get(0).unwrap() {
+            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
+                code.push(Instr::from(CutInstruction::NeckCut));
+                true
+            }
+            _ => false,
+        };
+        let mut skip_once = has_neck_cut;
         for term in terms[..len - 1].iter() {
+            if skip_once {
+                skip_once = false;
+                continue;
+            }
             compile_term::<QueryInstruction>(
                 code,
                 shift,
@@ -819,9 +903,12 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             );
             shift = 0;
             bindings.retain(|b| if let Reg::X(_) = b.0 { false } else { true });
-            match QueryInstruction::control(term) {
-                Some(instr) => code.push(instr),
-                None => panic!("Unexpected term: {:?}", term),
+            match term {
+                Term::Atomic(Constant::Atom(sym)) if *sym == "!" => (),
+                _ => match QueryInstruction::control(term) {
+                    Some(instr) => code.push(instr),
+                    None => panic!("Unexpected term: {:?}", term),
+                },
             }
         }
         let term = terms.last().unwrap();
@@ -836,11 +923,20 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         // shift = 0;
         // bindings.retain(|b| if let Reg::X(_) = b.0 { false } else { true });
         let pi = clause::Pi(term.name().unwrap(), term.arity());
-        if len > 1 {
+        if has_neck_cut {
+            if len > 2 {
+                code.push(Instr::from(ControlInstruction::Deallocate));
+            }
+        } else if len > 1 {
             code.push(Instr::from(ControlInstruction::Deallocate));
         }
         // code.push(Instr::from(ControlInstruction::Call(pi)));
-        code.push(Instr::from(ControlInstruction::Execute(pi)));
+        match term {
+            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
+                code.push(Instr::from(ControlInstruction::Proceed))
+            }
+            _ => code.push(Instr::from(ControlInstruction::Execute(pi))),
+        }
     }
     // if body.is_some() {
     //     code.push(Instr::from(ControlInstruction::Deallocate));
@@ -858,10 +954,13 @@ pub fn compile_predicates<'sym>(
         let clause = predicate.first().unwrap();
         pis.push(clause::Pi(clause.name().unwrap(), clause.arity()));
         let mut code = Code::new();
+        // FIXME: The instruction `BlockCut` should be added only to predicate
+        // that contains a cut.
+        code.push(Instr::from(CutInstruction::BlockCut));
         if predicate.len() == 1 {
             compile_clause(&mut code, clause);
         } else {
-            let mut choice = 0;
+            let mut choice = code.len();
             code.push(Instr::from(ChoiceInstruction::TryMeElse(0)));
             let len = predicate.len();
             for clause in predicate[..len - 1].iter() {

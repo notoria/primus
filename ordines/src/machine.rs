@@ -79,6 +79,7 @@ pub struct Machine<'sym> {
     pub b: usize, // Page 34 of wambook.
     pub tr: usize, // Page 36 of wambook.
     pub hb: usize, // Page 36 of wambook.
+    pub b0: usize, // Page 83 of wambook.
     pub fail: bool, // Page 18 of wambook.
     pub noa: usize,
     pub heap: Heap<'sym>,
@@ -115,6 +116,7 @@ impl<'sym> Machine<'sym> {
             b: 0,
             tr: 0,
             hb: 0,
+            b0: 0,
             fail: false,
             noa: 0,
             heap: Heap::with_capacity(32),
@@ -132,6 +134,7 @@ impl<'sym> Machine<'sym> {
         self.cp = self.codes.len();
         self.e = 0;
         self.b = 0;
+        self.b0 = 0;
         self.fail = false;
         self.noa = 0;
         self.heap.clear();
@@ -286,6 +289,28 @@ impl<'sym> Machine<'sym> {
         }
     }
 
+    // Page 115 of wambook.
+    pub(crate) fn tidy_trail(&mut self) {
+        // If at the bottom of the stack then there is nothing to do.
+        if self.b == 0 {
+            return;
+        }
+        let b = self.b;
+        let n = self.stack[b].num().unwrap();
+        let mut i = self.stack[b + n + 5].num().unwrap();
+        let h = Addr::Heap(self.h);
+        let hb = Addr::Heap(self.hb);
+        let b = Addr::Stack(b);
+        while i < self.tr {
+            if self.trail[i] < hb || (h < self.trail[i] && self.trail[i] < b) {
+                i += 1;
+            } else {
+                self.trail.swap_remove(i);
+                self.tr -= 1;
+            }
+        }
+    }
+
     // Page 39 (and 112) of wambook.
     pub(crate) fn backtrack(&mut self) {
         if self.b == 0 {
@@ -295,6 +320,7 @@ impl<'sym> Machine<'sym> {
             self.fail = false;
             let b = self.b;
             let n = self.stack[b].num().unwrap();
+            self.b0 = self.stack[b + n + 7].num().unwrap();
             self.p = self.stack[b + n + 4].num().unwrap();
         }
     }
