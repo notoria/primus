@@ -357,11 +357,7 @@ impl<'sym> Machine<'sym> {
         match instr {
             ControlInstruction::Call(pi) => {
                 self.cp = self.p + 1;
-                self.noa = pi.arity();
-                match self.code(&pi) {
-                    Some(p) => self.p = p,
-                    None => self.fail = true, // If it doesn't exist.
-                }
+                self.call(pi)
             }
             ControlInstruction::Proceed => self.p = self.cp,
             ControlInstruction::Allocate(n) => {
@@ -388,13 +384,7 @@ impl<'sym> Machine<'sym> {
                 }
                 self.p += 1;
             }
-            ControlInstruction::Execute(pi) => {
-                self.noa = pi.arity();
-                match self.code(&pi) {
-                    Some(p) => self.p = p,
-                    None => self.fail = true, // If it doesn't exist.
-                }
-            }
+            ControlInstruction::Execute(pi) => self.call(pi),
         }
     }
 

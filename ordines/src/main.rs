@@ -7,6 +7,8 @@ mod codegen;
 mod instructions;
 mod machine;
 mod stack;
+// mod stream;
+mod system;
 
 use crate::clause::Clause;
 use crate::machine::{Code, Machine};
@@ -31,6 +33,147 @@ fn main() {
     };
     let mut stream = ast::parsing_stream(read).unwrap();
     let mut clauses = Vec::new();
+
+    {
+        use crate::instructions::{
+            ChoiceInstruction, ControlInstruction, CutInstruction,
+            FactInstruction, QueryInstruction,
+        };
+        use crate::instructions::{Instr, Reg};
+        let exec = clause::Pi(m.interner.intern_str("$exec"), 1);
+        /*
+        let conjunction = vec![
+            Instr::from(ControlInstruction::Allocate(2)),
+            Instr::from(CutInstruction::GetLevel(1)),
+            Instr::from(FactInstruction::GetVariable(Reg::X(2), 0)),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(0), 1)),
+            Instr::from(QueryInstruction::PutValue(Reg::X(2), 0)),
+            Instr::from(ControlInstruction::Call(exec.clone())),
+            Instr::from(CutInstruction::SetLevel(Reg::Y(1))),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+        ];
+        // */
+        let conjunction = vec![
+            Instr::from(ControlInstruction::Allocate(2)),
+            Instr::from(CutInstruction::GetLevel(Reg::Y(1))),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(0), 1)),
+            Instr::from(ControlInstruction::Call(exec.clone())),
+            Instr::from(CutInstruction::SetLevel(Reg::Y(1))),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
+            // Instr::from(ControlInstruction::Deallocate),
+            // Instr::from(ControlInstruction::Execute(exec.clone())),
+            Instr::from(ControlInstruction::Call(exec.clone())),
+            // Instr::from(CutInstruction::SetLevel(Reg::Y(1))),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Proceed),
+        ];
+        /*
+        let d3 = clause::Pi(m.interner.intern_str(";"), 3);
+        let disjunction = vec![
+            Instr::from(ControlInstruction::Allocate(1)),
+            Instr::from(CutInstruction::GetLevel(Reg::Y(0))),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 2)),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Execute(d3)),
+        ];
+        // */
+        // let disjunction = vec![
+        //     Instr::from(CutInstruction::GetLevel(Reg::X(2))),
+        //     Instr::from(ControlInstruction::Execute(d3)),
+        // ];
+        let once = clause::Pi(m.interner.intern_str("once"), 1);
+        let if_then = clause::Pi(m.interner.intern_str("->"), 2);
+        /*
+        let disjunction3 = vec![
+            Instr::from(ChoiceInstruction::TryMeElse(14)),
+            Instr::from(ControlInstruction::Allocate(3)),
+            Instr::from(CutInstruction::GetLevel(2)),
+            Instr::from(FactInstruction::GetStructure(if_then, 0)),
+            Instr::from(FactInstruction::UnifyVariable(Reg::X(1))),
+            Instr::from(FactInstruction::UnifyVariable(Reg::Y(0))),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(1), 2)),
+            Instr::from(QueryInstruction::PutValue(Reg::X(1), 0)),
+            Instr::from(ControlInstruction::Call(once)),
+            Instr::from(CutInstruction::Cut(2)),
+            Instr::from(CutInstruction::SetLevel(Reg::Y(1))),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+            //
+            Instr::from(ChoiceInstruction::RetryMeElse(3)),
+            Instr::from(CutInstruction::SetLevel(Reg::X(2))),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+            //
+            Instr::from(ChoiceInstruction::TrustMe),
+            Instr::from(CutInstruction::SetLevel(Reg::X(2))),
+            Instr::from(QueryInstruction::PutValue(Reg::X(1), 0)),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+        ];
+        // */
+        let disjunction = vec![
+            // Instr::from(ChoiceInstruction::TryMeElse(13)),
+            Instr::from(ChoiceInstruction::TryMeElse(14)),
+            Instr::from(ControlInstruction::Allocate(3)),
+            Instr::from(CutInstruction::GetLevel(Reg::Y(2))),
+            Instr::from(FactInstruction::GetStructure(if_then.clone(), 0)),
+            Instr::from(FactInstruction::UnifyVariable(Reg::X(0))),
+            Instr::from(FactInstruction::UnifyVariable(Reg::Y(0))),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(1), 2)),
+            Instr::from(ControlInstruction::Call(once.clone())),
+            Instr::from(CutInstruction::Cut(Reg::Y(2))),
+            Instr::from(CutInstruction::SetLevel(Reg::Y(1))),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
+            //
+            // Instr::from(ControlInstruction::Deallocate),
+            // Instr::from(ControlInstruction::Execute(exec.clone())),
+            //
+            Instr::from(ControlInstruction::Call(exec.clone())),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Proceed),
+            //
+            Instr::from(ChoiceInstruction::RetryMeElse(3)),
+            Instr::from(CutInstruction::SetLevel(Reg::X(2))),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+            //
+            Instr::from(ChoiceInstruction::TrustMe),
+            Instr::from(CutInstruction::SetLevel(Reg::X(2))),
+            Instr::from(QueryInstruction::PutValue(Reg::X(1), 0)),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+        ];
+        let cut = vec![
+            Instr::from(CutInstruction::NeckCut),
+            Instr::from(ControlInstruction::Proceed),
+        ];
+        let if_then_code = vec![
+            Instr::from(ControlInstruction::Allocate(1)),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(1), 1)),
+            Instr::from(ControlInstruction::Call(once.clone())),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(1), 0)),
+            Instr::from(ControlInstruction::Deallocate),
+            Instr::from(ControlInstruction::Execute(exec.clone())),
+        ];
+
+        let pis = vec![
+            clause::Pi(m.interner.intern_str(","), 2),
+            clause::Pi(m.interner.intern_str(";"), 2),
+            // clause::Pi(m.interner.intern_str(";"), 3),
+            clause::Pi(m.interner.intern_str("!"), 0),
+            if_then,
+        ];
+        let codes = vec![conjunction, disjunction, cut, if_then_code];
+        codes
+            .into_iter()
+            .zip(pis.into_iter())
+            // .inspect(|p| eprintln!("{:?}", (&p.1, &p.0)))
+            .for_each(|(mut code, pi)| {
+                let code_addr = m.codes.len();
+                m.codes.append(&mut code);
+                m.pi_code.insert(pi, code_addr);
+                m.p = m.codes.len();
+            });
+    }
 
     loop {
         let clause = {
@@ -72,12 +215,12 @@ fn main() {
                 // codes.iter().for_each(|code| eprintln!("{:?}", code));
                 codes
                     .into_iter()
-                    .zip(pis.iter())
+                    .zip(pis.into_iter())
                     // .inspect(|p| eprintln!("{:?}", (&p.1, &p.0)))
                     .for_each(|(mut code, pi)| {
                         let code_addr = m.codes.len();
                         m.codes.append(&mut code);
-                        m.pi_code.insert(pi.clone(), code_addr);
+                        m.pi_code.insert(pi, code_addr);
                         m.p = m.codes.len();
                     });
                 clauses.clear();

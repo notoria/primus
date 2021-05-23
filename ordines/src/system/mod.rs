@@ -1,0 +1,1086 @@
+use prolog_number::{Number, PInteger};
+use prolog_parser::{Atom, Constant};
+
+mod term;
+
+use crate::clause;
+use crate::machine::Cell;
+use crate::machine::{Addr, Machine};
+
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::convert::TryInto;
+
+impl<'sym> Machine<'sym> {
+    pub(crate) fn instantiation_error(
+        &mut self,
+        pi: &clause::Pi<'sym>,
+    ) -> Cell<'sym> {
+        let clause::Pi(sym, arity) = *pi;
+        // error(instantiation_error,A/N))
+        let c0 = {
+            let sym = self.interner.intern_str("instantiation_error");
+            Cell::Con(Constant::Atom(sym))
+        };
+        let c1 = Cell::Con(Constant::Atom(sym));
+        let c2 = Cell::Con(Constant::Number(Number::Isize(arity as _)));
+        let str0 = {
+            let sym = self.interner.intern_str("/");
+            Cell::Fn(clause::Pi(sym, 2))
+        };
+        let str1 = {
+            let sym = self.interner.intern_str("error");
+            Cell::Fn(clause::Pi(sym, 2))
+        };
+        let h = self.h;
+        // PutStructure
+        self.heap.push(Cell::Str(h + 1)); // (/)/2
+        self.heap.push(str0);
+        // PutConstant
+        self.heap.push(c1);
+        self.heap.push(c2);
+
+        // PutStructure
+        self.heap.push(Cell::Str(h + 5)); // error/2
+        self.heap.push(str1);
+        // PutConstant
+        self.heap.push(c0);
+        self.heap.push(Cell::Str(h + 1)); // (/)/2
+        self.h += 2 * 4;
+
+        Cell::Str(h + 5)
+    }
+
+    pub(crate) fn type_error(
+        &mut self,
+        category: Constant<'sym>,
+        term: Cell<'sym>,
+        pi: &clause::Pi<'sym>,
+    ) -> Cell<'sym> {
+        let clause::Pi(sym, arity) = *pi;
+        // error(type_error(Category,Term),A/N))
+        let c0 = Cell::Con(category);
+        let c1 = Cell::Con(Constant::Atom(sym));
+        let c2 = Cell::Con(Constant::Number(Number::Isize(arity as _)));
+        let str0 = {
+            let sym = self.interner.intern_str("type_error");
+            Cell::Fn(clause::Pi(sym, 2))
+        };
+        let str1 = {
+            let sym = self.interner.intern_str("/");
+            Cell::Fn(clause::Pi(sym, 2))
+        };
+        let str2 = {
+            let sym = self.interner.intern_str("error");
+            Cell::Fn(clause::Pi(sym, 2))
+        };
+        let h = self.h;
+        // PutStructure
+        self.heap.push(Cell::Str(h + 1)); // type_error/2
+        self.heap.push(str0);
+        // PutConstant
+        self.heap.push(c0);
+        self.heap.push(term);
+
+        // PutStructure
+        self.heap.push(Cell::Str(h + 5)); // (/)/2
+        self.heap.push(str1);
+        // PutConstant
+        self.heap.push(c1);
+        self.heap.push(c2);
+
+        // PutStructure
+        self.heap.push(Cell::Str(h + 9)); // error/2
+        self.heap.push(str2);
+        // PutConstant
+        self.heap.push(Cell::Str(h + 1));
+        self.heap.push(Cell::Str(h + 5)); // (/)/2
+        self.h += 2 * 6;
+
+        Cell::Str(h + 9)
+    }
+
+    pub(crate) fn meta_call(
+        &mut self,
+        mut pi: clause::Pi<'sym>,
+    ) -> Result<clause::Pi<'sym>, (clause::Pi<'sym>, Cell<'sym>)> {
+        // Meta-predicates `call/N` and `$exec/N`.
+        loop {
+            match pi.pair() {
+                ("call", arity) if arity > 0 => self.b0 = self.b,
+                ("$exec", arity) if arity > 0 => (),
+                _ => break,
+            }
+            let clause::Pi(_, arity) = pi;
+            let a0 = self.deref(Addr::Reg(0));
+            let cell = self.store(a0).clone();
+            let (sym0, arity0) = match cell {
+                Cell::Str(a) => {
+                    // let Cell::Fn(clause::Pi(sym0, arity0)) =
+                    //     self.heap[a].functor().unwrap();
+                    // (*sym0, arity0)
+                    if let Cell::Fn(pi0) = &self.heap[a] {
+                        let clause::Pi(sym0, arity0) = pi0;
+                        (*sym0, *arity0)
+                    } else {
+                        unreachable!()
+                    }
+                }
+                Cell::Con(Constant::Atom(ref sym)) => (*sym, 0),
+                Cell::Lis(_) => {
+                    let sym = self.interner.intern_str(".");
+                    (sym, 0)
+                }
+                cell => return Err((pi, cell)),
+            };
+            if arity0 == 0 {
+                // Left shift.
+                // self.registers[..arity].rotate_left(1);
+                for i in 0..arity - 1 {
+                    self.registers[i] = self.registers[i + 1].clone();
+                }
+            } else if arity0 > 1 {
+                // Right Shift.
+                let shift = arity0 - 1;
+                // self.registers[1..arity + arity0].rotate_right(shift);
+                for i in (1..arity).rev() {
+                    // self.registers.swap(i + 1, i + arity0);
+                    self.registers[i + shift] = self.registers[i].clone();
+                }
+            }
+            match cell {
+                Cell::Str(a) => {
+                    // UnifyVariable, Read mode.
+                    for i in 0..arity0 {
+                        self.registers[i] = self.heap[a + 1 + i].clone();
+                    }
+                }
+                Cell::Lis(a) => {
+                    // UnifyVariable, Read mode.
+                    for i in 0..arity0 {
+                        self.registers[i] = self.heap[a + i].clone();
+                    }
+                }
+                Cell::Con(Constant::Atom(_)) => (),
+                // This should be unreachable.
+                cell => return Err((pi, cell)),
+            }
+            pi = clause::Pi(sym0, arity0 + arity - 1);
+        }
+        Ok(pi)
+    }
+
+    pub(crate) fn call(&mut self, mut pi: clause::Pi<'sym>) {
+        // Prematurely but OK.
+        // Either the new P is useless because of CODE.
+        // Or it is the correct continuation like `true/0`.
+        // Proceed
+        self.p = self.cp;
+        loop {
+            self.noa = pi.arity();
+            match pi.pair() {
+                ("$info", 0) => {
+                    use crate::instructions::Instr;
+                    use std::mem;
+                    eprintln!("size of `Addr`: {}", mem::size_of::<Addr>());
+                    eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
+                    eprintln!("size of `Instr`: {}", mem::size_of::<Instr>());
+                }
+                ("$test", 1) => {
+                    let mut visited = HashSet::new();
+                    let vec =
+                        self.post_order_collect(&mut visited, Addr::Reg(0));
+                    eprintln!("{:?} {:?}", visited, vec);
+                    let h = self.h;
+                    let cell = self.duplicate_term(Addr::Reg(0));
+                    eprintln!("Cell: {:?}", cell);
+                    eprintln!("heap({}) -> {:?}", h, &self.heap[h..]);
+                }
+                // TODO: Move this.
+                ("$b", 1) => {
+                    // Setting B to 0 could be an error.
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let b: isize = self.b.try_into().unwrap();
+                        let constant = Constant::Number(Number::from(b));
+                        self.registers[1] = Cell::Con(constant);
+
+                        self.unify(a0, Addr::Reg(1));
+                    } else {
+                        let b: usize = match self.store(a0) {
+                            Cell::Con(Constant::Number(n)) => {
+                                if n.is_integer() {
+                                    n.to_isize().unwrap().try_into().unwrap()
+                                } else {
+                                    unreachable!()
+                                }
+                            }
+                            _ => unreachable!(),
+                        };
+                        self.b = b;
+                    }
+                }
+                ("$b0", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let b0: isize = self.b0.try_into().unwrap();
+                        let constant = Constant::Number(Number::from(b0));
+                        self.registers[1] = Cell::Con(constant);
+
+                        self.unify(a0, Addr::Reg(1));
+                    } else {
+                        let b0 = match self.store(a0) {
+                            Cell::Con(Constant::Number(n)) => {
+                                if n.is_integer() {
+                                    let n = n.to_isize().unwrap();
+                                    if n < 0 {
+                                        unreachable!()
+                                    }
+                                    n as usize
+                                } else {
+                                    unreachable!()
+                                }
+                            }
+                            _ => unreachable!(),
+                        };
+                        self.b0 = b0;
+                    }
+                }
+                // Control.
+                ("fail", 0) => self.fail = true,
+                ("call", arity) | ("$exec", arity) if arity > 0 => {
+                    match self.meta_call(pi.clone()) {
+                        Ok(pi0) => {
+                            pi = pi0;
+                            continue;
+                        }
+                        Err((pi, cell)) => {
+                            let cell = match cell {
+                                Cell::Ref(_) => self.instantiation_error(&pi),
+                                cell => {
+                                    let category =
+                                        self.interner.intern_str("callable");
+                                    let constant = Constant::Atom(category);
+                                    self.type_error(constant, cell, &pi)
+                                }
+                            };
+                            self.registers[0] = cell;
+                            self.noa = 1;
+                            match self.code(&clause::Pi("throw", 1)) {
+                                Some(p) => self.p = p,
+                                None => {
+                                    panic!(
+                                        "throw/1 isn't defined. Found: {:?}",
+                                        pi
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // Prolog term types.
+                ("$atomic", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(_) => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("compound", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Str(_) => (),
+                        Cell::Lis(_) => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("var", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    self.fail = !self.is_unbound(a0);
+                }
+                ("nonvar", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    self.fail = self.is_unbound(a0);
+                }
+                // Term comparison.
+                ("@<", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        != Ordering::Less;
+                }
+                ("@=<", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        == Ordering::Greater;
+                }
+                ("==", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        != Ordering::Equal;
+                }
+                ("@>=", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        == Ordering::Less;
+                }
+                ("@>", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        != Ordering::Greater;
+                }
+                ("\\==", 2) => {
+                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
+                        == Ordering::Equal;
+                }
+                ("compare", 3) => {
+                    let sym = match self.term_cmp(Addr::Reg(1), Addr::Reg(2)) {
+                        Ordering::Less => self.interner.intern_str("<"),
+                        Ordering::Equal => self.interner.intern_str("="),
+                        Ordering::Greater => self.interner.intern_str(">"),
+                    };
+                    let constant = Constant::Atom(sym);
+                    self.registers[3] = Cell::Con(constant);
+                    self.unify(Addr::Reg(0), Addr::Reg(3));
+                }
+                // Types.
+                ("atom", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Atom(_)) => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("number", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Number(_)) => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("integer", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) if n.is_integer() => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("rational", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Number(r)) if r.is_rational() => (),
+                        _ => self.fail = true,
+                    }
+                }
+                ("float", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Number(f)) if f.is_float() => (),
+                        _ => self.fail = true,
+                    }
+                }
+                // Compound term manipulation.
+                ("$arg", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n: usize = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => {
+                            if n.is_integer() {
+                                let n = n.to_isize().unwrap();
+                                if n == 0 {
+                                    self.fail = true;
+                                    break;
+                                }
+                                n.try_into().unwrap()
+                            } else {
+                                unreachable!();
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    let a = match *self.store(a1) {
+                        Cell::Str(a) => {
+                            if let Cell::Fn(pi) = &self.heap[a] {
+                                if n > pi.arity() {
+                                    self.fail = true;
+                                    break;
+                                }
+                                a + n
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        Cell::Lis(a) => {
+                            if n > 2 {
+                                self.fail = true;
+                                break;
+                            }
+                            a + n - 1
+                        }
+                        _ => unreachable!(),
+                    };
+
+                    self.unify(Addr::Reg(2), Addr::Heap(a));
+                }
+                ("$functor", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let a1 = self.deref(Addr::Reg(1));
+                        let a2 = self.deref(Addr::Reg(2));
+                        let sym = match self.store(a1) {
+                            Cell::Con(Constant::Atom(sym)) => *sym,
+                            _ => unreachable!(),
+                        };
+                        let arity: usize = match self.store(a2) {
+                            Cell::Con(Constant::Number(n)) => {
+                                if n.is_integer() {
+                                    n.to_isize().unwrap().try_into().unwrap()
+                                } else {
+                                    unreachable!()
+                                }
+                            }
+                            _ => unreachable!(),
+                        };
+                        if sym == "." && arity == 2 {
+                            let h = self.h;
+                            // SetValue
+                            self.heap.push(Cell::Ref(Addr::Heap(h)));
+                            self.heap.push(Cell::Ref(Addr::Heap(h + 1)));
+                            self.h += 2;
+                            // PutList
+                            self.registers[3] = Cell::Lis(h);
+
+                            self.unify(Addr::Reg(3), a0);
+                        } else {
+                            // PutStructure
+                            let h = self.h;
+                            let addr = Addr::Heap(h);
+                            self.heap.push(Cell::Str(h + 1));
+                            let pi0 = clause::Pi(sym, arity);
+                            self.heap.push(Cell::Fn(pi0));
+                            self.h += 2;
+                            // SetVoid
+                            let h = self.h;
+                            for i in 0..arity {
+                                let c = Cell::Ref(Addr::Heap(h + i));
+                                self.heap.push(c);
+                            }
+                            self.h += arity;
+
+                            self.unify(addr, a0);
+                        }
+                    } else if let Cell::Str(a) = *self.store(a0) {
+                        if let Cell::Fn(clause::Pi(sym, arity)) = self.heap[a] {
+                            let constant = Constant::Atom(sym);
+                            self.registers[3] = Cell::Con(constant);
+                            self.unify(Addr::Reg(1), Addr::Reg(3));
+                            if self.fail {
+                                break;
+                            }
+                            let arity: isize = arity.try_into().unwrap();
+                            let constant = Constant::from(arity);
+                            self.registers[3] = Cell::Con(constant);
+                            self.unify(Addr::Reg(2), Addr::Reg(3));
+                        } else {
+                            unreachable!()
+                        }
+                    } else if let Cell::Lis(_) = self.store(a0) {
+                        let sym = self.interner.intern_str(".");
+                        let arity = 2;
+
+                        let constant = Constant::Atom(sym);
+                        self.registers[3] = Cell::Con(constant);
+                        self.unify(Addr::Reg(1), Addr::Reg(3));
+                        if self.fail {
+                            break;
+                        }
+                        let constant = Constant::from(arity);
+                        self.registers[3] = Cell::Con(constant);
+                        self.unify(Addr::Reg(2), Addr::Reg(3));
+                    } else {
+                        self.unify(Addr::Reg(1), Addr::Reg(0));
+                        if self.fail {
+                            break;
+                        }
+                        let constant = Constant::Number(Number::from(0));
+                        self.registers[3] = Cell::Con(constant);
+                        self.unify(Addr::Reg(2), Addr::Reg(3));
+                    }
+                }
+                ("$univ", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    if self.is_unbound(a0) {
+                        let (sym, mut a) = match *self.store(a1) {
+                            Cell::Lis(a) => match self.heap[a] {
+                                Cell::Con(Constant::Atom(sym)) => (sym, a),
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        };
+                        let mut addrs = Vec::new();
+                        loop {
+                            addrs.push(Addr::Heap(a));
+                            match self.heap[a + 1] {
+                                Cell::Lis(next_a) => a = next_a,
+                                Cell::Con(Constant::Atom(sym))
+                                    if sym == "[]" =>
+                                {
+                                    break
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        addrs.remove(0); // Remove the first element.
+                        let arity = addrs.len();
+                        if sym == "." && arity == 2 {
+                            let h = self.h;
+                            self.heap.push(Cell::Ref(addrs[0])); // SetValue
+                            self.heap.push(Cell::Ref(addrs[1])); // SetValue
+                            self.h += 2;
+                            self.registers[3] = Cell::Lis(h);
+
+                            self.unify(Addr::Reg(3), a0);
+                        } else {
+                            // PutStructure
+                            let h = self.h;
+                            let addr = Addr::Heap(h);
+                            self.heap.push(Cell::Str(h + 1));
+                            let pi0 = clause::Pi(sym, arity);
+                            self.heap.push(Cell::Fn(pi0));
+                            self.h += 2;
+                            // PutValue
+                            for addr in addrs.into_iter() {
+                                self.heap.push(Cell::Ref(addr));
+                            }
+                            self.h += arity;
+
+                            self.unify(addr, a0);
+                        }
+                    } else if let Cell::Str(a) = *self.store(a0) {
+                        let (sym, arity) =
+                            if let Cell::Fn(ref pi) = self.heap[a] {
+                                let clause::Pi(sym, arity) = *pi;
+                                (sym, arity as usize)
+                            } else {
+                                unreachable!()
+                            };
+                        let addrs: Vec<_> =
+                            (a + 1..a + 1 + arity).map(Addr::Heap).collect();
+                        let mut list = {
+                            let emptylist_sym = self.interner.intern_str("[]");
+                            let constant = Constant::Atom(emptylist_sym);
+                            Cell::Con(constant)
+                        };
+                        for addr in addrs.into_iter().rev() {
+                            let h = self.h;
+                            self.heap.push(Cell::Ref(addr));
+                            self.heap.push(list);
+                            self.h += 2;
+                            list = Cell::Lis(h);
+                        }
+                        let constant = Constant::Atom(sym);
+                        let h = self.h;
+                        self.heap.push(Cell::Con(constant));
+                        self.heap.push(list);
+                        self.h += 2;
+                        list = Cell::Lis(h);
+
+                        // PutList
+                        self.registers[2] = list;
+
+                        self.unify(Addr::Reg(2), a1);
+                    } else if let Cell::Lis(a) = *self.store(a0) {
+                        let sym = self.interner.intern_str(".");
+                        let arity = 2;
+
+                        let h = self.h;
+                        // [X] =.. [., X, []]
+                        self.heap.push(Cell::Ref(Addr::Heap(a + 1)));
+                        let constant = {
+                            let sym = self.interner.intern_str("[]");
+                            Constant::Atom(sym)
+                        };
+                        self.heap.push(Cell::Con(constant));
+                        self.heap.push(Cell::Ref(Addr::Heap(a)));
+                        self.heap.push(Cell::Lis(h + 2 * 0));
+                        self.heap.push(Cell::Con(Constant::Atom(sym)));
+                        self.heap.push(Cell::Lis(h + 2 * 1));
+                        self.h += 2 * (arity + 1);
+                        debug_assert!(self.h == self.heap.len());
+
+                        // PutList
+                        self.registers[2] = Cell::Lis(h + 2 * arity);
+
+                        self.unify(Addr::Reg(2), a1);
+                    } else {
+                        let constant = {
+                            let sym = self.interner.intern_str("[]");
+                            Constant::Atom(sym)
+                        };
+                        let h = self.h;
+                        self.heap.push(self.registers[0].clone());
+                        self.heap.push(Cell::Con(constant));
+                        self.h += 2;
+
+                        // PutList
+                        self.registers[2] = Cell::Lis(h);
+
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    }
+                }
+                // Atom manipulation.
+                ("$atom_chars", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let a1 = self.deref(Addr::Reg(1));
+                        let a = match *self.store(a1) {
+                            Cell::Con(Constant::Atom(sym)) if sym == "[]" => {
+                                None
+                            }
+                            Cell::Lis(a) => Some(a),
+                            _ => unreachable!(),
+                        };
+                        let mut atom = String::new();
+                        if let Some(mut a) = a {
+                            loop {
+                                match self.heap[a] {
+                                    Cell::Con(Constant::Atom(sym)) => {
+                                        if sym.chars().count() != 1 {
+                                            self.fail = true;
+                                            return;
+                                        }
+                                        atom.push_str(sym)
+                                    }
+                                    _ => unreachable!(),
+                                }
+                                match self.heap[a + 1] {
+                                    Cell::Lis(next_a) => a = next_a,
+                                    Cell::Con(Constant::Atom(sym))
+                                        if sym == "[]" =>
+                                    {
+                                        break
+                                    }
+                                    _ => unreachable!(),
+                                }
+                            }
+                        }
+
+                        let sym = self.interner.intern(atom);
+                        let constant = Constant::Atom(sym);
+
+                        self.registers[2] = Cell::Con(constant);
+                        self.unify(a0, Addr::Reg(2));
+                    } else {
+                        let sym = match *self.store(a0) {
+                            Cell::Con(Constant::Atom(sym)) => sym,
+                            _ => unreachable!(),
+                        };
+
+                        let mut list = {
+                            let emptylist_sym = self.interner.intern_str("[]");
+                            let constant = Constant::Atom(emptylist_sym);
+                            Cell::Con(constant)
+                        };
+                        for c in sym.chars().rev() {
+                            let h = self.h;
+                            let c_sym = self.interner.intern(Atom::from(c));
+                            let constant = Constant::Atom(c_sym);
+                            self.heap.push(Cell::Con(constant));
+                            self.heap.push(list);
+                            self.h += 2;
+                            list = Cell::Lis(h);
+                        }
+
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    }
+                }
+                ("$atom_length", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let len: isize = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(sym)) => {
+                            sym.chars().count().try_into().unwrap()
+                        }
+                        _ => unreachable!(),
+                    };
+                    let constant = Constant::Number(Number::Isize(len));
+
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
+                ("$char_chars", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let sym = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(sym)) => sym,
+                        _ => unreachable!(),
+                    };
+                    if sym.chars().count() != 1 {
+                        self.fail = true;
+                        break;
+                    }
+                    let c = sym.chars().next().unwrap();
+                    if prolog_parser::alpha_char!(c) {
+                        let h = self.h;
+                        let mut list = {
+                            let emptylist_sym = self.interner.intern_str("[]");
+                            let constant = Constant::Atom(emptylist_sym);
+                            Cell::Con(constant)
+                        };
+                        self.heap.push(self.store(a0).clone());
+                        self.heap.push(list);
+                        list = Cell::Lis(h);
+
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    } else {
+                        let s = format!("\\x{:x}\\", c as u32);
+                        let mut list = {
+                            let emptylist_sym = self.interner.intern_str("[]");
+                            let constant = Constant::Atom(emptylist_sym);
+                            Cell::Con(constant)
+                        };
+                        for c in s.chars().rev() {
+                            let h = self.h;
+                            let constant = {
+                                let sym = self.interner.intern(Atom::from(c));
+                                Constant::Atom(sym)
+                            };
+                            self.heap.push(Cell::Con(constant));
+                            self.heap.push(list);
+                            self.h += 2;
+                            list = Cell::Lis(h);
+                        }
+
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    }
+                }
+                // Char type.
+                ("$char_type", 2) => {
+                    use prolog_parser::{
+                        alpha_char, alpha_numeric_char, backslash_char,
+                        binary_digit_char, char_class, decimal_digit_char,
+                        exponent_char, graphic_char, graphic_token_char,
+                        hexadecimal_digit_char, layout_char, meta_char,
+                        octal_digit_char, prolog_char, sign_char, solo_char,
+                        symbolic_control_char, symbolic_hexadecimal_char,
+                    };
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let c = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(sym)) => {
+                            sym.chars().next().unwrap()
+                        }
+                        _ => unreachable!(),
+                    };
+                    let ty_sym = match *self.store(a1) {
+                        Cell::Con(Constant::Atom(sym)) => sym,
+                        _ => unreachable!(),
+                    };
+                    self.fail = true; // This predicate fails by default.
+                    macro_rules! macro_check {
+                        ($id:ident, $name:tt) => {
+                            if $id!(c) && ty_sym == $name {
+                                self.fail = false;
+                                break;
+                            }
+                        };
+                    }
+                    macro_rules! method_check {
+                        ($id:ident, $name:tt) => {
+                            if c.$id() && ty_sym == $name {
+                                self.fail = false;
+                                break;
+                            }
+                        };
+                    }
+                    macro_check!(alpha_char, "alpha");
+                    method_check!(is_alphabetic, "alphabetic");
+                    method_check!(is_alphanumeric, "alphanumeric");
+                    macro_check!(alpha_numeric_char, "alnum");
+                    method_check!(is_ascii, "ascii");
+                    method_check!(is_ascii_graphic, "ascii_graphic");
+                    method_check!(is_ascii_punctuation, "ascii_ponctuaction");
+                    // macro_check!(back_quote_char, "back_quote");
+                    // macro_check!(backslash_char, "backslash");
+                    macro_check!(binary_digit_char, "binary_digit");
+                    // macro_check!(comment_1_char, "comment_1");
+                    // macro_check!(comment_2_char, "comment_2");
+                    method_check!(is_control, "control");
+                    // macro_check!(cut_char, "cut");
+                    macro_check!(decimal_digit_char, "decimal_digit");
+                    // macro_check!(decimal_point_char, "decimal_point");
+                    // macro_check!(double_quote_char, "double_quote");
+                    macro_check!(exponent_char, "exponent");
+                    macro_check!(graphic_char, "graphic");
+                    macro_check!(graphic_token_char, "graphic_token");
+                    macro_check!(hexadecimal_digit_char, "hexadecimal_digit");
+                    macro_check!(layout_char, "layout");
+                    method_check!(is_lowercase, "lower");
+                    // macro_check!(small_letter_char, "lower");
+                    macro_check!(meta_char, "meta");
+                    // macro_check!(new_line_char, "new_line");
+                    method_check!(is_numeric, "numeric");
+                    macro_check!(octal_digit_char, "octal_digit");
+                    macro_check!(prolog_char, "prolog");
+                    // macro_check!(semicolon_char, "semicolon");
+                    macro_check!(sign_char, "sign");
+                    // macro_check!(single_quote_char, "single_quote");
+                    macro_check!(solo_char, "solo");
+                    // macro_check!(space_char, "space");
+                    macro_check!(symbolic_control_char, "symbolic_control");
+                    macro_check!(
+                        symbolic_hexadecimal_char,
+                        "symbolic_hexadecimal"
+                    );
+                    // macro_check!(capital_letter_char, "upper");
+                    method_check!(is_uppercase, "upper");
+                    // macro_check!(variable_indicator_char, "variable_indicator");
+                    method_check!(is_whitespace, "whitespace");
+                }
+                // Number chars.
+                ("$number_chars", 2) => {
+                    use prolog_parser::{ast, Parser, Term};
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let a1 = self.deref(Addr::Reg(1));
+                        let a = match *self.store(a1) {
+                            Cell::Con(Constant::Atom(sym)) if sym == "[]" => {
+                                None
+                            }
+                            Cell::Lis(a) => Some(a),
+                            _ => unreachable!(),
+                        };
+                        let mut number = String::new();
+                        if let Some(mut a) = a {
+                            loop {
+                                match self.heap[a] {
+                                    Cell::Con(Constant::Atom(sym)) => {
+                                        if sym.chars().count() != 1 {
+                                            self.fail = true;
+                                            return;
+                                        }
+                                        number.push_str(sym)
+                                    }
+                                    _ => unreachable!(),
+                                }
+                                match self.heap[a + 1] {
+                                    Cell::Lis(next_a) => a = next_a,
+                                    Cell::Con(Constant::Atom(sym))
+                                        if sym == "[]" =>
+                                    {
+                                        break
+                                    }
+                                    _ => unreachable!(),
+                                }
+                            }
+                        }
+                        number.push('.');
+                        let constant = {
+                            let mut stream =
+                                ast::parsing_stream(number.as_bytes()).unwrap();
+                            let term = Parser::new(
+                                self.interner,
+                                &mut stream,
+                                self.flags.lexer,
+                                &self.ops,
+                            )
+                            .read_term();
+                            // TODO: Return error.
+                            match term.unwrap() {
+                                Term::Atomic(n @ Constant::Number(_)) => n,
+                                _ => unreachable!(),
+                            }
+                        };
+
+                        self.registers[2] = Cell::Con(constant);
+                        self.unify(a0, Addr::Reg(2));
+                    } else {
+                        let number = match self.store(a0) {
+                            Cell::Con(Constant::Number(n)) => n.clone(),
+                            _ => unreachable!(),
+                        };
+                        let s = number.to_string();
+
+                        let mut list = {
+                            let emptylist_sym = self.interner.intern_str("[]");
+                            let constant = Constant::Atom(emptylist_sym);
+                            Cell::Con(constant)
+                        };
+                        for c in s.chars().rev() {
+                            let h = self.h;
+                            let c_sym = self.interner.intern(Atom::from(c));
+                            let constant = Constant::Atom(c_sym);
+                            self.heap.push(Cell::Con(constant));
+                            self.heap.push(list);
+                            self.h += 2;
+                            list = Cell::Lis(h);
+                        }
+
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    }
+                }
+                // Arithmetic.
+                ("$add", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => n.clone(),
+                        _ => unreachable!(),
+                    };
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => n.clone(),
+                        _ => unreachable!(),
+                    };
+                    let n = match (n0, n1) {
+                        (Number::Isize(n0), Number::Isize(n1)) => {
+                            if let Some(n) = n0.checked_add(n1) {
+                                Number::Isize(n)
+                            } else {
+                                Number::from(
+                                    PInteger::from(n0) + PInteger::from(n1),
+                                )
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    self.registers[3] = Cell::Con(Constant::Number(n));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                // Miscellaneous.
+                ("$halt", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let code = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => {
+                            if n.is_integer() {
+                                n.to_isize().unwrap().try_into().unwrap()
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    std::process::exit(code)
+                }
+                ("duplicate_term", 2) => {
+                    self.registers[2] = self.duplicate_term(Addr::Reg(0));
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
+                ("$op", 3) => {
+                    use prolog_parser::ast::{Priority, Specifier};
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let a2 = self.deref(Addr::Reg(2));
+                    let priority = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => {
+                            if n.is_integer() {
+                                n.to_isize().unwrap()
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    let priority = if priority >= 0 && priority <= 1200 {
+                        priority as Priority
+                    } else {
+                        unreachable!()
+                    };
+                    let specifier = match *self.store(a1) {
+                        Cell::Con(Constant::Atom(sym)) => sym,
+                        _ => unreachable!(),
+                    };
+                    let specifier = match specifier {
+                        "xfx" => Specifier::XFX,
+                        "xfy" => Specifier::XFY,
+                        "yfx" => Specifier::YFX,
+                        "fy" => Specifier::FY,
+                        "fx" => Specifier::FX,
+                        "xf" => Specifier::XF,
+                        "yf" => Specifier::YF,
+                        _ => unreachable!(),
+                    };
+                    let operator = match *self.store(a2) {
+                        Cell::Con(Constant::Atom(sym)) => sym,
+                        _ => unreachable!(),
+                    };
+                    if priority != 0 {
+                        self.ops.insert(
+                            (operator, specifier.to_fixity()),
+                            (priority, specifier),
+                        );
+                    } else {
+                        self.ops.remove(&(operator, specifier.to_fixity()));
+                    }
+                }
+                // Control.
+                (";", 2) if self.code(&pi).is_some() => {
+                    // Intercept (;)/2
+                    let b0 = self.b0.try_into().unwrap();
+                    // Increase the number of argument to store B0.
+                    self.noa = 3;
+                    self.registers[2] =
+                        Cell::Con(Constant::Number(Number::Isize(b0)));
+                    // BlockCut
+                    self.b0 = self.b;
+                    self.p = self.code(&pi).unwrap();
+                }
+                _ if self.code(&pi).is_some() => {
+                    self.p = self.code(&pi).unwrap()
+                }
+                (sym, arity) => {
+                    // throw(error(existence_error(procedure,A/N),A/N))
+                    let c0 = {
+                        let sym = self.interner.intern_str("procedure");
+                        Cell::Con(Constant::Atom(sym))
+                    };
+                    let c1 = Cell::Con(Constant::Atom(sym));
+                    let c2 =
+                        Cell::Con(Constant::Number(Number::Isize(arity as _)));
+                    let str0 = {
+                        let sym = self.interner.intern_str("/");
+                        Cell::Fn(clause::Pi(sym, 2))
+                    };
+                    let str1 = {
+                        let sym = self.interner.intern_str("existence_error");
+                        Cell::Fn(clause::Pi(sym, 2))
+                    };
+                    let str2 = {
+                        let sym = self.interner.intern_str("error");
+                        Cell::Fn(clause::Pi(sym, 2))
+                    };
+                    let h = self.h;
+                    // PutStructure
+                    self.heap.push(Cell::Str(h + 1)); // (/)/2
+                    self.heap.push(str0);
+                    // PutConstant
+                    self.heap.push(c1);
+                    self.heap.push(c2);
+
+                    // PutStructure
+                    self.heap.push(Cell::Str(h + 5)); // existence_error/2
+                    self.heap.push(str1);
+                    // PutConstant
+                    self.heap.push(c0);
+                    self.heap.push(Cell::Ref(Addr::Heap(h))); // (/)/2
+
+                    // PutStructure
+                    self.heap.push(Cell::Str(h + 9)); // error/2
+                    self.heap.push(str2);
+                    // PutConstant
+                    self.heap.push(Cell::Ref(Addr::Heap(h + 4)));
+                    self.heap.push(Cell::Ref(Addr::Heap(h))); // (/)/2
+                    self.h += 2 * 6;
+
+                    self.registers[0] = Cell::Ref(Addr::Heap(h + 8));
+
+                    self.noa = 1;
+                    // self.b0 = self.b;
+                    match self.code(&clause::Pi("throw", 1)) {
+                        Some(p) => self.p = p,
+                        None => {
+                            panic!("throw/1 isn't defined. Found: {:?}", pi)
+                        }
+                    }
+                }
+            }
+            break;
+        }
+    }
+}

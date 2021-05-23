@@ -25,6 +25,10 @@ impl<'sym> Pi<'sym> {
         let Pi(_, n) = *self;
         n
     }
+
+    pub fn pair(&self) -> (Sym<'sym>, usize) {
+        (self.0, self.1)
+    }
 }
 
 #[derive(Debug, Clone)]
