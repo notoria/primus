@@ -8,7 +8,6 @@ use crate::clause;
 use crate::instructions::Instr;
 use crate::stack;
 
-use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::mem;
 
@@ -18,43 +17,17 @@ pub enum Mode {
     Write,
 }
 
-// The default `Hash` implementation is correct.
-#[derive(Debug, Clone, Copy, Eq, Hash)]
+// Page 117 of wambook.
+// The default `Ord` and `Hash` implementation is correct.
+// Link: https://doc.rust-lang.org/std/cmp/trait.Ord.html#derivable
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Addr {
-    Heap(usize),
     Reg(usize),
+    Heap(usize),
     Stack(usize),
 }
 
-// Page 117 of wambook.
-impl Ord for Addr {
-    // The default implementation of 'Ord' could work after re-order.
-    fn cmp(&self, other: &Addr) -> Ordering {
-        match (*self, *other) {
-            (Addr::Reg(r0), Addr::Reg(r1)) => r0.cmp(&r1),
-            (Addr::Reg(_), _) => Ordering::Less,
-            (Addr::Heap(_), Addr::Reg(_)) => Ordering::Greater,
-            (Addr::Heap(h0), Addr::Heap(h1)) => h0.cmp(&h1),
-            (Addr::Heap(_), Addr::Stack(_)) => Ordering::Less,
-            (Addr::Stack(s0), Addr::Stack(s1)) => s0.cmp(&s1),
-            (Addr::Stack(_), _) => Ordering::Greater,
-        }
-    }
-}
-
-impl PartialOrd for Addr {
-    fn partial_cmp(&self, other: &Addr) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Addr {
-    fn eq(&self, other: &Addr) -> bool {
-        self.cmp(other) == Ordering::Equal
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Cell<'sym> {
     Con(Constant<'sym>),
     Lis(usize), // Always pointing to the heap.
@@ -168,6 +141,7 @@ impl<'sym> Machine<'sym> {
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
         // self.stack.truncate(1); // Keep the first element.
+        self.stack.clear();
     }
 
     // Page 17 of wambook.
@@ -288,6 +262,7 @@ impl<'sym> Machine<'sym> {
         self.pi_code.get(pi).cloned()
     }
 
+    // Page 114 of the wambook.
     pub(crate) fn trail(&mut self, a: Addr) {
         let hb = self.hb;
         let h = self.h;
@@ -298,6 +273,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
+    // Page 114 of the wambook.
     pub(crate) fn unwind_trail(&mut self, tr0: usize, tr1: usize) {
         for &tr in self.trail[tr0..tr1].iter() {
             match tr {

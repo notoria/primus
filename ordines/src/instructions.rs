@@ -12,8 +12,7 @@ use std::fmt;
 // Page 27 of wambook.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reg {
-    // A(usize), // Temporary variables: variables on the registers.
-    X(usize), // Temporary variables: variables on the registers (and heap).
+    X(usize), // Temporary variables: variables on the registers.
     Y(usize), // Permanent variables: local variables on the stack.
 }
 
@@ -290,6 +289,7 @@ impl<'sym> Machine<'sym> {
             }
             ChoiceInstruction::RetryMeElse(l) => {
                 let b = self.b;
+                let e = self.e;
                 let n = self.stack[b].num().unwrap();
                 for i in 0..n {
                     self.registers[i] =
@@ -304,6 +304,10 @@ impl<'sym> Machine<'sym> {
                 self.trail.truncate(tr);
                 self.h = self.stack[b + n + 6].num().unwrap();
                 self.hb = self.h;
+                if b < e {
+                    self.stack.truncate(e);
+                    assert!(self.stack.pop().unwrap() == stack::Cell::E);
+                }
                 self.heap.truncate(self.h);
             }
             ChoiceInstruction::TrustMe => {
@@ -359,10 +363,8 @@ impl<'sym> Machine<'sym> {
             ControlInstruction::Deallocate => {
                 let e = self.e;
                 self.cp = self.stack[e + 1].num().unwrap();
-                // self.cp = self.stack[e + 1].num().unwrap();
                 self.e = self.stack[e].num().unwrap();
-                // B = E = 0 is possible.
-                if self.b <= self.e {
+                if self.b < e {
                     self.stack.truncate(e);
                     assert!(self.stack.pop().unwrap() == stack::Cell::E);
                 }
@@ -384,7 +386,7 @@ impl<'sym> Machine<'sym> {
             QueryInstruction::PutStructure(pi, i) => {
                 let h = self.h;
                 self.heap.push(machine::Cell::Str(h + 1));
-                self.heap.push(machine::Cell::Fn(pi.clone()));
+                self.heap.push(machine::Cell::Fn(pi));
                 self.registers[i] = self.heap[h].clone();
                 self.h += 2;
             }
