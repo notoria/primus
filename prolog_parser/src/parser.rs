@@ -90,15 +90,16 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
                 post: 0,
                 spec: ExSpecifier::from(spec),
             })
-        } else if name == "-" {
-            // op_desc.spec |= NEGATIVE_SIGN;
-            list.push(OpDesc {
-                pre: 0,
-                inf: 0,
-                post: 0,
-                spec: ExSpecifier::neg_sign(),
-            })
         }
+    } else if false && name == "-" {
+        // Unexpected but this fails to parse `?- op(500, yfx, [-]).`.
+        // op_desc.spec |= NEGATIVE_SIGN;
+        list.push(OpDesc {
+            pre: 0,
+            inf: 0,
+            post: 0,
+            spec: ExSpecifier::neg_sign(),
+        })
     }
 
     if let Some((pri, spec)) = ops.get(&(name, Fixity::Post)).cloned() {
@@ -864,17 +865,24 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         // Order: Pre, Post, In.
         // eprintln!("neg: {:?} {:?}", name, self.lexer.interner.resolve(name));
         if let Some(mut ops) = get_desc(name.clone(), self.ops) {
-            // eprintln!("ops: {:?}", ops);
-            let is_neg = ops.iter().any(|op| op.spec.is_neg_sign);
-            // eprintln!("neg: {}", is_neg);
-            let mut pre_op = if ops[0].spec.is_prefix() {
-                vec![ops.remove(0)]
+            // eprintln!("ops: {:?} {:?}", ops, self.ops);
+            let neg_op = if ops[0].spec.is_neg_sign {
+                Some(ops.remove(0))
+            } else {
+                None
+            };
+            let mut pre_op = if let Some(op) = ops.get(0) {
+                if op.spec.is_prefix() {
+                    vec![ops.remove(0)]
+                } else {
+                    Vec::new()
+                }
             } else {
                 Vec::new()
             };
             let mut inf_post_op = ops;
             // eprintln!("ops: {:?} {:?}", pre_op, inf_post_op);
-            if (pre_op.len() > 0 && inf_post_op.len() > 0) || is_neg
+            if (pre_op.len() > 0 && inf_post_op.len() > 0) || neg_op.is_some()
             // if (op.pre > 0 && op.inf + op.post > 0) || op.spec.is_negate()
             {
                 // debug_assert!((op.inf != op.post) || op.spec.is_negate());
@@ -899,41 +907,49 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     _ => {
                         // Order: Pre, Post, In.
                         // It's either Post or Infix.
-                        let op = inf_post_op.pop().unwrap();
-                        // println!("op: {:?}", op);
-                        self.reduce_op(op.inf + op.post);
+                        if let Some(op) = inf_post_op.pop() {
+                            // eprintln!("op: {:?}", op);
+                            self.reduce_op(op.inf + op.post);
 
-                        if let Some(TokenDesc { spec: pspec, .. }) =
-                            self.stack.last().cloned()
-                        {
-                            // rterm.c: 412
-                            if pspec.is_term {
-                                // let fixity = if op.inf > 0 {
-                                //     Fixity::In
-                                // } else {
-                                //     Fixity::Post
-                                // };
-                                let fixity =
-                                    op.spec.specifier.unwrap().to_fixity();
-                                let pri_spec =
-                                    self.ops.get(&(name, fixity)).cloned();
+                            if let Some(TokenDesc { spec: pspec, .. }) =
+                                self.stack.last().cloned()
+                            {
+                                // rterm.c: 412
+                                if pspec.is_term {
+                                    // let fixity = if op.inf > 0 {
+                                    //     Fixity::In
+                                    // } else {
+                                    //     Fixity::Post
+                                    // };
+                                    let fixity =
+                                        op.spec.specifier.unwrap().to_fixity();
+                                    let pri_spec =
+                                        self.ops.get(&(name, fixity)).cloned();
 
-                                self.promote_atom_op(
-                                    name,
-                                    op.inf + op.post,
-                                    op.spec,
-                                    pri_spec,
-                                );
-                            } else {
-                                // debug_assert!(op.spec.is_prefix() || op.spec.is_negate());
-                                let pri_spec =
-                                    self.ops.get(&(name, Fixity::Pre)).cloned();
-                                self.promote_atom_op(
-                                    name, op.pre, op.spec, pri_spec,
-                                );
+                                    self.promote_atom_op(
+                                        name,
+                                        op.inf + op.post,
+                                        op.spec,
+                                        pri_spec,
+                                    );
+                                } else {
+                                    // debug_assert!(op.spec.is_prefix() || op.spec.is_negate());
+                                    let op = match pre_op.pop() {
+                                        Some(op) => op,
+                                        None => neg_op.unwrap(),
+                                    };
+                                    let pri_spec =
+                                        self.ops.get(&(name, Fixity::Pre)).cloned();
+                                    self.promote_atom_op(
+                                        name, op.pre, op.spec, pri_spec,
+                                    );
+                                }
                             }
                         } else {
-                            let op = pre_op.pop().unwrap();
+                            let op = match pre_op.pop() {
+                                Some(op) => op,
+                                None => neg_op.unwrap(),
+                            };
                             // debug_assert!(op.spec.is_prefix() || op.spec.is_negate());
                             let pri_spec =
                                 self.ops.get(&(name, Fixity::Pre)).cloned();
