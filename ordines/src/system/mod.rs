@@ -1009,6 +1009,114 @@ impl<'sym> Machine<'sym> {
                         self.ops.remove(&(operator, specifier.to_fixity()));
                     }
                 }
+                // Exception.
+                ("$block", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        let block: isize = self.block.try_into().unwrap();
+                        let constant = Constant::Number(Number::from(block));
+                        self.registers[1] = Cell::Con(constant);
+
+                        self.unify(a0, Addr::Reg(1));
+                    } else {
+                        let block = match self.store(a0) {
+                            Cell::Con(Constant::Number(n)) => {
+                                if n.is_integer() {
+                                    let n = n.to_isize().unwrap();
+                                    if n < 0 {
+                                        unreachable!()
+                                    }
+                                    n as usize
+                                } else {
+                                    unreachable!()
+                                }
+                            }
+                            _ => unreachable!(),
+                        };
+                        self.block = block;
+                    }
+                }
+                ("$ball", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    if self.is_unbound(a0) {
+                        if !self.ball.is_empty() {
+                            let h = self.h;
+                            let len = self.ball.len() - 1;
+                            for cell in self.ball[..len].iter() {
+                                let cell = match cell {
+                                    Cell::Ref(Addr::Heap(a)) => {
+                                        Cell::Ref(Addr::Heap(*a + h))
+                                    }
+                                    Cell::Lis(a) => Cell::Lis(*a + h),
+                                    Cell::Str(a) => Cell::Str(*a + h),
+                                    cell => cell.clone(),
+                                };
+                                self.heap.push(cell);
+                            }
+                            self.h += len;
+                            let cell = match self.ball.last().unwrap() {
+                                Cell::Ref(Addr::Heap(a)) => {
+                                    Cell::Ref(Addr::Heap(*a + h))
+                                }
+                                Cell::Lis(a) => Cell::Lis(*a + h),
+                                Cell::Str(a) => Cell::Str(*a + h),
+                                cell => cell.clone(),
+                            };
+                            self.registers[1] = cell;
+
+                            self.unify(a0, Addr::Reg(1));
+                        } else {
+                            self.fail = true;
+                        }
+                    } else {
+                        let h = self.h;
+                        let cell = self.duplicate_term(a0);
+                        let mut cells: Vec<_> = self
+                            .heap
+                            .drain(h..)
+                            .map(|cell| match cell {
+                                Cell::Ref(Addr::Heap(a)) => {
+                                    Cell::Ref(Addr::Heap(a - h))
+                                }
+                                Cell::Lis(a) => Cell::Lis(a - h),
+                                Cell::Str(a) => Cell::Str(a - h),
+                                cell => cell,
+                            })
+                            .collect();
+                        self.heap.truncate(h);
+                        self.h = h;
+                        let cell = match cell {
+                            Cell::Ref(Addr::Heap(a)) => {
+                                Cell::Ref(Addr::Heap(a - h))
+                            }
+                            Cell::Lis(a) => Cell::Lis(a - h),
+                            Cell::Str(a) => Cell::Str(a - h),
+                            cell => cell,
+                        };
+                        cells.push(cell);
+                        self.ball = cells;
+                    }
+                }
+                ("$erase_ball", 0) => self.ball.clear(),
+                ("$clean_block", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let old_b = match *self.store(a0) {
+                        Cell::Con(Constant::Number(ref n)) => {
+                            if n.is_integer() {
+                                n.to_isize().unwrap().try_into().unwrap()
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    let b = self.b;
+                    let n = self.stack[b].num().unwrap();
+                    if self.stack[b + n + 3].num().unwrap() == old_b {
+                        let n = self.stack[old_b].num().unwrap();
+                        self.b = self.stack[old_b + n + 3].num().unwrap();
+                    }
+                }
                 // Control.
                 (";", 2) if self.code(&pi).is_some() => {
                     // Intercept (;)/2

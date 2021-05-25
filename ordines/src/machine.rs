@@ -82,6 +82,8 @@ pub struct Machine<'sym> {
     pub b0: usize, // Page 83 of wambook.
     pub fail: bool, // Page 18 of wambook.
     pub noa: usize,
+    pub block: usize,
+    pub ball: Vec<Cell<'sym>>,
     pub heap: Heap<'sym>,
     pub mode: Mode, // Page 15 to 18 of wambook.
     pub registers: Registers<'sym>,
@@ -119,6 +121,8 @@ impl<'sym> Machine<'sym> {
             b0: 0,
             fail: false,
             noa: 0,
+            block: 0,
+            ball: Vec::new(),
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
@@ -137,6 +141,8 @@ impl<'sym> Machine<'sym> {
         self.b0 = 0;
         self.fail = false;
         self.noa = 0;
+        self.block = 0;
+        self.ball.clear();
         self.heap.clear();
         self.mode = Mode::Write;
         self.registers
