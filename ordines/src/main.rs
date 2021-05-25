@@ -12,6 +12,7 @@ mod system;
 
 use crate::clause::Clause;
 use crate::machine::{Code, Machine};
+use crate::instructions::Instr;
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
@@ -39,7 +40,7 @@ fn main() {
             ChoiceInstruction, ControlInstruction, CutInstruction,
             FactInstruction, QueryInstruction,
         };
-        use crate::instructions::{Instr, Reg};
+        use crate::instructions::Reg;
         let exec = clause::Pi(m.interner.intern_str("$exec"), 1);
         /*
         let conjunction = vec![
@@ -219,8 +220,16 @@ fn main() {
                     // .inspect(|p| eprintln!("{:?}", (&p.1, &p.0)))
                     .for_each(|(mut code, pi)| {
                         let code_addr = m.codes.len();
+                        let has_cut = code[1..].iter().any(|i| match i {
+                            Instr::Cut(_) => true,
+                            _ => false
+                        });
                         m.codes.append(&mut code);
-                        m.pi_code.insert(pi, code_addr);
+                        if has_cut {
+                            m.pi_code.insert(pi, code_addr);
+                        } else {
+                            m.pi_code.insert(pi, code_addr + 1);
+                        }
                         m.p = m.codes.len();
                     });
                 clauses.clear();
