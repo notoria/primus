@@ -332,52 +332,6 @@ impl<'sym> From<OrderedFloat<f64>> for Constant<'sym> {
     }
 }
 
-/*
-use std::fmt;
-
-// TODO: Implement the printer in Prolog. This is incomplete.
-impl<'sym> fmt::Display for Constant<'sym> {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match *self {
-            Constant::Atom(sym) => {
-                let first = sym.chars().next();
-                match first {
-                    None => write!(f, "''"),
-                    Some(first) => {
-                        if alpha_char!(first)
-                            && (first.is_uppercase() || first == '_')
-                        {
-                            write!(f, "'{}'", sym)
-                        } else if decimal_digit_char!(first) {
-                            write!(f, "'{}'", sym)
-                        } else if sym.chars().any(|c| {
-                            !(alpha_numeric_char!(c) || graphic_token_char!(c))
-                        }) {
-                            write!(f, "'{}'", sym)
-                        } else {
-                            write!(f, "{}", sym)
-                        }
-                    }
-                }
-            }
-            Constant::Char(c) => {
-                if c == ',' || c == '_' || (alpha_char!(c) && c.is_uppercase())
-                {
-                    write!(f, "'{}'", c)
-                } else {
-                    write!(f, "{}", c)
-                }
-            }
-            Constant::EmptyList => write!(f, "[]"),
-            Constant::Fixnum(n) => write!(f, "{}", n),
-            Constant::Integer(ref n) => write!(f, "{}", n),
-            Constant::Rational(ref n) => write!(f, "{}", n),
-            Constant::Float(ref n) => write!(f, "{}", n),
-            Constant::String(ref s) => write!(f, "\"{}\"", &s),
-        }
-    }
-}
-// */
 #[allow(dead_code)]
 fn defrock_brackets(s: &str) -> &str {
     if s.starts_with('(') && s.ends_with(')') {
@@ -386,17 +340,6 @@ fn defrock_brackets(s: &str) -> &str {
         s
     }
 }
-
-/*
-impl Constant {
-    pub fn try_into_atom(self) -> Result<Sym, &'static str> {
-        match self {
-            Constant::Atom(a) => Ok(a.defrock_brackets()),
-            _ => Err("cannot convert into an atom"),
-        }
-    }
-}
-// */
 
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Term<'sym> {
@@ -409,16 +352,6 @@ pub enum Term<'sym> {
 }
 
 impl<'sym> Term<'sym> {
-    /*
-    pub fn shared_op_desc(&self) -> Option<SharedOpDesc> {
-        match *self {
-            Term::Compound(_, _, ref spec) => spec.clone(),
-            Term::Atomic(Constant::Atom(_, ref spec)) => spec.clone(),
-            _ => None,
-        }
-    }
-    // */
-
     pub fn try_into_constant(self) -> Result<Constant<'sym>, Term<'sym>> {
         match self {
             Term::Atomic(c) => Ok(c),
@@ -462,49 +395,6 @@ impl<'sym> Term<'sym> {
         }
     }
 }
-
-/*
-#[derive(Debug, Clone, Copy)]
-pub struct CompositeOp<'a, 'b> {
-    pub op_dir: &'a OpDir,
-    pub static_op_dir: Option<&'b OpDir>,
-}
-
-#[macro_export]
-macro_rules! composite_op {
-    ($include_machine_p:expr, $op_dir:expr, $machine_op_dir:expr) => {
-        CompositeOp {
-            op_dir: $op_dir,
-            static_op_dir: if !$include_machine_p {
-                Some($machine_op_dir)
-            } else {
-                None
-            },
-        }
-    };
-    ($op_dir:expr) => {
-        CompositeOp {
-            op_dir: $op_dir,
-            static_op_dir: None,
-        }
-    };
-}
-
-impl<'a, 'b> CompositeOp<'a, 'b> {
-    #[inline]
-    pub(crate) fn get(&self, name: Sym, fixity: Fixity) -> Option<OpDirValue> {
-        let entry = if let Some(ref static_op_dir) = &self.static_op_dir {
-            static_op_dir.get(&(name.clone(), fixity))
-        } else {
-            None
-        };
-
-        entry
-            .or_else(move || self.op_dir.get(&(name, fixity)))
-            .cloned()
-    }
-}
-// */
 
 fn unfold_by_str_once<'sym>(
     term: &mut Term<'sym>,
