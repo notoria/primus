@@ -685,37 +685,21 @@ where
     next_available_reg
 }
 
-// TODO: Put this in `Term<'_>`.
-pub fn unfold_by_str<'term, 'sym: 'term>(
-    mut t: &'term Term<'sym>,
-    s: &str,
-) -> Vec<&'term Term<'sym>> {
-    let mut ts = Vec::new();
-    while let Term::Compound(sym, args) = t {
-        if *sym == s && args.len() == 2 {
-            ts.push(&args[0]);
-            t = &args[1];
-        } else {
-            break;
-        }
-    }
-    ts.push(t);
-    ts
-}
-
 pub fn compile_clause<'clause, 'sym: 'clause>(
     code: &mut Code<'sym>,
     clause: &'clause Clause<'sym>,
 ) {
-    let (head, body) = match clause {
+    let (head, body) = match clause.clone() {
         Clause::Fact(term) => match term {
-            Term::Compound(sym, args) if *sym == "?-" && args.len() == 1 => {
-                let term = args.first().unwrap();
-                (None, Some(unfold_by_str(term, ",")))
+            Term::Compound(sym, mut args) if sym == "?-" && args.len() == 1 => {
+                let term = args.pop().unwrap();
+                (None, Some(term.unfold_by_str(",")))
             }
             _ => (Some(term), None),
         },
-        Clause::Rule(head, body) => (Some(head), Some(body.iter().collect())),
+        Clause::Rule(head, body) => {
+            (Some(head), Some(body.into_iter().collect()))
+        }
     };
     let mut ys: Vec<Sym> = Vec::new(); // Permanent variables.
     let mut vs_num: HashMap<Sym, usize> = HashMap::new();
@@ -869,7 +853,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             &singletons,
             &mut bindings,
             false,
-            term,
+            &term,
         );
         // eprintln!("shift-out: {}", shift);
         if body.is_none() {

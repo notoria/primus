@@ -1,6 +1,7 @@
 use prolog_number::{Number, OrderedFloat, PInteger};
 
-use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, Term, *};
+use crate::term::Term;
+use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, *};
 use crate::interner::{Interner, Sym};
 use crate::lexer::{DoubleQuotes, Lexer, LexerFlags, Token};
 use crate::ops::Ops;
@@ -652,7 +653,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                  * terms it compacted out again. */
                 match (term.name(), term.arity()) {
                     (Some(name), 2) if name == "," => {
-                        let terms = unfold_by_str(term, ",");
+                        let terms = term.unfold_by_str(",");
                         let arity = terms.len() - 1;
 
                         self.terms.extend(terms.into_iter());

@@ -6,7 +6,6 @@ use crate::put_back_n::*;
 // use std::fmt;
 use std::hash::Hash;
 use std::io::{Bytes, Error as IOError, Read};
-use std::vec::Vec;
 
 use unicode_reader::CodePoints;
 
@@ -339,89 +338,6 @@ fn defrock_brackets(s: &str) -> &str {
     } else {
         s
     }
-}
-
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub enum Term<'sym> {
-    AnonVar,
-    Atomic(Constant<'sym>),
-    Compound(Sym<'sym>, Vec<Term<'sym>>),
-    // Compound(Sym, Box<[Term]>),
-    Cons(Box<Term<'sym>>, Box<Term<'sym>>),
-    Var(Sym<'sym>),
-}
-
-impl<'sym> Term<'sym> {
-    pub fn try_into_constant(self) -> Result<Constant<'sym>, Term<'sym>> {
-        match self {
-            Term::Atomic(c) => Ok(c),
-            term => Err(term),
-        }
-    }
-
-    pub fn args(&self) -> Option<&[Term<'sym>]> {
-        match *self {
-            Term::Compound(_, ref args) => {
-                if args.is_empty() {
-                    None
-                } else {
-                    Some(args)
-                }
-            }
-            _ => None,
-        }
-    }
-
-    pub fn set_name(&mut self, new_name: Sym<'sym>) {
-        match *self {
-            Term::Atomic(Constant::Atom(ref mut atom))
-            | Term::Compound(ref mut atom, ..) => *atom = new_name,
-            _ => unreachable!(),
-        }
-    }
-
-    pub fn name(&self) -> Option<Sym<'sym>> {
-        match *self {
-            Term::Atomic(Constant::Atom(ref atom))
-            | Term::Compound(ref atom, ..) => Some(atom.clone()),
-            _ => None,
-        }
-    }
-
-    pub fn arity(&self) -> usize {
-        match *self {
-            Term::Compound(_, ref child_terms, ..) => child_terms.len(),
-            _ => 0,
-        }
-    }
-}
-
-fn unfold_by_str_once<'sym>(
-    term: &mut Term<'sym>,
-    s: &str,
-) -> Option<(Term<'sym>, Term<'sym>)> {
-    if let Term::Compound(atom, ref mut subterms) = *term {
-        if atom == s && subterms.len() == 2 {
-            let snd = subterms.pop().unwrap();
-            let fst = subterms.pop().unwrap();
-
-            return Some((fst, snd));
-        }
-    }
-
-    None
-}
-
-pub fn unfold_by_str<'sym>(mut term: Term<'sym>, s: &str) -> Vec<Term<'sym>> {
-    let mut terms = vec![];
-
-    while let Some((fst, snd)) = unfold_by_str_once(&mut term, s) {
-        terms.push(fst);
-        term = snd;
-    }
-
-    terms.push(term);
-    terms
 }
 
 pub type ParsingStream<R> = PutBackN<CodePoints<Bytes<R>>>;

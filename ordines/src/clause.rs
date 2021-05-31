@@ -1,4 +1,3 @@
-use prolog_parser::ast;
 use prolog_parser::Constant;
 use prolog_parser::{Sym, Term};
 
@@ -73,7 +72,7 @@ impl<'sym> TryFrom<Term<'sym>> for Clause<'sym> {
             Term::Compound(sym, mut args) if sym == ":-" && args.len() == 2 => {
                 let body = args.pop().unwrap();
                 let head = args.pop().unwrap();
-                Ok(Clause::Rule(head, ast::unfold_by_str(body, ",")))
+                Ok(Clause::Rule(head, body.unfold_by_str(",")))
             }
             term => Ok(Clause::Fact(term)),
         }
