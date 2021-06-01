@@ -1,10 +1,10 @@
 use prolog_number::{Number, OrderedFloat, PInteger};
 
-use crate::term::Term;
 use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, *};
 use crate::interner::{Interner, Sym};
 use crate::lexer::{DoubleQuotes, Lexer, LexerFlags, Token};
 use crate::ops::Ops;
+use crate::term::Term;
 
 use std::io::Read;
 use std::mem::swap;
@@ -939,8 +939,10 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                                         Some(op) => op,
                                         None => neg_op.unwrap(),
                                     };
-                                    let pri_spec =
-                                        self.ops.get(&(name, Fixity::Pre)).cloned();
+                                    let pri_spec = self
+                                        .ops
+                                        .get(&(name, Fixity::Pre))
+                                        .cloned();
                                     self.promote_atom_op(
                                         name, op.pre, op.spec, pri_spec,
                                     );

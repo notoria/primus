@@ -1,5 +1,5 @@
-use crate::interner::Sym;
 use crate::ast::Constant;
+use crate::interner::Sym;
 
 use std::mem;
 
@@ -72,7 +72,6 @@ impl<'sym> Term<'sym> {
     }
 }
 
-
 pub struct PostOrderIter<'term, 'sym: 'term> {
     stack: Vec<&'term Term<'sym>>,
     stacks: Vec<Vec<&'term Term<'sym>>>,
@@ -117,7 +116,7 @@ impl<'term, 'sym: 'term> Iterator for PostOrderIter<'term, 'sym> {
                         self.stack.pop()
                     }
                     None => None,
-                }
+                },
             };
         }
     }

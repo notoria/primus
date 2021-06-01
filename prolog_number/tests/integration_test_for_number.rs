@@ -4,7 +4,6 @@ use prolog_number::{Number, PInteger, PRational};
 
 use std::rc::Rc;
 
-
 #[test]
 fn cmp() {
     let n0 = Number::from(1f64);
@@ -33,6 +32,4 @@ fn cmp() {
 
     assert!(!(n2 != n3));
     assert!(!(n2 >= n4));
-
-
 }

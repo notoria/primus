@@ -16,10 +16,10 @@ pub mod lexer;
 pub mod term;
 
 pub use crate::ast::parsing_stream;
-pub use crate::term::Term;
 pub use crate::ast::{Atom, Constant};
 pub use crate::ast::{Fixity, Specifier};
 pub use crate::interner::{Interner, Sym};
 pub use crate::lexer::{Lexer, LexerFlags};
 pub use crate::ops::{default_ops, Ops};
 pub use crate::parser::Parser;
+pub use crate::term::Term;
