@@ -100,14 +100,16 @@ macro_rules! comment_2_char {
 #[macro_export]
 macro_rules! capital_letter_char {
     ($c: expr) => {
-        $c >= 'A' && $c <= 'Z'
+        ($c >= 'A' && $c <= 'Z')
+            || ($c.is_uppercase() && !$c.to_lowercase().any(|ch| $c == ch))
     };
 }
 
 #[macro_export]
 macro_rules! small_letter_char {
     ($c: expr) => {
-        $c >= 'a' && $c <= 'z'
+        ($c >= 'a' && $c <= 'z')
+            || ($c.is_lowercase() && !$c.to_uppercase().any(|ch| $c == ch))
     };
 }
 
@@ -138,22 +140,8 @@ macro_rules! alpha_char {
             'a'..='z' => true,
             'A'..='Z' => true,
             '_' => true,
-            '\u{00A0}'..='\u{00BF}' => true,
-            '\u{00C0}'..='\u{00D6}' => true,
-            '\u{00D8}'..='\u{00F6}' => true,
-            '\u{00F8}'..='\u{00FF}' => true,
-            '\u{0100}'..='\u{017F}' => true, // Latin Extended-A
-            '\u{0180}'..='\u{024F}' => true, // Latin Extended-B
-            '\u{0250}'..='\u{02AF}' => true, // IPA Extensions
-            '\u{02B0}'..='\u{02FF}' => true, // Spacing Modifier Letters
-            '\u{0300}'..='\u{036F}' => true, // Combining Diacritical Marks
-            '\u{0370}'..='\u{03FF}' => true, // Greek/Coptic
-            '\u{0400}'..='\u{04FF}' => true, // Cyrillic
-            '\u{0500}'..='\u{052F}' => true, // Cyrillic Supplement
-            '\u{0530}'..='\u{058F}' => true, // Armenian
-            '\u{0590}'..='\u{05FF}' => true, // Hebrew
-            '\u{0600}'..='\u{06FF}' => true, // Arabic
-            '\u{0700}'..='\u{074F}' => true, // Syriac
+            c if c.is_lowercase() => !c.to_uppercase().any(|ch| c == ch),
+            c if c.is_uppercase() => !c.to_lowercase().any(|ch| c == ch),
             _ => false,
         }
     };
