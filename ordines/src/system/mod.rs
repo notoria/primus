@@ -1,6 +1,7 @@
 use prolog_number::{Number, PInteger};
 use prolog_parser::{Atom, Constant};
 
+mod stream;
 mod term;
 
 use crate::clause;
@@ -945,6 +946,17 @@ impl<'sym> Machine<'sym> {
                     self.registers[3] = Cell::Con(Constant::Number(n));
                     self.unify(Addr::Reg(2), Addr::Reg(3));
                 }
+                // Stream.
+                ("$stream_mode", 2) => self.stream_mode(),
+                // ("$stream_reposition", 2) => self.stream_reposition(),
+                // ("$stream_position", 2) => self.stream_position(),
+                ("$get_char", 2) => self.get_char(),
+                ("$get_byte", 2) => self.get_byte(),
+                ("$open_options", 7) => self.open_options(),
+                ("$read_term_from_stream", 5) => self.read_term_from_stream(),
+                ("$put_char", 2) => self.put_char(),
+                ("$flush_stream", 1) => self.flush_stream(),
+                ("$write_atomic", 2) => self.write_atomic(),
                 // Miscellaneous.
                 ("$halt", 1) => {
                     let a0 = self.deref(Addr::Reg(0));

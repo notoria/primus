@@ -7,7 +7,7 @@ mod codegen;
 mod instructions;
 mod machine;
 mod stack;
-// mod stream;
+mod stream;
 mod system;
 
 use crate::clause::Clause;

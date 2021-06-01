@@ -1,12 +1,13 @@
 use prolog_parser::ops;
 use prolog_parser::Constant;
-use prolog_parser::Interner;
 use prolog_parser::LexerFlags;
 use prolog_parser::{Fixity, Ops, Specifier};
+use prolog_parser::{Interner, Sym};
 
 use crate::clause;
 use crate::instructions::Instr;
 use crate::stack;
+use crate::stream::Stream;
 
 use std::collections::HashMap;
 use std::mem;
@@ -84,6 +85,13 @@ pub struct Machine<'sym> {
     pub noa: usize,
     pub block: usize,
     pub ball: Vec<Cell<'sym>>,
+
+    pub streams: HashMap<usize, Stream>,
+    pub alias_stream: HashMap<Sym<'sym>, usize>,
+    pub user_input: usize,
+    pub user_output: usize,
+    pub user_error: usize,
+
     pub heap: Heap<'sym>,
     pub mode: Mode, // Page 15 to 18 of wambook.
     pub registers: Registers<'sym>,
@@ -103,6 +111,14 @@ impl<'sym> Machine<'sym> {
         // // One dummy element since zero is used to represent no element.
         // stack.push(stack::Cell::Num(0));
 
+        let mut streams = HashMap::new();
+        streams.insert(0, Stream::stdin());
+        streams.insert(1, Stream::Stdout);
+        streams.insert(2, Stream::Stderr);
+        let mut alias_stream = HashMap::new();
+        alias_stream.insert("user_input", 0);
+        alias_stream.insert("user_output", 1);
+        alias_stream.insert("user_error", 2);
         Machine {
             interner,
             flags: Flags::default(),
@@ -123,6 +139,13 @@ impl<'sym> Machine<'sym> {
             noa: 0,
             block: 0,
             ball: Vec::new(),
+
+            streams,
+            alias_stream,
+            user_input: 0,
+            user_output: 1,
+            user_error: 2,
+
             heap: Heap::with_capacity(32),
             mode: Mode::Write,
             registers,
