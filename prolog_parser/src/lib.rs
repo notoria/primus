@@ -15,6 +15,8 @@ pub mod put_back_n;
 pub mod lexer;
 pub mod term;
 
+pub use unicode_reader::CodePoints;
+
 pub use crate::ast::parsing_stream;
 pub use crate::ast::{Atom, Constant};
 pub use crate::ast::{Fixity, Specifier};
