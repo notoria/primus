@@ -302,6 +302,8 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     self.fail = self.is_unbound(a0);
                 }
+                // Term Variables.
+                ("$term_variables", 2) => self.term_variables(),
                 // Term comparison.
                 ("@<", 2) => {
                     self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))

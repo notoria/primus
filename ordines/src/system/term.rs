@@ -1,3 +1,5 @@
+use prolog_parser::Constant;
+
 use crate::clause;
 use crate::machine::Cell;
 use crate::machine::{Addr, Machine};
@@ -7,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 impl<'sym> Machine<'sym> {
     /*
-    pub(crate) fn duplicate_term(&self, refs: &mut HashMap<Addr, Addr>, &mut visited: HashSet<Addr>, a0: Addr) -> Addr {
+    pub(super) fn duplicate_term(&self, refs: &mut HashMap<Addr, Addr>, &mut visited: HashSet<Addr>, a0: Addr) -> Addr {
         let mut pdl = Vec::new();
         loop {
         }
@@ -134,7 +136,7 @@ impl<'sym> Machine<'sym> {
 
     //*
     // TODO: Implement Cheney's algorithm.
-    pub(crate) fn duplicate_term(&mut self, a0: Addr) -> Cell<'sym> {
+    pub(super) fn duplicate_term(&mut self, a0: Addr) -> Cell<'sym> {
         let a0 = self.deref(a0);
         match *self.store(a0) {
             Cell::Ref(_) => {
@@ -263,8 +265,7 @@ impl<'sym> Machine<'sym> {
         last_cell
     }
     // */
-
-    pub(crate) fn term_cmp(&self, a0: Addr, a1: Addr) -> Ordering {
+    pub(super) fn term_cmp(&self, a0: Addr, a1: Addr) -> Ordering {
         let mut pdl = vec![a0, a1];
         let mut visited = HashSet::new();
         let mut ordering = Ordering::Equal;
@@ -370,5 +371,56 @@ impl<'sym> Machine<'sym> {
             }
         }
         ordering
+    }
+
+    pub(super) fn term_variables(&mut self) {
+        let mut pdl = vec![Addr::Reg(0)];
+        let mut visited = HashSet::new();
+        let mut refs = Vec::new();
+        while !pdl.is_empty() {
+            let d0 = self.deref(pdl.pop().unwrap());
+            if visited.contains(&d0) {
+                continue;
+            } else {
+                visited.insert(d0);
+            }
+            match *self.store(d0) {
+                ref cell @ Cell::Ref(_) => refs.push(cell.clone()),
+                Cell::Con(_) => (),
+                Cell::Lis(a) => {
+                    for i in (0..2).rev() {
+                        pdl.push(Addr::Heap(a + i));
+                    }
+                }
+                Cell::Str(a) => {
+                    let pi = match self.store(Addr::Heap(a)) {
+                        Cell::Fn(pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    let n = pi.arity();
+                    for i in (1..n + 1).rev() {
+                        pdl.push(Addr::Heap(a + i));
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        let mut list = {
+            let emptylist_sym = self.interner.intern_str("[]");
+            let constant = Constant::Atom(emptylist_sym);
+            Cell::Con(constant)
+        };
+        for r in refs.into_iter() {
+            let h = self.h;
+            self.heap.push(r);
+            self.heap.push(list);
+            self.h += 2;
+
+            list = Cell::Lis(h);
+        }
+
+        self.registers[2] = list;
+        self.unify(Addr::Reg(1), Addr::Reg(2));
     }
 }
