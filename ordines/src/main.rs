@@ -11,8 +11,8 @@ mod stack;
 mod system;
 
 use crate::clause::Clause;
-use crate::machine::{Code, Machine};
 use crate::instructions::Instr;
+use crate::machine::{Code, Machine};
 
 use prolog_parser::ast;
 use prolog_parser::Parser;
@@ -36,11 +36,11 @@ fn main() {
     let mut clauses = Vec::new();
 
     {
+        use crate::instructions::Reg;
         use crate::instructions::{
             ChoiceInstruction, ControlInstruction, CutInstruction,
             FactInstruction, QueryInstruction,
         };
-        use crate::instructions::Reg;
         let exec = clause::Pi(m.interner.intern_str("$exec"), 1);
         /*
         let conjunction = vec![
@@ -149,9 +149,9 @@ fn main() {
         ];
         let if_then_code = vec![
             Instr::from(ControlInstruction::Allocate(1)),
-            Instr::from(FactInstruction::GetVariable(Reg::Y(1), 1)),
+            Instr::from(FactInstruction::GetVariable(Reg::Y(0), 1)),
             Instr::from(ControlInstruction::Call(once.clone())),
-            Instr::from(QueryInstruction::PutValue(Reg::Y(1), 0)),
+            Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
             Instr::from(ControlInstruction::Deallocate),
             Instr::from(ControlInstruction::Execute(exec.clone())),
         ];
@@ -222,7 +222,7 @@ fn main() {
                         let code_addr = m.codes.len();
                         let has_cut = code[1..].iter().any(|i| match i {
                             Instr::Cut(_) => true,
-                            _ => false
+                            _ => false,
                         });
                         m.codes.append(&mut code);
                         if has_cut {

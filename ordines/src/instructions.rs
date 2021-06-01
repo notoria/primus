@@ -633,11 +633,14 @@ impl<'sym> Machine<'sym> {
                 let addr = self.deref(v_n);
                 let h = self.h;
                 if addr < Addr::Heap(h) {
-                    let a = match addr {
-                        Addr::Heap(a) => a,
+                    match addr {
+                        // TODO: Investigate why.
+                        Addr::Reg(i) => {
+                            self.heap.push(self.registers[i].clone())
+                        }
+                        Addr::Heap(a) => self.heap.push(self.heap[a].clone()),
                         _ => unreachable!(),
-                    };
-                    self.heap.push(self.heap[a].clone());
+                    }
                 } else {
                     self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
                     self.bind(addr, Addr::Heap(h));
@@ -840,11 +843,16 @@ impl<'sym> Machine<'sym> {
                         let addr = self.deref(v_n);
                         let h = self.h;
                         if addr < Addr::Heap(h) {
-                            let a = match addr {
-                                Addr::Heap(a) => a,
+                            match addr {
+                                // TODO: Investigate why.
+                                Addr::Reg(i) => {
+                                    self.heap.push(self.registers[i].clone())
+                                }
+                                Addr::Heap(a) => {
+                                    self.heap.push(self.heap[a].clone())
+                                }
                                 _ => unreachable!(),
-                            };
-                            self.heap.push(self.heap[a].clone());
+                            }
                         } else {
                             self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
                             self.bind(addr, Addr::Heap(h));
