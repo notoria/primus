@@ -11,6 +11,10 @@ use crate::stream::Stream;
 
 use std::collections::HashMap;
 use std::mem;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicBool;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {
@@ -97,6 +101,9 @@ pub struct Machine<'sym> {
     pub registers: Registers<'sym>,
     pub stack: Stack<'sym>, // Page 28 of wambook.
     pub trail: Trail,       // Page 36 of wambook.
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub interrupt: Arc<AtomicBool>,
 }
 
 impl<'sym> Machine<'sym> {
@@ -151,6 +158,9 @@ impl<'sym> Machine<'sym> {
             registers,
             stack: Stack::with_capacity(32),
             trail: Trail::with_capacity(32),
+
+            #[cfg(not(target_arch = "wasm32"))]
+            interrupt: Arc::new(AtomicBool::new(false)),
         }
     }
 

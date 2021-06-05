@@ -411,7 +411,7 @@ impl<'sym> Machine<'sym> {
             let constant = Constant::Atom(emptylist_sym);
             Cell::Con(constant)
         };
-        for r in refs.into_iter() {
+        for r in refs.into_iter().rev() {
             let h = self.h;
             self.heap.push(r);
             self.heap.push(list);

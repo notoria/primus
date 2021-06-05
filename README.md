@@ -15,6 +15,10 @@ p(f(X), h(Y, f(a)), Y).
 true.
 $
 ```
+or:
+```
+$ cargo run -- "$(cat ordines/toplevel.pl )"
+```
 
 ## License
 Each crate has it's own license.

@@ -1,3 +1,7 @@
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+use crossterm::terminal;
 use prolog_number::Number;
 use prolog_parser::{ast, Parser, Sym, Term};
 use prolog_parser::{Atom, CodePoints, Constant};
@@ -308,6 +312,214 @@ impl<'sym> Machine<'sym> {
                 panic!("Other: {:?}", e)
             }
             Err(e) => panic!("Unknown error: {:?}", e),
+        }
+    }
+
+    pub(super) fn get_single_char(&mut self) {
+        let a0 = self.deref(Addr::Reg(0));
+        let stream_id: Option<usize> = match *self.store(a0) {
+            Cell::Str(a) => {
+                let pi = match &self.heap[a] {
+                    Cell::Fn(pi) => pi,
+                    _ => unreachable!(),
+                };
+                match pi.pair() {
+                    ("stream", 1) => match &self.heap[a + 1] {
+                        Cell::Con(Constant::Number(n)) => {
+                            if n.is_integer() {
+                                n.to_isize().unwrap().try_into().ok()
+                            } else {
+                                unreachable!()
+                            }
+                        }
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                }
+            }
+            Cell::Con(Constant::Atom(sym)) => {
+                self.alias_stream.get(sym).cloned()
+            }
+            _ => unreachable!(),
+        };
+        let stream = match stream_id {
+            Some(id) => self.streams.get_mut(&id),
+            None => None,
+        };
+        let mut stream = match stream {
+            Some(stream) => stream,
+            None => {
+                let err_sym = self.interner.intern_str("err");
+                let constant = {
+                    let sym = self.interner.intern_str("existence");
+                    Constant::Atom(sym)
+                };
+                let h = self.h;
+                self.heap.push(Cell::Str(h + 1));
+                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.h += 2;
+
+                self.heap.push(Cell::Con(constant));
+                self.h += 1;
+
+                self.registers[2] = Cell::Str(h + 1);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return;
+            }
+        };
+        let stream_id = stream_id.unwrap();
+        match stream.mode() {
+            Mode::Read => (),
+            Mode::Write(_) => {
+                let err_sym = self.interner.intern_str("err");
+                let constant = {
+                    let sym = self.interner.intern_str("permission_denied");
+                    Constant::Atom(sym)
+                };
+                let h = self.h;
+                self.heap.push(Cell::Str(h + 1));
+                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.h += 2;
+
+                self.heap.push(Cell::Con(constant));
+                self.h += 1;
+
+                self.registers[2] = Cell::Str(h + 1);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return;
+            }
+        }
+        loop {
+            match stream {
+                Stream::BoxedStream(boxed_stream) => {
+                    stream = &mut boxed_stream.stream
+                }
+                _ => break,
+            }
+        }
+        let c = match stream {
+            Stream::BoxedStream(_) => unreachable!(),
+            Stream::Cursor(cursor) => {
+                let inner = &mut *cursor.inner.borrow_mut();
+                let mut codepoints = CodePoints::from(inner);
+                codepoints.next()
+            }
+            Stream::File(file) => {
+                let inner = &mut *file.inner.borrow_mut();
+                let mut codepoints = CodePoints::from(inner);
+                codepoints.next()
+            }
+            Stream::Stdin(stdin) => {
+                #[cfg(not(any(
+                    target_arch = "wasm32",
+                    target_os = "android"
+                )))]
+                {
+                    let try_raw_mode = stdin
+                        .borrow_mut()
+                        .buffer()
+                        .is_empty();
+                    if try_raw_mode {
+                        if let Ok(_) = terminal::enable_raw_mode() {
+                            let key;
+                            loop {
+                                let key_ = event::read();
+                                if let Ok(key_) = key_ {
+                                    if let Event::Key(key_) = key_ {
+                                        match key_.code {
+                                            KeyCode::Char(_)
+                                            | KeyCode::Enter
+                                            | KeyCode::Tab => {
+                                                key = key_;
+                                                break;
+                                            }
+                                            _ => (),
+                                        }
+                                    }
+                                }
+                            }
+                            if let Err(e) = terminal::disable_raw_mode() {
+                                panic!("failed to disable raw mode: {:?}", e);
+                            }
+                            let ctrl_c = KeyEvent {
+                                code: KeyCode::Char('c'),
+                                modifiers: KeyModifiers::CONTROL,
+                            };
+                            if key == ctrl_c {
+                                #[cfg(not(target_arch = "wasm32"))]
+                                {
+                                    let sym = self
+                                        .interner
+                                        .intern_str("get_single_char");
+                                    self.interruption_error(clause::Pi(sym, 1));
+                                    return;
+                                }
+                                #[cfg(target_arch = "wasm32")]
+                                None
+                            } else {
+                                match key.code {
+                                    KeyCode::Enter => Some(Ok('\n')),
+                                    KeyCode::Tab => Some(Ok('\t')),
+                                    KeyCode::Char(c) => Some(Ok(c)),
+                                    _ => unreachable!(),
+                                }
+                            }
+                        } else {
+                            eprintln!("failed to enable raw mode");
+                            CodePoints::from(stream).next()
+                        }
+                    } else {
+                        CodePoints::from(stream).next()
+                    }
+                }
+                // FIXME: Alternative?
+                #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+                CodePoints::from(stream).next()
+            }
+            _ => unreachable!(),
+        };
+        self.streams
+            .get_mut(&stream_id)
+            .unwrap()
+            .update_end_of_stream();
+        match c {
+            Some(Ok(c)) => {
+                let ok_sym = self.interner.intern_str("ok");
+                let constant = {
+                    let sym = self.interner.intern(Atom::from(c));
+                    Constant::Atom(sym)
+                };
+                let h = self.h;
+                self.heap.push(Cell::Str(h + 1));
+                self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                self.h += 2;
+
+                self.heap.push(Cell::Con(constant));
+                self.h += 1;
+
+                self.registers[2] = Cell::Str(h + 1);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            // TODO: Handle the error.
+            Some(Err(e)) => panic!("{:?}", e),
+            // TODO: FIXME.
+            None => {
+                let err_sym = self.interner.intern_str("err");
+                let constant = {
+                    let sym = self.interner.intern_str("interrupt");
+                    Constant::Atom(sym)
+                };
+                let h = self.h;
+                self.heap.push(Cell::Str(h + 1));
+                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.h += 2;
+
+                self.heap.push(Cell::Con(constant));
+                self.h += 1;
+
+                self.registers[2] = Cell::Str(h + 1);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
         }
     }
 

@@ -1,0 +1,631 @@
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Operators.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+?-('$op'(1200, xfx, :-)).
+?-('$op'(1200, xfx, -->)).
+?-('$op'(1200,  fx, ?-)).
+?- '$op'(1200,  fx, :-).
+?- '$op'(1100, xfy, ;).
+?- '$op'(1050, xfy, ->).
+?- '$op'(1000, xfy, ',').
+
+?- '$op'(900,  fy, \+).
+
+?- '$op'(700, xfx, =).
+?- '$op'(700, xfx, \=).
+?- '$op'(700, xfx, =..).
+
+?- '$op'(700, xfx, ==).
+?- '$op'(700, xfx, \==).
+?- '$op'(700, xfx, @<).
+?- '$op'(700, xfx, @>).
+?- '$op'(700, xfx, @=<).
+?- '$op'(700, xfx, @>=).
+
+?- '$op'(700, xfx, is).
+?- '$op'(700, xfx, =:=).
+?- '$op'(700, xfx, =\=).
+?- '$op'(700, xfx, <).
+?- '$op'(700, xfx, >).
+?- '$op'(700, xfx, =<).
+?- '$op'(700, xfx, >=).
+
+?- '$op'(500, yfx, +).
+?- '$op'(500, yfx, -).
+?- '$op'(500, yfx, \).
+?- '$op'(500, yfx, /\).
+?- '$op'(500, yfx, \/).
+
+?- '$op'(400, yfx, *).
+?- '$op'(400, yfx, /).
+?- '$op'(400, yfx, //).
+?- '$op'(400, yfx, div).
+?- '$op'(400, yfx, mod).
+?- '$op'(400, yfx, rem).
+?- '$op'(400, yfx, <<).
+?- '$op'(400, yfx, >>).
+
+?- '$op'(200, xfx, **).
+
+?- '$op'(200, xfy, ^).
+
+?- '$op'(200, fy, +).
+?- '$op'(200, fy, -).
+?- '$op'(200, fy, \).
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Control.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+true.
+
+false :-
+    fail.
+
+once(G) :-
+    call(G), !.
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Exception.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+% Source: http://citeseerx.ist.psu.edu/viewdoc/summary?doi=10.1.1.57.4354
+
+catch(G, C, R) :-
+    '$block'(Block),
+    catch(G, C, R, Block).
+
+catch(G, C, R, Block) :-
+    % Install new block.
+    '$b'(NewBlock),
+    '$block'(NewBlock),
+    call(G),
+    end_block(Block, NewBlock).
+catch(G, C, R, Block) :-
+    '$block'(Block), % Reset.
+    '$ball'(Ball),
+    found_ball(Ball, C, R).
+
+found_ball(Ball, Ball, R) :-
+    !,
+    '$erase_ball',
+    call(R).
+found_ball(_, _, _) :-
+    unwind_stack.
+
+end_block(Block, NewBlock) :-
+    '$clean_block'(NewBlock),
+    '$block'(Block). % Reset.
+end_block(Block, NewBlock) :-
+    '$block'(Block), % Reset.
+    false.
+
+unwind_stack :-
+    '$block'(Block),
+    % '$non_zero'(Block),
+    '$b'(Block),
+    false.
+
+% It must be considered undefined behaviour if the error isn't caught.
+% In this implementation, only failure happens.
+throw(Ball) :-
+    var(Ball), !,
+    throw(error(instantiation_error, throw/1)).
+throw(Ball) :-
+    '$ball'(Ball),
+    unwind_stack.
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Built-In.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+=(A, A).
+
+\=(A, A) :-
+    !, false.
+
+\+(G) :-
+    call(G), !,
+    false.
+\+(_).
+
+=..(Term, Ls) :-
+    '$univ'(Term, Ls).
+
+arg(N, F, A) :-
+    '$arg'(N, F, A).
+
+functor(F, A, N) :-
+    '$functor'(F, A, N).
+
+halt :-
+    halt(0).
+
+halt(N) :-
+    '$halt'(N).
+
+atom_chars(A, Cs) :-
+    '$atom_chars'(A, Cs).
+
+number_chars(A, Cs) :-
+    '$number_chars'(A, Cs).
+
+flush_output(S) :-
+    '$flush_stream'(S).
+
+write(A) :-
+    '$write_atomic'(user_output, A).
+    % flush_output(user_output).
+
+nl :-
+    '$write_atomic'(user_output, '\n').
+
+term_variables(T, Vs) :-
+    '$term_variables'(T, Vs).
+
+repeat.
+repeat :-
+    repeat.
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Temporary.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+% TODO: Fix code generation.
+% dup(A, A, [A, A]).
+dup(A, A, Bs) :-
+    Bs = [A, A].
+dup(_, A, [A]).
+
+quoted([C], [C]) :-
+    member(C, [!, ;]), !.
+% TODO: Fix code generation.
+% quoted(['[', ']'], ['[', ']']).
+quoted(Cs, Cs) :-
+    Cs = ['[', ']'].
+quoted(Cs, Cs) :-
+    Cs = ['{', '}'].
+quoted(Cs0, Cs) :-
+    Cs0 = [/, *|_], !,
+    append(["'", Cs0, "'"], Cs).
+quoted("\a", Cs) :-
+    Cs = "'\\a'", !.
+quoted("\b", Cs) :-
+    Cs = "'\\b'", !.
+quoted("\f", Cs) :-
+    Cs = "'\\f'", !.
+quoted("\n", Cs) :-
+    Cs = "'\\n'", !.
+quoted("\r", Cs) :-
+    Cs = "'\\r'", !.
+quoted("\t", Cs) :-
+    Cs = "'\\t'", !.
+quoted("\v", Cs) :-
+    Cs = "'\\v'", !.
+quoted(Cs0, Cs) :-
+    member(C, ['', ',', '"', '%', '`']),
+    member(C, Cs0), !,
+    append(["'", Cs0, "'"], Cs).
+quoted(Cs0, Cs) :-
+    member(C, Cs0),
+    \+ char_type(C, prolog), !,
+    maplist('$char_chars', Cs0, Cs1),
+    append(Cs1, Cs2),
+    append(["'", Cs2, "'"], Cs).
+quoted([C|Cs0], Cs) :-
+    member(T, [upper, numeric]),
+    char_type(C, T), !,
+    append(["'", [C|Cs0], "'"], Cs).
+quoted(['_'|Cs0], Cs) :-
+    !,
+    append(["'", ['_'|Cs0], "'"], Cs).
+quoted(Cs0, Cs) :-
+    member(T, [solo, whitespace]),
+    member(C, Cs0),
+    char_type(C, T), !,
+    append(["'", Cs0, "'"], Cs).
+quoted(Cs0, Cs) :-
+    member('''', Cs0), !,
+    maplist(dup(''''), Cs0, Cs1),
+    append(Cs1, Cs2),
+    append(["'", Cs2, "'"], Cs).
+quoted(Cs0, Cs) :-
+    member(C0, Cs0),
+    char_type(C0, alnum),
+    member(C1, Cs0),
+    char_type(C1, graphic_token), !,
+    append(["'", Cs0, "'"], Cs).
+quoted(Cs, Cs).
+
+write_term_to_chars0(Term, Settings, Cs) :-
+    var(Term), !,
+    member(variable_names(VNs), Settings),
+    member(A=V, VNs),
+    V == Term,
+    atom_chars(A, Cs), !.
+write_term_to_chars0(Term, _Settings, Cs) :-
+    atom(Term), !,
+    atom_chars(Term, Cs0),
+    quoted(Cs0, Cs).
+write_term_to_chars0(Term, _Settings, Cs) :-
+    number(Term), !,
+    number_chars(Term, Cs).
+write_term_to_chars0(Term, Settings, Cs) :-
+    compound(Term), !,
+    Term =.. [A|Args],
+    write_term_to_chars0(A, Settings, Cs0),
+    write_args_to_chars0(Args, Settings, Cs2),
+    append([Cs0, "(", Cs2, ")"], Cs).
+
+write_args_to_chars0([A|As], Settings, Cs) :-
+    write_args_to_chars0(As, A, Settings, Cs).
+
+write_args_to_chars0([], A0, Settings, Cs) :-
+    write_term_to_chars0(A0, Settings, Cs).
+write_args_to_chars0([A|As], A0, Settings, Cs) :-
+    write_term_to_chars0(A0, Settings, Cs0),
+    write_args_to_chars0(As, A, Settings, Cs1),
+    append([Cs0, ",", Cs1], Cs).
+
+get_single_char(C) :-
+    '$get_single_char'(user_input, ok(C)).
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * List.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+append([], []).
+append([Ls0|Lss], Ls) :-
+    append(Ls0, Ls1, Ls),
+    append(Lss, Ls1).
+
+append([], As, As).
+append([A|As], Bs, [A|Cs]) :-
+    append(As, Bs, Cs).
+
+maplist(_, []).
+maplist(G, [A|As]) :-
+    call(G, A),
+    maplist(G, As).
+
+maplist(_, [], []).
+maplist(G, [A|As], [B|Bs]) :-
+    call(G, A, B),
+    maplist(G, As, Bs).
+
+maplist(_, [], [], []).
+maplist(G, [A|As], [B|Bs], [C|Cs]) :-
+    call(G, A, B, C),
+    maplist(G, As, Bs, Cs).
+
+member(X, [X|_]).
+member(X, [_|Xs]) :-
+    member(X, Xs).
+
+reverse(As0, As) :-
+    reverse(As0, [], As).
+
+reverse([], As, As).
+reverse([A|As0], As1, As) :-
+    reverse(As0, [A|As1], As).
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * charsio.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+char_type(C, T) :-
+    '$char_type'(C, T).
+
+extend_variable_list(Vs, VNs0, VNs) :-
+    reverse(VNs0, RevVNs0),
+    once(extend_variable_list_(Vs, 0, RevVNs0, RevVNs)),
+    reverse(RevVNs, VNs).
+
+extend_variable_list_([], _, VNs, VNs).
+extend_variable_list_([V|Vs], N, VNs0, VNs) :-
+    member(_=V0, VNs0), V0 == V,
+    extend_variable_list_(Vs, N, VNs0, VNs).
+extend_variable_list_([V|Vs], N0, VNs0, VNs) :-
+    variable_name(VNs0, N0, N, A),
+    extend_variable_list_(Vs, N, [A=V|VNs0], VNs).
+
+variable_name(VNs, N0, N, VN) :-
+    '$nvariable'(fabricated, N0, VN),
+    unique_name(VNs, VN), !,
+    '$add'(N0, 1, N).
+variable_name(VNs, N0, N, VN) :-
+    '$add'(N0, 1, N1),
+    variable_name(VNs, N1, N, VN).
+
+unique_name(VNs, VN) :-
+    member(VN0=_, VNs),
+    VN0 = VN, !,
+    false.
+unique_name(_, _).
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+ * Top-Level.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+fake_setup_call_cleanup_(S, G, C, B0) :-
+    once(S),
+    '$b'(B),
+    call(G),
+    '$b'(LastestB),
+    cleanup(B, LastestB, C),
+    (B = LastestB, '$b'(B0), !; true). % Why set B with `B0`?
+fake_setup_call_cleanup_(_, _, C, B0) :-
+    !,
+    '$b'(B),
+    cleanup(B, B, C),
+    false. % Continue failing.
+fake_setup_call_cleanup(S, G, C) :-
+    '$b'(B),
+    fake_setup_call_cleanup_(S, G, C, B).
+
+cleanup(B, B, C) :-
+    call(C), !.
+cleanup(_, _, _).
+
+read_term_from_stream(Stream, Term, Vs0, VNs, Ss) :-
+    '$read_term_from_stream'(Stream, Term0, Vs0, VNs, Ss),
+    read_result(Term0, Term).
+
+read_result(err(E), _) :-
+    throw(error(E)).
+read_result(ok(Term), Term).
+
+execute_directive(?-(Goal)) :-
+    call(Goal).
+execute_directive(?-(_)) :-
+    !.
+execute_directive(end_of_file) :- !,
+    false.
+
+consult(Stream) :-
+    repeat,
+    '$compile'(Stream, ok(Term)),
+    \+ execute_directive(Term),
+    !.
+
+read_execute :-
+    write('?- '),
+    flush_output(user_output),
+    read_term_from_stream(user_input, Term, Vs0, VNs, _),
+    execute_query(Term, Vs0, VNs).
+
+execute_query(Term, _, _) :-
+    var(Term), !,
+    throw(error(instantiation_error, repl/0)).
+execute_query(end_of_file, _, _) :-
+    nl,
+    halt.
+execute_query([user], _, _) :-
+    !,
+    % '$compile'(user_input),
+    consult(user_input),
+    nl.
+% ?- block_cut(execute_query/3).
+execute_query(Term, Vs0, VNs0) :-
+    fake_setup_call_cleanup(
+        true,
+        execute(Term, E, Succeed, NoError),
+        (   NoError \== false, Succeed \== true ->
+            write('   false.\n'),
+            flush_output(user_output)
+        ;   Last = true
+        )
+    ),
+    throw_error(E),
+    terms_equations(VNs0, Terms, VNs),
+    % (   Last == true, !
+    % ;   Last = false
+    % ),
+    \+ print_and_read_input_if_not_last(Last, Terms, VNs),
+    !.
+    % TODO: why is this broken?
+    % (   print_and_read_input_if_not_last(Last, Terms, VNs) ->
+    %     true
+    % ;   !
+    % ).
+
+execute(Term, E, Succeed, NoError) :-
+    catch(Term, E, true),
+    once(result(E, Succeed, NoError)).
+
+result(E, true, _) :-
+    var(E).
+result(E, _, false) :-
+    nonvar(E).
+
+throw_error(E) :-
+    nonvar(E), !,
+    throw(E).
+throw_error(E) :-
+    var(E), !.
+
+print_and_read_input_if_not_last(Last, Terms, VNs) :-
+    print_goal(Terms, VNs, Cs),
+    write('   '),
+    maplist(write, Cs),
+    flush_output(user_output),
+    decision0(Last, Cs).
+    % (   Last == true ->
+    %     write(last), nl,
+    %     (   list_last(Cs, C), char_type(C, graphic_token) ->
+    %         write(' .\n')
+    %     ;   write('.\n')
+    %     )
+    % ;   write(get), nl, get_single_char(C), write(done), nl, !, decision(C)
+    % ).
+
+decision0(Last, Cs) :-
+    Last == true, !,
+    (   list_last(Cs, C), char_type(C, graphic_token) ->
+        write(' .\n')
+    ;   write('.\n')
+    ),
+    flush_output(user_output).
+decision0(Last, Cs) :-
+    get_single_char(C),
+    decision(C).
+
+decision(C) :-
+    member(C, [;, ' ', n]), !,
+    write('\n;\n'),
+    flush_output(user_output).
+decision(C) :-
+    member(C, ['\n', .]), !,
+    write('\n;  ...\n'),
+    flush_output(user_output),
+    false.
+
+terms_equations(VNs0, Terms, VNs) :-
+    % Include new variables of interest, possibly some anonymous variables.
+    term_variables(VNs0, InterestVs),
+
+    % Remake equations.
+    maplist(remake_equation, VNs0, Terms0, VNs1),
+
+    % Extend.
+    extend_variable_list(InterestVs, VNs0, VNs2),
+
+    append(VNs1, VNs2, VNs),
+
+    % Remove duplicated and uninteresting variables.
+    reverse(Terms0, RevTerms0),
+    seen(RevTerms0, [], Terms1),
+
+    cut(Terms1, Terms).
+
+% FIXME: Find a better name.
+cut([], [true]) :- !.
+cut(Terms, Terms).
+
+remake_equation(N=T, V=T, N=V).
+
+print_goal(Terms, VNs, Cs) :-
+    maplist(print_goal_(VNs, 20, ", "), Terms, Css),
+    append(Css, Cs0),
+    append(Cs, ", ", Cs0).
+
+print_goal_(VNs, Ma0xDepth, Append, Term, Cs) :-
+    Settings = [variable_names(VNs), max_depth(MaxDepth)],
+    % write_term_to_chars(Term, [quoted(true)|Settings], Cs0), % Not good enough for REPL.
+    once(write_term_to_chars0(Term, Settings, Cs0)), % Not good enough for REPL.
+    % phrase(print_(Term, Settings, [], _, _), Cs0),
+    append(Cs0, Append, Cs).
+
+/*
+ * This predicate removes the first equations like `'A'=A` and permutes the
+ * second equation if it's the second occurrence of the variable `A`.
+ */
+% FIXME: Find a better name.
+seen([], Eqs, Eqs).
+seen([Eq0|Eqs0], Eqs1, Eqs) :-
+    seen_helper(Eq0, Eqs0, Eqs1, Eqs2),
+    seen(Eqs0, Eqs2, Eqs).
+% seen([Eq0|Eqs0], Eqs1, Eqs) :-
+%     (   Eq0 = (N = V), var(V), occurrences(is_eq(V), Eqs0, N0) ->
+%         (   N0 =:= 0 ->
+%             % Remove singleton.
+%             Eqs2 = Eqs1
+%         ;   N0 =:= 1,
+%             maplist(term_variables, Eqs0, Vss),
+%             append(Vss, Vs),
+%             occurrences(==(V), Vs, N1),
+%             N1 =:= 1 ->
+%             % The singleton is the only one that remains.
+%             % So this equation is permuted.
+%             Eqs2 = [V = N|Eqs1]
+%         ;   Eqs2 = [N = V|Eqs1]
+%         )
+%     ;   Eqs2 = [Eq0|Eqs1]
+%     ),
+%     seen(Eqs0, Eqs2, Eqs).
+
+seen_helper(A = V, Eqs0, Eqs1, Eqs) :-
+    var(V),
+    occurrences(is_eq(V), Eqs0, N0), !,
+    (   N0 == 0 ->
+        % Remove singleton.
+        Eqs = Eqs1
+    ;   N0 == 1,
+        maplist(term_variables, Eqs0, Vss),
+        append(Vss, Vs),
+        occurrences(==(V), Vs, N1),
+        N1 == 1 ->
+        % The singleton is the only one that remains.
+        % So this equation is permuted.
+        Eqs = [V = A|Eqs1]
+    ;   Eqs = [A = V|Eqs1]
+    ).
+seen_helper(Eq0, _Eqs0, Eqs1, [Eq0|Eqs1]).
+% seen_helper(Eq0, Eqs1, Eqs) :-
+%     (   Eq0 = (N = V), var(V), occurrences(is_eq(V), Eqs0, N0) ->
+%         (   N0 =:= 0 ->
+%             % Remove singleton.
+%             Eqs = Eqs1
+%         ;   N0 =:= 1,
+%             maplist(term_variables, Eqs0, Vss),
+%             append(Vss, Vs),
+%             occurrences(==(V), Vs, N1),
+%             N1 =:= 1 ->
+%             % The singleton is the only one that remains.
+%             % So this equation is permuted.
+%             Eqs = [V = N|Eqs1]
+%         ;   Eqs = [N = V|Eqs1]
+%         )
+%     ;   Eqs = [Eq0|Eqs1]
+%     ).
+
+is_eq(V0, _ = V) :-
+    V0 == V.
+
+% :- meta_predicate occurrences(1, ?, ?).
+occurrences(G, Ls, N) :-
+    occurrences_(G, Ls, 0, N).
+
+% :- meta_predicate occurrences_(1, ?, ?, ?).
+occurrences_(_, [], N, N).
+occurrences_(G, [Eq|Eqs], N0, N) :-
+    call(G, Eq), !,
+    % N1 is N0 + 1,
+    '$add'(N0, 1, N1),
+    occurrences_(G, Eqs, N1, N).
+occurrences_(G, [_|Eqs], N0, N) :-
+    occurrences_(G, Eqs, N0, N).
+% occurrences_(G, [Eq|Eqs], N0, N) :-
+%     (   call(G, Eq) ->
+%         N1 is N0 + 1
+%     ;   N1 = N0
+%     ),
+%     occurrences_(G, Eqs, N1, N).
+
+list_last([L0|Ls], L) :-
+    list_last(Ls, L0, L).
+
+list_last([], L, L).
+list_last([L0|Ls], _, L) :-
+    list_last(Ls, L0, L).
+
+
+repl :-
+    catch(
+        read_execute,
+        E,
+        (   write('caught: '),
+            flush_output(user_output),
+            term_variables(E, Vs),
+            extend_variable_list(Vs, [], VNs),
+            write_term_to_chars0(E, [variable_names(VNs)], Cs),
+            maplist(write, Cs), nl,
+            flush_output(user_output)
+        )
+    ),
+    false.
+repl :-
+    repl.
+
+?- repl.

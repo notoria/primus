@@ -1,6 +1,10 @@
+#[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+extern crate crossterm;
 extern crate prolog_number;
 // #[macro_use]
 extern crate prolog_parser;
+#[cfg(not(target_arch = "wasm32"))]
+extern crate signal_hook;
 
 mod clause;
 mod codegen;
@@ -27,6 +31,12 @@ fn main() {
     let args: Vec<_> = env::args().collect();
     let interner = Interner::new();
     let mut m = Machine::new(&interner);
+    #[cfg(not(target_arch = "wasm32"))]
+    signal_hook::flag::register(
+        signal_hook::consts::SIGINT,
+        m.interrupt.clone(),
+    )
+    .unwrap();
     let read: Box<dyn Read> = if let Some(text) = args.get(1) {
         Box::new(Cursor::new(text))
     } else {

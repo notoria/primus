@@ -1,6 +1,7 @@
 use prolog_number::{Number, PInteger};
 use prolog_parser::{Atom, Constant};
 
+mod compiler;
 mod stream;
 mod term;
 
@@ -11,8 +12,42 @@ use crate::machine::{Addr, Machine};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::convert::TryInto;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl<'sym> Machine<'sym> {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn interruption_error(&mut self, pi: clause::Pi<'sym>) {
+        self.interrupt.store(false, AtomicOrdering::Relaxed);
+        // let throw_sym = self.interner.intern_str("throw");
+        let error_sym = self.interner.intern_str("error");
+        let interrupt_sym = self.interner.intern_str("$interrupt_thrown");
+        let clause::Pi(sym, arity) = pi;
+        let arity: isize = arity.try_into().unwrap();
+        let div_sym = self.interner.intern_str("/");
+
+        self.p = *self.pi_code.get(&clause::Pi("throw", 1)).unwrap();
+        let pi = clause::Pi(div_sym, 2);
+        let h0 = self.h;
+        self.heap.push(Cell::Str(h0 + 1));
+        self.heap.push(Cell::Fn(pi));
+        self.h += 2;
+        self.heap.push(Cell::Con(Constant::Atom(sym)));
+        self.heap
+            .push(Cell::Con(Constant::Number(Number::Isize(arity))));
+        self.h += 2;
+        let pi = clause::Pi(error_sym, 2);
+        let h = self.h;
+        self.heap.push(Cell::Str(h + 1));
+        self.heap.push(Cell::Fn(pi));
+        self.h += 2;
+        self.heap.push(Cell::Con(Constant::Atom(interrupt_sym)));
+        self.heap.push(Cell::Str(h0 + 1));
+        self.h += 2;
+
+        self.registers[0] = Cell::Str(h + 1);
+    }
+
     pub(crate) fn instantiation_error(
         &mut self,
         pi: &clause::Pi<'sym>,
@@ -172,6 +207,12 @@ impl<'sym> Machine<'sym> {
     }
 
     pub(crate) fn call(&mut self, mut pi: clause::Pi<'sym>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.interrupt.load(AtomicOrdering::Relaxed) {
+            let sym = self.interner.intern_str("throw");
+            self.interruption_error(clause::Pi(sym, 1));
+            return;
+        }
         // Prematurely but OK.
         // Either the new P is useless because of CODE.
         // Or it is the correct continuation like `true/0`.
@@ -951,13 +992,62 @@ impl<'sym> Machine<'sym> {
                 // ("$stream_reposition", 2) => self.stream_reposition(),
                 // ("$stream_position", 2) => self.stream_position(),
                 ("$get_char", 2) => self.get_char(),
+                ("$get_single_char", 2) => self.get_single_char(),
                 ("$get_byte", 2) => self.get_byte(),
                 ("$open_options", 7) => self.open_options(),
                 ("$read_term_from_stream", 5) => self.read_term_from_stream(),
                 ("$put_char", 2) => self.put_char(),
                 ("$flush_stream", 1) => self.flush_stream(),
                 ("$write_atomic", 2) => self.write_atomic(),
+                // Compiler.
+                ("$compile", 2) => self.compile(),
                 // Miscellaneous.
+                ("$nvariable", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let sym = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(sym)) => sym,
+                        _ => unreachable!(),
+                    };
+                    let n = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => n.clone(),
+                        _ => unreachable!(),
+                    };
+                    let mut vn = match n {
+                        Number::Isize(n) => {
+                            let l = (n % 26) as u8;
+                            let n = n / 26;
+                            if n == 0 {
+                                format!("{}", (b'A' + l) as char)
+                            } else {
+                                format!("{}{}", (b'A' + l) as char, n)
+                            }
+                        }
+                        Number::Int(n) => {
+                            let n26 = PInteger::from(26);
+                            let l = (&*n % n26.clone()).to_u8().unwrap();
+                            let n = &*n / n26;
+                            if n == PInteger::from(0) {
+                                format!("{}", (b'A' + l) as char)
+                            } else {
+                                format!("{}{}", (b'A' + l) as char, n)
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    match sym {
+                        "fabricated" => vn.insert(0, '_'),
+                        "numbervars" => (),
+                        _ => unreachable!(),
+                    }
+                    let constant = {
+                        let sym = self.interner.intern(vn);
+                        Constant::Atom(sym)
+                    };
+
+                    self.registers[3] = Cell::Con(constant);
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
                 ("$halt", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let code = match self.store(a0) {
