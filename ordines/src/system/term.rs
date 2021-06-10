@@ -373,6 +373,41 @@ impl<'sym> Machine<'sym> {
         ordering
     }
 
+    pub(super) fn term_ground(&self, a0: Addr) -> bool {
+        let mut pdl = vec![a0];
+        let mut visited = HashSet::new();
+        while let Some(a0) = pdl.pop() {
+            let d0 = self.deref(a0);
+            if visited.contains(&d0) {
+                continue;
+            } else {
+                visited.insert(d0);
+            }
+            match *self.store(d0) {
+                Cell::Ref(_) => return false,
+                Cell::Con(_) => (),
+                Cell::Lis(a) => {
+                    for i in (0..2).rev() {
+                        pdl.push(Addr::Heap(a + i));
+                    }
+                }
+                Cell::Str(a) => {
+                    let pi = match self.heap[a] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    let n = pi.arity();
+                    for i in (1..n + 1).rev() {
+                        pdl.push(Addr::Heap(a + i));
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        true
+    }
+
     pub(super) fn term_variables(&mut self) {
         let mut pdl = vec![Addr::Reg(0)];
         let mut visited = HashSet::new();

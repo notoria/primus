@@ -344,6 +344,10 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     self.fail = self.is_unbound(a0);
                 }
+                ("ground", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    self.fail = !self.term_ground(a0);
+                }
                 // Term Variables.
                 ("$term_variables", 2) => self.term_variables(),
                 // Term comparison.
