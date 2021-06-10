@@ -515,6 +515,30 @@ where
                 code.push(T::structure((atom, args.len()), r));
 
                 for arg in args {
+                    if T::is_fact() {
+                        if let TermRef::Compound(_, r0, _, _) = arg {
+                            match bindings
+                                .iter_mut()
+                                .find(|binding| binding.0 == *r0)
+                            {
+                                Some(_) => (),
+                                None => {
+                                    bindings.push((*r0, None, false, false))
+                                }
+                            }
+                        }
+                        if let TermRef::Cons(_, r0, _, _) = arg {
+                            match bindings
+                                .iter_mut()
+                                .find(|binding| binding.0 == *r0)
+                            {
+                                Some(_) => (),
+                                None => {
+                                    bindings.push((*r0, None, false, false))
+                                }
+                            }
+                        }
+                    }
                     let instr =
                         argument_to_instr::<T>(arg, singletons, bindings);
                     let is_void = match instr {
@@ -560,7 +584,31 @@ where
                 }
                 // bindings.insert(Reg::X(i));
                 code.push(T::list(i));
-                for arg in [left, right].iter() {
+                for arg in [&*left, &*right].iter() {
+                    if T::is_fact() {
+                        if let TermRef::Compound(_, r0, _, _) = arg {
+                            match bindings
+                                .iter_mut()
+                                .find(|binding| binding.0 == *r0)
+                            {
+                                Some(_) => (),
+                                None => {
+                                    bindings.push((*r0, None, false, false))
+                                }
+                            }
+                        }
+                        if let TermRef::Cons(_, r0, _, _) = arg {
+                            match bindings
+                                .iter_mut()
+                                .find(|binding| binding.0 == *r0)
+                            {
+                                Some(_) => (),
+                                None => {
+                                    bindings.push((*r0, None, false, false))
+                                }
+                            }
+                        }
+                    }
                     code.push(argument_to_instr::<T>(
                         arg, singletons, bindings,
                     ));
@@ -630,11 +678,7 @@ where
                             binding.2 = true; // Seen.
                             code.push(T::arg_variable(n, i));
                             if T::is_fact() {
-                                match n {
-                                    // This is safe.
-                                    Reg::Y(_) => binding.3 = true, // Heap.
-                                    _ => (), // TODO: Check this.
-                                }
+                                binding.3 = false;
                             } else if T::is_query() {
                                 // TODO: Fact instruction too?
                                 match n {
