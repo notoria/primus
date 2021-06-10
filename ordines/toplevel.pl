@@ -124,6 +124,7 @@ throw(Ball) :-
 
 \=(A, A) :-
     !, false.
+\=(_, _).
 
 \+(G) :-
     call(G), !,

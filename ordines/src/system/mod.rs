@@ -209,8 +209,8 @@ impl<'sym> Machine<'sym> {
     pub(crate) fn call(&mut self, mut pi: clause::Pi<'sym>) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.interrupt.load(AtomicOrdering::Relaxed) {
-            let sym = self.interner.intern_str("throw");
-            self.interruption_error(clause::Pi(sym, 1));
+            let sym = self.interner.intern_str("repl");
+            self.interruption_error(clause::Pi(sym, 0));
             return;
         }
         // Prematurely but OK.
