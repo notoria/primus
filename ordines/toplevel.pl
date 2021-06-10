@@ -149,6 +149,15 @@ halt(N) :-
 atom_chars(A, Cs) :-
     '$atom_chars'(A, Cs).
 
+atom_concat(A, B, AB) :-
+    atom_chars(A, As),
+    atom_chars(B, Bs),
+    append(As, Bs, ABs),
+    atom_chars(AB, ABs).
+
+atom_length(A, N) :-
+    '$atom_length'(A, N).
+
 number_chars(A, Cs) :-
     '$number_chars'(A, Cs).
 
@@ -205,7 +214,7 @@ quoted("\t", Cs) :-
 quoted("\v", Cs) :-
     Cs = "'\\v'", !.
 quoted(Cs0, Cs) :-
-    member(C, ['', ',', '"', '%', '`']),
+    member(C, ['', ',', '"', '%', '`', .]),
     member(C, Cs0), !,
     append(["'", Cs0, "'"], Cs).
 quoted(Cs0, Cs) :-
@@ -239,6 +248,7 @@ quoted(Cs0, Cs) :-
     append(["'", Cs0, "'"], Cs).
 quoted(Cs, Cs).
 
+% `write_canonical_to_chars/3`?
 write_term_to_chars0(Term, Settings, Cs) :-
     var(Term), !,
     member(variable_names(VNs), Settings),
@@ -384,11 +394,29 @@ execute_directive(?-(_)) :-
 execute_directive(end_of_file) :- !,
     false.
 
-consult(Stream) :-
+consult_stream(Stream) :-
     repeat,
     '$compile'(Stream, ok(Term)),
     \+ execute_directive(Term),
     !.
+
+consult(Path) :-
+    var(Path),
+    throw(error(instantiation_error, consult/1)).
+consult(Path) :-
+    atom(Path),
+    '$open_options'(Path, read, text, false, eof_code, _, S),
+    S \= err(_), !,
+    consult_stream(S), !.
+consult(Path0) :-
+    atom(Path0),
+    atom_chars(Path0, PathCs0),
+    \+ append(_, ".pl", PathCs0),
+    append(PathCs0, ".pl", PathCs),
+    atom_chars(Path, PathCs),
+    '$open_options'(Path, read, text, false, eof_code, _, S),
+    S \= err(_), !,
+    consult_stream(S), !.
 
 read_execute :-
     write('?- '),
@@ -402,11 +430,14 @@ execute_query(Term, _, _) :-
 execute_query(end_of_file, _, _) :-
     nl,
     halt.
-execute_query([user], _, _) :-
+execute_query([User], _, _) :-
+    User == user,
     !,
-    % '$compile'(user_input),
-    consult(user_input),
+    consult_stream(user_input),
     nl.
+execute_query([Path], _, _) :-
+    !,
+    execute_query(consult(Path), [], []).
 % ?- block_cut(execute_query/3).
 execute_query(Term, Vs0, VNs0) :-
     fake_setup_call_cleanup(
