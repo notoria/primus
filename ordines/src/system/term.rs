@@ -134,7 +134,6 @@ impl<'sym> Machine<'sym> {
     }
     // */
 
-    //*
     // TODO: Implement Cheney's algorithm.
     pub(super) fn duplicate_term(&mut self, a0: Addr) -> Cell<'sym> {
         let a0 = self.deref(a0);
@@ -242,13 +241,14 @@ impl<'sym> Machine<'sym> {
                                     self.heap.push(cell.clone());
 
                                     tmp_refs.insert(cell.clone(), c.clone());
-                                    old_new.insert(c, cell.clone());
+                                    old_new.insert(c, cell);
                                 }
                             },
                             _ => unreachable!(),
                         }
+                        self.h += 1;
                     }
-                    self.h += pi.arity();
+                    // self.h += pi.arity();
                 }
                 _ => unreachable!(),
             }
@@ -264,7 +264,7 @@ impl<'sym> Machine<'sym> {
         debug_assert!(self.h == self.heap.len());
         last_cell
     }
-    // */
+
     pub(super) fn term_cmp(&self, a0: Addr, a1: Addr) -> Ordering {
         let mut pdl = vec![a0, a1];
         let mut visited = HashSet::new();
@@ -293,12 +293,12 @@ impl<'sym> Machine<'sym> {
                     }
                 }
                 (Cell::Str(h0), Cell::Str(h1)) => {
-                    let pi0 = match self.store(Addr::Heap(*h0)) {
-                        Cell::Fn(pi) => pi,
+                    let pi0 = match self.heap[*h0] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = match self.store(Addr::Heap(*h1)) {
-                        Cell::Fn(pi) => pi,
+                    let pi1 = match self.heap[*h1] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
@@ -322,8 +322,8 @@ impl<'sym> Machine<'sym> {
                 (Cell::Con(_), _) => ordering = Ordering::Less,
                 (_, Cell::Con(_)) => ordering = Ordering::Greater,
                 (Cell::Str(h0), Cell::Lis(_)) => {
-                    let pi0 = match self.store(Addr::Heap(*h0)) {
-                        Cell::Fn(pi) => pi,
+                    let pi0 = match self.heap[*h0] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     let pi1 = &clause::Pi(".", 2);
@@ -346,8 +346,8 @@ impl<'sym> Machine<'sym> {
                 }
                 (Cell::Lis(_), Cell::Str(h1)) => {
                     let pi0 = &clause::Pi(".", 2);
-                    let pi1 = match self.store(Addr::Heap(*h1)) {
-                        Cell::Fn(pi) => pi,
+                    let pi1 = match self.heap[*h1] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
@@ -377,15 +377,30 @@ impl<'sym> Machine<'sym> {
         let mut pdl = vec![Addr::Reg(0)];
         let mut visited = HashSet::new();
         let mut refs = Vec::new();
-        while !pdl.is_empty() {
-            let d0 = self.deref(pdl.pop().unwrap());
+        while let Some(a0) = pdl.pop() {
+            let d0 = self.deref(a0);
             if visited.contains(&d0) {
                 continue;
             } else {
                 visited.insert(d0);
             }
             match *self.store(d0) {
-                ref cell @ Cell::Ref(_) => refs.push(cell.clone()),
+                Cell::Ref(addr) => {
+                    let cell = match addr {
+                        Addr::Reg(_) => unreachable!(),
+                        a @ Addr::Heap(_) => Cell::Ref(a),
+                        a @ Addr::Stack(_) => {
+                            let h = self.h;
+                            let addr = Addr::Heap(h);
+                            let cell = Cell::Ref(addr);
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            self.unify(a, addr);
+                            cell
+                        }
+                    };
+                    refs.push(cell)
+                }
                 Cell::Con(_) => (),
                 Cell::Lis(a) => {
                     for i in (0..2).rev() {
@@ -393,8 +408,8 @@ impl<'sym> Machine<'sym> {
                     }
                 }
                 Cell::Str(a) => {
-                    let pi = match self.store(Addr::Heap(a)) {
-                        Cell::Fn(pi) => pi,
+                    let pi = match self.heap[a] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     let n = pi.arity();

@@ -558,7 +558,6 @@ impl<'sym> Machine<'sym> {
                         };
                         let mut addrs = Vec::new();
                         loop {
-                            addrs.push(Addr::Heap(a));
                             match self.heap[a + 1] {
                                 Cell::Lis(next_a) => a = next_a,
                                 Cell::Con(Constant::Atom(sym))
@@ -568,8 +567,8 @@ impl<'sym> Machine<'sym> {
                                 }
                                 _ => unreachable!(),
                             }
+                            addrs.push(self.deref(Addr::Heap(a)));
                         }
-                        addrs.remove(0); // Remove the first element.
                         let arity = addrs.len();
                         if sym == "." && arity == 2 {
                             let h = self.h;
