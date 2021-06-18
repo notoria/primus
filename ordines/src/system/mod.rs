@@ -16,7 +16,7 @@ use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl<'sym> Machine<'sym> {
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn interruption_error(&mut self, pi: clause::Pi<'sym>) {
+    pub fn interruption_error(&mut self, pi: clause::Pi<'sym>) -> Cell<'sym> {
         self.interrupt.store(false, AtomicOrdering::Relaxed);
         // let throw_sym = self.interner.intern_str("throw");
         let error_sym = self.interner.intern_str("error");
@@ -24,7 +24,6 @@ impl<'sym> Machine<'sym> {
         let clause::Pi(sym, arity) = pi;
         let div_sym = self.interner.intern_str("/");
 
-        self.p = *self.pi_code.get(&clause::Pi("throw", 1)).unwrap();
         let pi = clause::Pi(div_sym, 2);
         let h0 = self.h;
         self.heap.push(Cell::Str(h0 + 1));
@@ -43,7 +42,7 @@ impl<'sym> Machine<'sym> {
         self.heap.push(Cell::Str(h0 + 1));
         self.h += 2;
 
-        self.registers[0] = Cell::Str(h + 1);
+        Cell::Str(h + 1)
     }
 
     pub(crate) fn instantiation_error(
@@ -51,7 +50,7 @@ impl<'sym> Machine<'sym> {
         pi: &clause::Pi<'sym>,
     ) -> Cell<'sym> {
         let clause::Pi(sym, arity) = *pi;
-        // error(instantiation_error,A/N))
+        // error(instantiation_error,A/N)
         let c0 = {
             let sym = self.interner.intern_str("instantiation_error");
             Cell::Con(Constant::Atom(sym))
@@ -163,7 +162,7 @@ impl<'sym> Machine<'sym> {
                 Cell::Con(Constant::Atom(ref sym)) => (*sym, 0),
                 Cell::Lis(_) => {
                     let sym = self.interner.intern_str(".");
-                    (sym, 0)
+                    (sym, 2)
                 }
                 cell => return Err((pi, cell)),
             };
@@ -208,8 +207,9 @@ impl<'sym> Machine<'sym> {
         #[cfg(not(target_arch = "wasm32"))]
         if self.interrupt.load(AtomicOrdering::Relaxed) {
             let sym = self.interner.intern_str("repl");
-            self.interruption_error(clause::Pi(sym, 0));
-            return;
+            self.registers[0] = self.interruption_error(clause::Pi(sym, 0));
+            let sym = self.interner.intern_str("throw");
+            pi = clause::Pi(sym, 1);
         }
         // Prematurely but OK.
         // Either the new P is useless because of CODE.
@@ -278,33 +278,23 @@ impl<'sym> Machine<'sym> {
                 ("fail", 0) => self.fail = true,
                 ("call", arity) | ("$exec", arity) if arity > 0 => {
                     match self.meta_call(pi.clone()) {
-                        Ok(pi0) => {
-                            pi = pi0;
-                            continue;
-                        }
-                        Err((pi, cell)) => {
+                        Ok(pi0) => pi = pi0,
+                        Err((pi0, cell)) => {
                             let cell = match cell {
-                                Cell::Ref(_) => self.instantiation_error(&pi),
+                                Cell::Ref(_) => self.instantiation_error(&pi0),
                                 cell => {
                                     let category =
                                         self.interner.intern_str("callable");
                                     let constant = Constant::Atom(category);
-                                    self.type_error(constant, cell, &pi)
+                                    self.type_error(constant, cell, &pi0)
                                 }
                             };
                             self.registers[0] = cell;
-                            self.noa = 1;
-                            match self.code(&clause::Pi("throw", 1)) {
-                                Some(p) => self.p = p,
-                                None => {
-                                    panic!(
-                                        "throw/1 isn't defined. Found: {:?}",
-                                        pi
-                                    )
-                                }
-                            }
+                            let sym = self.interner.intern_str("throw");
+                            pi = clause::Pi(sym, 1);
                         }
                     }
+                    continue;
                 }
                 // Prolog term types.
                 ("$atomic", 1) => {
