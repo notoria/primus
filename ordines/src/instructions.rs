@@ -5,6 +5,7 @@ use crate::stack;
 use prolog_number::Number;
 use prolog_parser::Constant;
 
+use std::cmp::Ordering;
 use std::fmt;
 
 // This data structure resembles `Addr`.
@@ -288,14 +289,18 @@ impl<'sym> Machine<'sym> {
         match instr {
             ChoiceInstruction::TryMeElse(l) => {
                 // Using `push`, so no arithmetic.
-                if self.e > self.b {
-                    let e = self.e;
-                    let n = self.stack[e + 2].num().unwrap();
-                    self.stack.truncate(e + 3 + n);
-                } else if self.e < self.b {
-                    let b = self.b;
-                    let n = self.stack[b].num().unwrap();
-                    self.stack.truncate(b + n + 8);
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let e = self.e;
+                        let n = self.stack[e + 2].num().unwrap();
+                        self.stack.truncate(e + 3 + n);
+                    }
+                    Ordering::Greater => {
+                        let b = self.b;
+                        let n = self.stack[b].num().unwrap();
+                        self.stack.truncate(b + n + 8);
+                    }
+                    Ordering::Equal => (),
                 }
                 self.stack.push(stack::Cell::B);
                 let b = self.stack.len();
@@ -372,14 +377,18 @@ impl<'sym> Machine<'sym> {
             ControlInstruction::Proceed => self.p = self.cp,
             ControlInstruction::Allocate(n) => {
                 // Using `push`, so no arithmetic.
-                if self.e > self.b {
-                    let e = self.e;
-                    let n = self.stack[e + 2].num().unwrap();
-                    self.stack.truncate(e + 3 + n);
-                } else if self.e < self.b {
-                    let b = self.b;
-                    let n = self.stack[b].num().unwrap();
-                    self.stack.truncate(b + n + 8);
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let e = self.e;
+                        let n = self.stack[e + 2].num().unwrap();
+                        self.stack.truncate(e + 3 + n);
+                    }
+                    Ordering::Greater => {
+                        let b = self.b;
+                        let n = self.stack[b].num().unwrap();
+                        self.stack.truncate(b + n + 8);
+                    }
+                    Ordering::Equal => (),
                 }
                 self.stack.push(stack::Cell::E);
                 let e = self.stack.len();
