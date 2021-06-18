@@ -407,26 +407,21 @@ impl<'sym> Machine<'sym> {
                     target_os = "android"
                 )))]
                 {
-                    let try_raw_mode = stdin
-                        .borrow_mut()
-                        .buffer()
-                        .is_empty();
+                    let try_raw_mode = stdin.borrow_mut().buffer().is_empty();
                     if try_raw_mode {
-                        if let Ok(_) = terminal::enable_raw_mode() {
+                        if terminal::enable_raw_mode().is_ok() {
                             let key;
                             loop {
                                 let key_ = event::read();
-                                if let Ok(key_) = key_ {
-                                    if let Event::Key(key_) = key_ {
-                                        match key_.code {
-                                            KeyCode::Char(_)
-                                            | KeyCode::Enter
-                                            | KeyCode::Tab => {
-                                                key = key_;
-                                                break;
-                                            }
-                                            _ => (),
+                                if let Ok(Event::Key(key_)) = key_ {
+                                    match key_.code {
+                                        KeyCode::Char(_)
+                                        | KeyCode::Enter
+                                        | KeyCode::Tab => {
+                                            key = key_;
+                                            break;
                                         }
+                                        _ => (),
                                     }
                                 }
                             }
@@ -677,11 +672,13 @@ impl<'sym> Machine<'sym> {
                     self.registers[2] = Cell::Str(h + 1);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
-                None => self
-                    .streams
-                    .get_mut(&stream_id)
-                    .unwrap()
-                    .set_end_of_stream(EndOfStream::Past),
+                None => {
+                    self.streams
+                        .get_mut(&stream_id)
+                        .unwrap()
+                        .set_end_of_stream(EndOfStream::Past);
+                    continue;
+                }
             }
             break;
         }
@@ -849,11 +846,13 @@ impl<'sym> Machine<'sym> {
                     self.registers[2] = Cell::Str(h + 1);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
-                None => self
-                    .streams
-                    .get_mut(&stream_id)
-                    .unwrap()
-                    .set_end_of_stream(EndOfStream::Past),
+                None => {
+                    self.streams
+                        .get_mut(&stream_id)
+                        .unwrap()
+                        .set_end_of_stream(EndOfStream::Past);
+                    continue;
+                }
             }
             break;
         }
@@ -1017,7 +1016,7 @@ impl<'sym> Machine<'sym> {
             Cell::Fn(clause::Pi(eq_sym, 2))
         };
         for v in vs.iter().rev() {
-            let (sym, v) = match vns.iter().filter(|(_, v0)| *v0 == v).next() {
+            let (sym, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
                 Some((sym, v)) => (*sym, v),
                 None => continue,
             };
@@ -1026,7 +1025,7 @@ impl<'sym> Machine<'sym> {
             self.heap.push(cell.clone());
             self.heap.push(pi.clone());
             self.h += 2;
-            self.heap.push(Cell::Con(Constant::Atom(sym.clone())));
+            self.heap.push(Cell::Con(Constant::Atom(&(*sym))));
             self.heap.push(v.clone());
             self.h += 2; // Arity.
 
@@ -1049,17 +1048,16 @@ impl<'sym> Machine<'sym> {
         //     Cell::Fn(clause::Pi(eq_sym, 2))
         // };
         for v in vs.iter().rev() {
-            let (sym, v) =
-                match singletons.iter().filter(|(_, v0)| *v0 == v).next() {
-                    Some((sym, v)) => (*sym, v),
-                    None => continue,
-                };
+            let (sym, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
+                Some((sym, v)) => (*sym, v),
+                None => continue,
+            };
             let h = self.h;
             let cell = Cell::Str(h + 1);
             self.heap.push(cell.clone());
             self.heap.push(pi.clone());
             self.h += 2;
-            self.heap.push(Cell::Con(Constant::Atom(sym.clone())));
+            self.heap.push(Cell::Con(Constant::Atom(&(*sym))));
             self.heap.push((*v).clone());
             self.h += 2; // Arity.
 
@@ -1217,7 +1215,6 @@ impl<'sym> Machine<'sym> {
 
                 self.registers[2] = Cell::Str(h + 1);
                 self.unify(Addr::Reg(1), Addr::Reg(2));
-                return;
             }
         }
     }
@@ -1310,6 +1307,8 @@ impl<'sym> Machine<'sym> {
         HashMap<Cell<'sym>, usize>,
         HashMap<Sym<'sym>, Cell<'sym>>,
     ) {
+        // TODO: Convert all `AnonVar` to `Var("_{}")` where {} is an integer.
+        // Store the references first.
         let mut vns: HashMap<_, Cell> = HashMap::new();
         let mut vs = Vec::new();
         let mut vs0 = HashMap::new();
