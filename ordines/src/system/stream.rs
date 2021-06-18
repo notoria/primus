@@ -31,12 +31,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            (*n).to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -260,7 +256,7 @@ impl<'sym> Machine<'sym> {
                     self.alias_stream.insert(alias, stream_id);
                 }
                 let id: isize = stream_id.try_into().unwrap();
-                let constant = Constant::Number(Number::Isize(id));
+                let constant = Constant::Number(Number::from(id));
 
                 let stream_sym = self.interner.intern_str("stream");
                 let h = self.h;
@@ -325,12 +321,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -533,12 +525,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -709,12 +697,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -851,8 +835,8 @@ impl<'sym> Machine<'sym> {
                     let ok_sym = self.interner.intern_str("ok");
                     let constant = {
                         let b = b.unwrap(); // FIXME: Handle the `Err`or.
-                        let b = b.try_into().unwrap();
-                        Constant::Number(Number::Isize(b))
+                        let b: usize = b.try_into().unwrap();
+                        Constant::Number(Number::from(b))
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
@@ -885,12 +869,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -1105,12 +1085,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -1185,12 +1161,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
@@ -1261,12 +1233,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },

@@ -11,7 +11,6 @@ use crate::machine::{Addr, Machine};
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::convert::TryInto;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::Ordering as AtomicOrdering;
 
@@ -23,7 +22,6 @@ impl<'sym> Machine<'sym> {
         let error_sym = self.interner.intern_str("error");
         let interrupt_sym = self.interner.intern_str("$interrupt_thrown");
         let clause::Pi(sym, arity) = pi;
-        let arity: isize = arity.try_into().unwrap();
         let div_sym = self.interner.intern_str("/");
 
         self.p = *self.pi_code.get(&clause::Pi("throw", 1)).unwrap();
@@ -34,7 +32,7 @@ impl<'sym> Machine<'sym> {
         self.h += 2;
         self.heap.push(Cell::Con(Constant::Atom(sym)));
         self.heap
-            .push(Cell::Con(Constant::Number(Number::Isize(arity))));
+            .push(Cell::Con(Constant::Number(Number::from(arity))));
         self.h += 2;
         let pi = clause::Pi(error_sym, 2);
         let h = self.h;
@@ -59,7 +57,7 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Atom(sym))
         };
         let c1 = Cell::Con(Constant::Atom(sym));
-        let c2 = Cell::Con(Constant::Number(Number::Isize(arity as _)));
+        let c2 = Cell::Con(Constant::Number(Number::from(arity)));
         let str0 = {
             let sym = self.interner.intern_str("/");
             Cell::Fn(clause::Pi(sym, 2))
@@ -97,7 +95,7 @@ impl<'sym> Machine<'sym> {
         // error(type_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
         let c1 = Cell::Con(Constant::Atom(sym));
-        let c2 = Cell::Con(Constant::Number(Number::Isize(arity as _)));
+        let c2 = Cell::Con(Constant::Number(Number::from(arity)));
         let str0 = {
             let sym = self.interner.intern_str("type_error");
             Cell::Fn(clause::Pi(sym, 2))
@@ -243,19 +241,15 @@ impl<'sym> Machine<'sym> {
                     // Setting B to 0 could be an error.
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let b: isize = self.b.try_into().unwrap();
+                        let b = self.b;
                         let constant = Constant::Number(Number::from(b));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
-                        let b: usize = match self.store(a0) {
-                            Cell::Con(Constant::Number(n)) => {
-                                if n.is_integer() {
-                                    n.to_isize().unwrap().try_into().unwrap()
-                                } else {
-                                    unreachable!()
-                                }
+                        let b = match self.store(a0) {
+                            Cell::Con(Constant::Number(Number::Int(n))) => {
+                                n.to_usize().unwrap()
                             }
                             _ => unreachable!(),
                         };
@@ -265,23 +259,15 @@ impl<'sym> Machine<'sym> {
                 ("$b0", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let b0: isize = self.b0.try_into().unwrap();
+                        let b0 = self.b0;
                         let constant = Constant::Number(Number::from(b0));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
                         let b0 = match self.store(a0) {
-                            Cell::Con(Constant::Number(n)) => {
-                                if n.is_integer() {
-                                    let n = n.to_isize().unwrap();
-                                    if n < 0 {
-                                        unreachable!()
-                                    }
-                                    n as usize
-                                } else {
-                                    unreachable!()
-                                }
+                            Cell::Con(Constant::Number(Number::Int(n))) => {
+                                n.to_usize().unwrap()
                             }
                             _ => unreachable!(),
                         };
@@ -403,21 +389,21 @@ impl<'sym> Machine<'sym> {
                 ("integer", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(n)) if n.is_integer() => (),
+                        Cell::Con(Constant::Number(Number::Int(_))) => (),
                         _ => self.fail = true,
                     }
                 }
                 ("rational", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(r)) if r.is_rational() => (),
+                        Cell::Con(Constant::Number(Number::Ratio(_))) => (),
                         _ => self.fail = true,
                     }
                 }
                 ("float", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(f)) if f.is_float() => (),
+                        Cell::Con(Constant::Number(Number::Float(_))) => (),
                         _ => self.fail = true,
                     }
                 }
@@ -426,17 +412,13 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
                     let n: usize = match self.store(a0) {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                let n = n.to_isize().unwrap();
-                                if n == 0 {
-                                    self.fail = true;
-                                    break;
-                                }
-                                n.try_into().unwrap()
-                            } else {
-                                unreachable!();
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            let n = n.to_usize().unwrap();
+                            if n == 0 {
+                                self.fail = true;
+                                break;
                             }
+                            n
                         }
                         _ => unreachable!(),
                     };
@@ -473,13 +455,9 @@ impl<'sym> Machine<'sym> {
                             Cell::Con(Constant::Atom(sym)) => *sym,
                             _ => unreachable!(),
                         };
-                        let arity: usize = match self.store(a2) {
-                            Cell::Con(Constant::Number(n)) => {
-                                if n.is_integer() {
-                                    n.to_isize().unwrap().try_into().unwrap()
-                                } else {
-                                    unreachable!()
-                                }
+                        let arity = match self.store(a2) {
+                            Cell::Con(Constant::Number(Number::Int(n))) => {
+                                n.to_usize().unwrap()
                             }
                             _ => unreachable!(),
                         };
@@ -519,8 +497,8 @@ impl<'sym> Machine<'sym> {
                             if self.fail {
                                 break;
                             }
-                            let arity: isize = arity.try_into().unwrap();
-                            let constant = Constant::from(arity);
+                            let constant =
+                                Constant::Number(Number::from(arity));
                             self.registers[3] = Cell::Con(constant);
                             self.unify(Addr::Reg(2), Addr::Reg(3));
                         } else {
@@ -739,13 +717,11 @@ impl<'sym> Machine<'sym> {
                 }
                 ("$atom_length", 2) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let len: isize = match *self.store(a0) {
-                        Cell::Con(Constant::Atom(sym)) => {
-                            sym.chars().count().try_into().unwrap()
-                        }
+                    let len = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(sym)) => sym.chars().count(),
                         _ => unreachable!(),
                     };
-                    let constant = Constant::Number(Number::Isize(len));
+                    let constant = Constant::Number(Number::from(len));
 
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
@@ -975,18 +951,7 @@ impl<'sym> Machine<'sym> {
                         Cell::Con(Constant::Number(n)) => n.clone(),
                         _ => unreachable!(),
                     };
-                    let n = match (n0, n1) {
-                        (Number::Isize(n0), Number::Isize(n1)) => {
-                            if let Some(n) = n0.checked_add(n1) {
-                                Number::Isize(n)
-                            } else {
-                                Number::from(
-                                    PInteger::from(n0) + PInteger::from(n1),
-                                )
-                            }
-                        }
-                        _ => unreachable!(),
-                    };
+                    let n = (n0 + n1).unwrap();
                     self.registers[3] = Cell::Con(Constant::Number(n));
                     self.unify(Addr::Reg(2), Addr::Reg(3));
                 }
@@ -1017,15 +982,6 @@ impl<'sym> Machine<'sym> {
                         _ => unreachable!(),
                     };
                     let mut vn = match n {
-                        Number::Isize(n) => {
-                            let l = (n % 26) as u8;
-                            let n = n / 26;
-                            if n == 0 {
-                                format!("{}", (b'A' + l) as char)
-                            } else {
-                                format!("{}{}", (b'A' + l) as char, n)
-                            }
-                        }
                         Number::Int(n) => {
                             let n26 = PInteger::from(26);
                             let l = (&*n % n26.clone()).to_u8().unwrap();
@@ -1054,12 +1010,8 @@ impl<'sym> Machine<'sym> {
                 ("$halt", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let code = match self.store(a0) {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().unwrap()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_i32().unwrap()
                         }
                         _ => unreachable!(),
                     };
@@ -1075,16 +1027,12 @@ impl<'sym> Machine<'sym> {
                     let a1 = self.deref(Addr::Reg(1));
                     let a2 = self.deref(Addr::Reg(2));
                     let priority = match self.store(a0) {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize().unwrap()
                         }
                         _ => unreachable!(),
                     };
-                    let priority = if priority >= 0 && priority <= 1200 {
+                    let priority = if priority <= 1200 {
                         priority as Priority
                     } else {
                         unreachable!()
@@ -1120,23 +1068,15 @@ impl<'sym> Machine<'sym> {
                 ("$block", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let block: isize = self.block.try_into().unwrap();
+                        let block = self.block;
                         let constant = Constant::Number(Number::from(block));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
                         let block = match self.store(a0) {
-                            Cell::Con(Constant::Number(n)) => {
-                                if n.is_integer() {
-                                    let n = n.to_isize().unwrap();
-                                    if n < 0 {
-                                        unreachable!()
-                                    }
-                                    n as usize
-                                } else {
-                                    unreachable!()
-                                }
+                            Cell::Con(Constant::Number(Number::Int(n))) => {
+                                n.to_usize().unwrap()
                             }
                             _ => unreachable!(),
                         };
@@ -1207,13 +1147,9 @@ impl<'sym> Machine<'sym> {
                 ("$erase_ball", 0) => self.ball.clear(),
                 ("$clean_block", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let old_b = match *self.store(a0) {
-                        Cell::Con(Constant::Number(ref n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().unwrap()
-                            } else {
-                                unreachable!()
-                            }
+                    let old_b = match self.store(a0) {
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize().unwrap()
                         }
                         _ => unreachable!(),
                     };
@@ -1227,11 +1163,11 @@ impl<'sym> Machine<'sym> {
                 // Control.
                 (";", 2) if self.code(&pi).is_some() => {
                     // Intercept (;)/2
-                    let b0 = self.b0.try_into().unwrap();
+                    let b0 = self.b0;
                     // Increase the number of argument to store B0.
                     self.noa = 3;
                     self.registers[2] =
-                        Cell::Con(Constant::Number(Number::Isize(b0)));
+                        Cell::Con(Constant::Number(Number::from(b0)));
                     // BlockCut
                     self.b0 = self.b;
                     self.p = self.code(&pi).unwrap();
@@ -1246,8 +1182,7 @@ impl<'sym> Machine<'sym> {
                         Cell::Con(Constant::Atom(sym))
                     };
                     let c1 = Cell::Con(Constant::Atom(sym));
-                    let c2 =
-                        Cell::Con(Constant::Number(Number::Isize(arity as _)));
+                    let c2 = Cell::Con(Constant::Number(Number::from(arity)));
                     let str0 = {
                         let sym = self.interner.intern_str("/");
                         Cell::Fn(clause::Pi(sym, 2))

@@ -175,6 +175,20 @@ impl PRational {
     }
 }
 
+impl From<PRational> for (PInteger, PInteger) {
+    #[cfg(feature = "num_wrapper")]
+    fn from(r: PRational) -> (PInteger, PInteger) {
+        let (numer, denom) = r.0.into();
+        (PInteger(numer), PInteger(denom))
+    }
+
+    #[cfg(feature = "rug_wrapper")]
+    fn from(r: PRational) -> (PInteger, PInteger) {
+        let (numer, denom) = r.0.into_numer_denom();
+        (PInteger(numer), PInteger(denom))
+    }
+}
+
 impl<T> From<T> for PRational
 where
     PInteger: From<T>,

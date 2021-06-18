@@ -469,9 +469,9 @@ impl<'sym> Machine<'sym> {
                         self.stack[idx].cell().unwrap()
                     }
                 };
-                let b0: usize = match cell {
-                    machine::Cell::Con(Constant::Number(Number::Isize(n))) => {
-                        (*n).try_into().unwrap()
+                let b0 = match cell {
+                    machine::Cell::Con(Constant::Number(Number::Int(n))) => {
+                        n.to_usize().unwrap()
                     }
                     _ => unreachable!(),
                 };
@@ -487,8 +487,8 @@ impl<'sym> Machine<'sym> {
                     }
                 };
                 let b0 = match cell {
-                    machine::Cell::Con(Constant::Number(Number::Isize(n))) => {
-                        (*n).try_into().unwrap()
+                    machine::Cell::Con(Constant::Number(Number::Int(n))) => {
+                        n.to_usize().unwrap()
                     }
                     _ => unreachable!(),
                 };

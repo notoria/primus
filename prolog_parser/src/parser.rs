@@ -1,4 +1,4 @@
-use prolog_number::{Number, OrderedFloat, PInteger};
+use prolog_number::{Number, OrderedFloat};
 
 use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, *};
 use crate::interner::{Interner, Sym};
@@ -1147,13 +1147,6 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
     fn shift_token(&mut self, token: Token<'sym>) -> Result<(), ParserError> {
         let negator = |n: Number| -> Number {
             match n {
-                Number::Isize(n) => {
-                    if let Some(n0) = n.checked_neg() {
-                        Number::Isize(n0)
-                    } else {
-                        Number::from(-PInteger::from(n))
-                    }
-                }
                 Number::Int(n) => Number::from(-Rc::try_unwrap(n).unwrap()),
                 Number::Ratio(r) => {
                     Number::Ratio(Rc::new(-Rc::try_unwrap(r).unwrap()))

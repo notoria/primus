@@ -1,4 +1,6 @@
-use std::convert::{TryFrom, TryInto};
+#[cfg(feature = "rug_wrapper")]
+use std::convert::TryInto;
+use std::convert::TryFrom;
 use std::fmt;
 use std::fmt::{Debug, Display};
 use std::ops::{Add, Div, Mul, Rem, Sub};
@@ -87,14 +89,38 @@ impl PInteger {
 
     #[cfg(feature = "num_wrapper")]
     #[inline]
-    pub fn bits(&self) -> u32 {
-        self.0.bits().try_into().unwrap()
+    pub fn bits(&self) -> u64 {
+        self.0.bits()
     }
 
     #[cfg(feature = "rug_wrapper")]
     #[inline]
-    pub fn bits(&self) -> u32 {
-        self.0.significant_bits()
+    pub fn bits(&self) -> u64 {
+        self.0.significant_bits() as u64
+    }
+
+    #[cfg(feature = "num_wrapper")]
+    #[inline]
+    pub fn bit(&self, bit: u64) -> bool {
+        self.0.bit(bit)
+    }
+
+    #[cfg(feature = "rug_wrapper")]
+    #[inline]
+    pub fn bit(&self, bit: u64) -> bool {
+        self.0.get_bit(bit.try_into().unwrap())
+    }
+
+    #[cfg(feature = "num_wrapper")]
+    #[inline]
+    pub fn set_bit(&mut self, bit: u64, value: bool) {
+        self.0.set_bit(bit, value)
+    }
+
+    #[cfg(feature = "rug_wrapper")]
+    #[inline]
+    pub fn set_bit(&mut self, bit: u64, value: bool) {
+        let _ = self.0.set_bit(bit.try_into().unwrap(), value);
     }
 
     #[cfg(feature = "num_wrapper")]
@@ -215,6 +241,21 @@ impl PInteger {
 
         PInteger(self.0.pow(exponent))
     }
+
+    #[cfg(feature = "num_wrapper")]
+    #[inline]
+    pub fn count_ones(&self) -> Option<u64> {
+        Some(self.0.magnitude().count_ones())
+    }
+
+    #[cfg(feature = "rug_wrapper")]
+    #[inline]
+    pub fn count_ones(&self) -> Option<u64> {
+        match self.0.count_ones() {
+            Some(count) => Some(count as u64),
+            None => None,
+        }
+    }
 }
 
 impl FromStr for PInteger {
@@ -241,16 +282,25 @@ impl_to_all!(PInteger, to_u8:u8 to_u16:u16 to_u32:u32 to_u64:u64 to_usize:usize)
 impl PInteger {
     #[inline]
     pub fn to_f32(&self) -> Option<f32> {
-        use crate::PRational;
-
-        PRational::from(self.clone()).to_f32()
+        self.0.to_f32()
     }
 
     #[inline]
     pub fn to_f64(&self) -> Option<f64> {
-        use crate::PRational;
+        self.0.to_f64()
+    }
+}
 
-        PRational::from(self.clone()).to_f64()
+#[cfg(feature = "rug_wrapper")]
+impl PInteger {
+    #[inline]
+    pub fn to_f32(&self) -> Option<f32> {
+        Some(self.0.to_f32())
+    }
+
+    #[inline]
+    pub fn to_f64(&self) -> Option<f64> {
+        Some(self.0.to_f64())
     }
 }
 

@@ -1,3 +1,4 @@
+use prolog_number::Number;
 use prolog_parser::Constant;
 use prolog_parser::{ast, Parser, Term};
 
@@ -8,7 +9,7 @@ use crate::instructions::Instr;
 use crate::machine::{Addr, Cell, Machine};
 use crate::stream::Mode;
 
-use std::convert::{TryFrom, TryInto};
+use std::convert::TryFrom;
 
 impl<'sym> Machine<'sym> {
     pub(super) fn compile(&mut self) {
@@ -21,12 +22,8 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(n)) => {
-                            if n.is_integer() {
-                                n.to_isize().unwrap().try_into().ok()
-                            } else {
-                                unreachable!()
-                            }
+                        Cell::Con(Constant::Number(Number::Int(n))) => {
+                            n.to_usize()
                         }
                         _ => unreachable!(),
                     },
