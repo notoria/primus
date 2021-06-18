@@ -451,34 +451,36 @@ impl<'sym> Machine<'sym> {
                             }
                             _ => unreachable!(),
                         };
-                        if sym == "." && arity == 2 {
-                            let h = self.h;
+                        let h = self.h;
+                        if arity == 0 {
+                            self.registers[3] = Cell::Con(Constant::Atom(sym));
+                        } else if sym == "." && arity == 2 {
                             // SetValue
                             self.heap.push(Cell::Ref(Addr::Heap(h)));
                             self.heap.push(Cell::Ref(Addr::Heap(h + 1)));
                             self.h += 2;
                             // PutList
                             self.registers[3] = Cell::Lis(h);
-
-                            self.unify(Addr::Reg(3), a0);
                         } else {
+                            debug_assert!(arity > 0);
                             // PutStructure
-                            let h = self.h;
-                            let addr = Addr::Heap(h);
                             self.heap.push(Cell::Str(h + 1));
                             let pi0 = clause::Pi(sym, arity);
                             self.heap.push(Cell::Fn(pi0));
                             self.h += 2;
                             // SetVoid
-                            let h = self.h;
-                            for i in 0..arity {
-                                let c = Cell::Ref(Addr::Heap(h + i));
-                                self.heap.push(c);
+                            {
+                                let h = self.h;
+                                for i in 0..arity {
+                                    let c = Cell::Ref(Addr::Heap(h + i));
+                                    self.heap.push(c);
+                                }
+                                self.h += arity;
                             }
-                            self.h += arity;
 
-                            self.unify(addr, a0);
+                            self.registers[3] = Cell::Str(h + 1);
                         }
+                        self.unify(a0, Addr::Reg(3));
                     } else if let Cell::Str(a) = *self.store(a0) {
                         if let Cell::Fn(clause::Pi(sym, arity)) = self.heap[a] {
                             let constant = Constant::Atom(sym);
@@ -507,20 +509,22 @@ impl<'sym> Machine<'sym> {
                         let constant = Constant::from(arity);
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
-                    } else {
-                        self.unify(Addr::Reg(1), Addr::Reg(0));
+                    } else if let Cell::Con(_) = self.store(a0) {
+                        self.unify(Addr::Reg(0), Addr::Reg(1));
                         if self.fail {
                             break;
                         }
                         let constant = Constant::Number(Number::from(0));
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
+                    } else {
+                        unreachable!()
                     }
                 }
                 ("$univ", 2) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let a1 = self.deref(Addr::Reg(1));
                     if self.is_unbound(a0) {
+                        let a1 = self.deref(Addr::Reg(1));
                         let (sym, mut a) = match *self.store(a1) {
                             Cell::Lis(a) => match self.heap[a] {
                                 Cell::Con(Constant::Atom(sym)) => (sym, a),
@@ -542,20 +546,20 @@ impl<'sym> Machine<'sym> {
                             addrs.push(self.deref(Addr::Heap(a)));
                         }
                         let arity = addrs.len();
-                        if sym == "." && arity == 2 {
-                            let h = self.h;
+                        let h = self.h;
+                        if arity == 0 {
+                            self.registers[2] = Cell::Con(Constant::Atom(sym));
+                        } else if sym == "." && arity == 2 {
                             self.heap.push(Cell::Ref(addrs[0])); // SetValue
                             self.heap.push(Cell::Ref(addrs[1])); // SetValue
                             self.h += 2;
-                            self.registers[3] = Cell::Lis(h);
 
-                            self.unify(Addr::Reg(3), a0);
+                            self.registers[2] = Cell::Lis(h);
                         } else {
-                            // PutStructure
-                            let h = self.h;
-                            let addr = Addr::Heap(h);
-                            self.heap.push(Cell::Str(h + 1));
+                            debug_assert!(arity > 0);
                             let pi0 = clause::Pi(sym, arity);
+                            // PutStructure
+                            self.heap.push(Cell::Str(h + 1));
                             self.heap.push(Cell::Fn(pi0));
                             self.h += 2;
                             // PutValue
@@ -564,8 +568,9 @@ impl<'sym> Machine<'sym> {
                             }
                             self.h += arity;
 
-                            self.unify(addr, a0);
+                            self.registers[2] = Cell::Str(h + 1);
                         }
+                        self.unify(a0, Addr::Reg(2));
                     } else if let Cell::Str(a) = *self.store(a0) {
                         let (sym, arity) =
                             if let Cell::Fn(ref pi) = self.heap[a] {
@@ -586,6 +591,7 @@ impl<'sym> Machine<'sym> {
                             self.heap.push(Cell::Ref(addr));
                             self.heap.push(list);
                             self.h += 2;
+
                             list = Cell::Lis(h);
                         }
                         let constant = Constant::Atom(sym);
@@ -598,30 +604,30 @@ impl<'sym> Machine<'sym> {
                         // PutList
                         self.registers[2] = list;
 
-                        self.unify(Addr::Reg(2), a1);
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else if let Cell::Lis(a) = *self.store(a0) {
                         let sym = self.interner.intern_str(".");
-                        let arity = 2;
-
-                        let h = self.h;
-                        // [X] =.. [., X, []]
-                        self.heap.push(Cell::Ref(Addr::Heap(a + 1)));
+                        let cells = vec![
+                            Cell::Con(Constant::Atom(sym)),
+                            Cell::Ref(Addr::Heap(a)),
+                            Cell::Ref(Addr::Heap(a + 1)),
+                        ];
                         let constant = {
                             let sym = self.interner.intern_str("[]");
                             Constant::Atom(sym)
                         };
-                        self.heap.push(Cell::Con(constant));
-                        self.heap.push(Cell::Ref(Addr::Heap(a)));
-                        self.heap.push(Cell::Lis(h + 2 * 0));
-                        self.heap.push(Cell::Con(Constant::Atom(sym)));
-                        self.heap.push(Cell::Lis(h + 2 * 1));
-                        self.h += 2 * (arity + 1);
-                        debug_assert!(self.h == self.heap.len());
+                        let mut list = Cell::Con(constant);
+                        for cell in cells.into_iter().rev() {
+                            let h = self.h;
+                            self.heap.push(cell);
+                            self.heap.push(list);
+                            self.h += 2;
 
-                        // PutList
-                        self.registers[2] = Cell::Lis(h + 2 * arity);
+                            list = Cell::Lis(h);
+                        }
 
-                        self.unify(Addr::Reg(2), a1);
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else {
                         let constant = {
                             let sym = self.interner.intern_str("[]");
@@ -739,7 +745,6 @@ impl<'sym> Machine<'sym> {
                         list = Cell::Lis(h);
 
                         self.registers[2] = list;
-                        self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else {
                         let s = format!("\\x{:x}\\", c as u32);
                         let mut list = {
@@ -760,8 +765,8 @@ impl<'sym> Machine<'sym> {
                         }
 
                         self.registers[2] = list;
-                        self.unify(Addr::Reg(1), Addr::Reg(2));
                     }
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 // Char type.
                 ("$char_type", 2) => {
