@@ -63,14 +63,14 @@ impl<'sym> From<QueryInstruction<'sym>> for Instr<'sym> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum ChoiceInstruction {
     TryMeElse(usize),
     RetryMeElse(usize),
     TrustMe,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum ControlInstruction<'sym> {
     Call(clause::Pi<'sym>),
     Proceed,
@@ -79,7 +79,7 @@ pub enum ControlInstruction<'sym> {
     Execute(clause::Pi<'sym>),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub enum CutInstruction {
     BlockCut,
     NeckCut,
@@ -259,11 +259,20 @@ impl<'sym> Machine<'sym> {
                 // The entire machine needs to be mutable when executing a
                 // call instruction. A call instruction should be able to
                 // change the entire machine even `codes`.
-                Some(instr) => instr.clone(),
+                Some(instr) => instr,
                 None => {
                     // No more instruction.
                     break;
                 }
+            };
+            // let instr = instr.clone(); // Slower.
+            // TODO: Investigate this.
+            let instr = match instr {
+                Instr::Fact(instr) => Instr::Fact(instr.clone()),
+                Instr::Query(instr) => Instr::Query(instr.clone()),
+                Instr::Choice(instr) => Instr::Choice(*instr),
+                Instr::Control(instr) => Instr::Control(*instr),
+                Instr::Cut(instr) => Instr::Cut(*instr),
             };
             // eprintln!("Instr: {:?} {:?}", self.p, instr);
             match instr {
@@ -306,17 +315,18 @@ impl<'sym> Machine<'sym> {
                 let b = self.stack.len();
                 self.stack.push(stack::Cell::Num(self.noa));
                 let n = self.noa;
-                for i in 0..n {
-                    self.stack
-                        .push(stack::Cell::Cell(self.registers[i].clone()));
-                }
-                self.stack.push(stack::Cell::Num(self.e));
-                self.stack.push(stack::Cell::Num(self.cp));
-                self.stack.push(stack::Cell::Num(self.b));
-                self.stack.push(stack::Cell::Num(self.p + l));
-                self.stack.push(stack::Cell::Num(self.tr));
-                self.stack.push(stack::Cell::Num(self.h));
-                self.stack.push(stack::Cell::Num(self.b0));
+                self.stack.extend(
+                    self.registers[..n].iter().cloned().map(stack::Cell::Cell),
+                );
+                self.stack.extend_from_slice(&[
+                    stack::Cell::Num(self.e),
+                    stack::Cell::Num(self.cp),
+                    stack::Cell::Num(self.b),
+                    stack::Cell::Num(self.p + l),
+                    stack::Cell::Num(self.tr),
+                    stack::Cell::Num(self.h),
+                    stack::Cell::Num(self.b0),
+                ]);
                 self.b = b;
                 self.hb = self.h;
             }
@@ -324,10 +334,10 @@ impl<'sym> Machine<'sym> {
                 let b = self.b;
                 let e = self.e;
                 let n = self.stack[b].num().unwrap();
-                for i in 0..n {
-                    self.registers[i] =
-                        self.stack[b + 1 + i].cell().unwrap().clone();
-                }
+                self.registers[..n]
+                    .iter_mut()
+                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
                 *self.stack[b + n + 4].num_mut().unwrap() = self.p + l;
@@ -346,10 +356,10 @@ impl<'sym> Machine<'sym> {
             ChoiceInstruction::TrustMe => {
                 let b = self.b;
                 let n = self.stack[b].num().unwrap();
-                for i in 0..n {
-                    self.registers[i] =
-                        self.stack[b + 1 + i].cell().unwrap().clone();
-                }
+                self.registers[..n]
+                    .iter_mut()
+                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
                 let tr = self.stack[b + n + 5].num().unwrap();
@@ -392,13 +402,16 @@ impl<'sym> Machine<'sym> {
                 }
                 self.stack.push(stack::Cell::E);
                 let e = self.stack.len();
-                self.stack.push(stack::Cell::Num(self.e));
-                self.stack.push(stack::Cell::Num(self.cp));
-                self.stack.push(stack::Cell::Num(n));
-                for i in 0..n {
-                    let addr = machine::Cell::Ref(Addr::Stack(e + 3 + i));
-                    self.stack.push(stack::Cell::Cell(addr));
-                }
+                self.stack.extend_from_slice(&[
+                    stack::Cell::Num(self.e),
+                    stack::Cell::Num(self.cp),
+                    stack::Cell::Num(n),
+                ]);
+                self.stack.extend((0..n).map(|i| {
+                    stack::Cell::Cell(machine::Cell::Ref(Addr::Stack(
+                        e + 3 + i,
+                    )))
+                }));
                 self.e = e;
                 self.p += 1;
             }
