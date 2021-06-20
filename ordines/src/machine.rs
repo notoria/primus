@@ -9,7 +9,9 @@ use crate::instructions::Instr;
 use crate::stack;
 use crate::stream::Stream;
 
+use std::cell::UnsafeCell;
 use std::collections::HashMap;
+use std::fmt;
 use std::mem;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicBool;
@@ -62,8 +64,9 @@ pub struct Flags {
     pub lexer: LexerFlags,
 }
 
-#[derive(Debug, Clone)]
 pub struct Machine<'sym> {
+    // TODO: Verify the correctness of this.
+    pub boxed_interner: UnsafeCell<Box<Interner<'sym>>>,
     pub interner: &'sym Interner<'sym>,
     pub flags: Flags,
     pub ops: Ops<'sym>,
@@ -106,8 +109,54 @@ pub struct Machine<'sym> {
     pub interrupt: Arc<AtomicBool>,
 }
 
+impl<'sym> fmt::Debug for Machine<'sym> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut ds = f.debug_struct("Machine");
+        ds // .field("boxed_interner", &self.boxed_interner)
+            .field("interner", &self.interner)
+            .field("flags", &self.flags)
+            .field("ops", &self.ops)
+            .field("codes", &self.codes)
+            .field("pi_code", &self.pi_code)
+            .field("h", &self.h)
+            .field("s", &self.s)
+            .field("p", &self.p)
+            .field("cp", &self.cp)
+            .field("e", &self.e)
+            .field("b", &self.b)
+            .field("tr", &self.tr)
+            .field("hb", &self.hb)
+            .field("b0", &self.b0)
+            .field("fail", &self.fail)
+            .field("noa", &self.noa)
+            .field("block", &self.block)
+            .field("ball", &self.ball)
+            .field("streams", &self.streams)
+            .field("alias_stream", &self.alias_stream)
+            .field("user_input", &self.user_input)
+            .field("user_output", &self.user_output)
+            .field("user_error", &self.user_error)
+            .field("heap", &self.heap)
+            .field("mode", &self.mode)
+            .field("registers", &self.registers)
+            .field("stack", &self.stack)
+            .field("trail", &self.trail);
+        // #[cfg(not(target_arch = "wasm32"))]
+        // .field("interrupt", &self.interrupt)
+        // .finish()
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            ds.field("interrupt", &self.interrupt).finish()
+        }
+        #[cfg(target_arch = "wasm32")]
+        ds.finish()
+    }
+}
+
 impl<'sym> Machine<'sym> {
-    pub fn new(interner: &'sym Interner<'sym>) -> Machine<'sym> {
+    pub fn new() -> Machine<'sym> {
+        let boxed_interner = UnsafeCell::new(Box::new(Interner::new()));
+        let interner = unsafe { &*boxed_interner.get() };
         let mut ops = ops::default_ops(interner);
         let sym = interner.intern_str("?-");
         ops.insert((sym, Fixity::Pre), (1200, Specifier::FX));
@@ -127,6 +176,7 @@ impl<'sym> Machine<'sym> {
         alias_stream.insert("user_output", 1);
         alias_stream.insert("user_error", 2);
         Machine {
+            boxed_interner,
             interner,
             flags: Flags::default(),
             ops,

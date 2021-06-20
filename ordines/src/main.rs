@@ -19,8 +19,7 @@ use crate::instructions::Instr;
 use crate::machine::{Code, Machine};
 
 use prolog_parser::ast;
-use prolog_parser::Parser;
-use prolog_parser::{Interner, Term};
+use prolog_parser::{Parser, Term};
 
 use std::convert::TryFrom;
 use std::env;
@@ -29,8 +28,7 @@ use std::io::{Cursor, Read};
 
 fn main() {
     let args: Vec<_> = env::args().collect();
-    let interner = Interner::new();
-    let mut m = Machine::new(&interner);
+    let mut m = Machine::new();
     #[cfg(not(target_arch = "wasm32"))]
     signal_hook::flag::register(
         signal_hook::consts::SIGINT,
@@ -189,7 +187,7 @@ fn main() {
     loop {
         let clause = {
             let mut parser =
-                Parser::new(&interner, &mut stream, m.flags.lexer, &m.ops);
+                Parser::new(m.interner, &mut stream, m.flags.lexer, &m.ops);
             let term = match parser.read_term() {
                 Ok(term) => term,
                 Err(ast::ParserError::UnexpectedEof) => break,
