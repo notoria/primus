@@ -3,7 +3,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use crossterm::terminal;
 use prolog_number::Number;
-use prolog_parser::{ast, Parser, Sym, Term};
+use prolog_parser::{ast, Parser, Term};
 use prolog_parser::{Atom, CodePoints, Constant};
 
 use crate::clause;
@@ -20,7 +20,7 @@ use std::io;
 use std::io::{Read, Write};
 use std::rc::Rc;
 
-impl<'sym> Machine<'sym> {
+impl Machine {
     pub(super) fn stream_mode(&mut self) {
         let a0 = self.deref(Addr::Reg(0));
         let stream_id: Option<usize> = match *self.store(a0) {
@@ -31,16 +31,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            (*n).to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -51,14 +52,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -71,16 +72,16 @@ impl<'sym> Machine<'sym> {
         };
         let constant = match stream.mode() {
             Mode::Read => {
-                let sym = self.interner.intern_str("read");
-                Constant::Atom(sym)
+                let atom = Atom::from("read");
+                Constant::Atom(atom)
             }
             Mode::Write(false) => {
-                let sym = self.interner.intern_str("write");
-                Constant::Atom(sym)
+                let atom = Atom::from("write");
+                Constant::Atom(atom)
             }
             Mode::Write(true) => {
-                let sym = self.interner.intern_str("append");
-                Constant::Atom(sym)
+                let atom = Atom::from("append");
+                Constant::Atom(atom)
             }
         };
 
@@ -98,59 +99,59 @@ impl<'sym> Machine<'sym> {
         let a5 = self.deref(Addr::Reg(5));
         // let a6 = self.deref(Addr::Reg(6));
         // let a7 = self.deref(Addr::Reg(7));
-        let path = match *self.store(a0) {
-            Cell::Con(Constant::Atom(sym)) => sym,
+        let path = match self.store(a0) {
+            Cell::Con(Constant::Atom(atom)) => atom.clone(),
             _ => unreachable!(),
         };
-        let mode = match *self.store(a1) {
-            Cell::Con(Constant::Atom(sym)) => sym,
+        let mode = match self.store(a1) {
+            Cell::Con(Constant::Atom(atom)) => atom,
             _ => unreachable!(),
         };
-        let mode = match mode {
+        let mode = match &**mode {
             "read" => Mode::Read,
             "write" => Mode::Write(false),
             "append" => Mode::Write(true),
             _ => unreachable!(),
         };
-        let ty = match *self.store(a2) {
-            Cell::Con(Constant::Atom(sym)) => Some(sym),
+        let ty = match self.store(a2) {
+            Cell::Con(Constant::Atom(atom)) => Some(atom),
             _ => None,
         };
         let ty = match ty {
             None => StreamTy::Text,
-            Some(ty) => match ty {
+            Some(ty) => match &**ty {
                 "text" => StreamTy::Text,
                 "binary" => StreamTy::Binary,
                 _ => unreachable!(),
             },
         };
-        let reposition = match *self.store(a3) {
-            Cell::Con(Constant::Atom(sym)) => Some(sym),
+        let reposition = match self.store(a3) {
+            Cell::Con(Constant::Atom(atom)) => Some(atom),
             _ => None,
         };
         let reposition = match reposition {
             None => false,
-            Some(reposition) => match reposition {
+            Some(reposition) => match &**reposition {
                 "true" => true,
                 "false" => false,
                 _ => unreachable!(),
             },
         };
-        let eof_action = match *self.store(a4) {
-            Cell::Con(Constant::Atom(sym)) => Some(sym),
+        let eof_action = match self.store(a4) {
+            Cell::Con(Constant::Atom(atom)) => Some(atom),
             _ => None,
         };
         let eof_action = match eof_action {
             None => EofAction::EofCode,
-            Some(eof_action) => match eof_action {
+            Some(eof_action) => match &**eof_action {
                 "error" => EofAction::Error,
                 "eof_code" => EofAction::EofCode,
                 "reset" => EofAction::Reset,
                 _ => unreachable!(),
             },
         };
-        let alias = match *self.store(a5) {
-            Cell::Con(Constant::Atom(sym)) => Some(sym),
+        let alias = match self.store(a5) {
+            Cell::Con(Constant::Atom(atom)) => Some(atom.clone()),
             _ => None,
         };
         let mut file = OpenOptions::new();
@@ -159,17 +160,17 @@ impl<'sym> Machine<'sym> {
             Mode::Write(true) => file.append(true),
             Mode::Write(false) => file.write(true),
         };
-        match fs::metadata(path) {
+        match fs::metadata(&*path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
-                    let err_sym = self.interner.intern_str("err");
+                    let err_atom = Atom::from("err");
                     let constant = {
-                        let sym = self.interner.intern_str("not_a_file");
-                        Constant::Atom(sym)
+                        let atom = Atom::from("not_a_file");
+                        Constant::Atom(atom)
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                    self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                     self.h += 2;
 
                     self.heap.push(Cell::Con(constant));
@@ -182,14 +183,14 @@ impl<'sym> Machine<'sym> {
                 if let Mode::Write(_) = mode {
                     let permissions = metadata.permissions();
                     if permissions.readonly() {
-                        let err_sym = self.interner.intern_str("err");
+                        let err_atom = Atom::from("err");
                         let constant = {
-                            let sym = self.interner.intern_str("readonly");
-                            Constant::Atom(sym)
+                            let atom = Atom::from("readonly");
+                            Constant::Atom(atom)
                         };
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                        self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -202,14 +203,14 @@ impl<'sym> Machine<'sym> {
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -221,13 +222,13 @@ impl<'sym> Machine<'sym> {
             }
             Err(e) => panic!("fs::metadata: {:?}", e),
         }
-        match file.open(path) {
+        match file.open(&*path) {
             Ok(file) => {
                 //*
                 let file = Rc::new(RefCell::new(file));
                 let file = stream::File {
                     inner: file,
-                    name: String::from(path),
+                    name: String::from(&*path),
                     mode,
                     ty,
                     reposition,
@@ -243,25 +244,24 @@ impl<'sym> Machine<'sym> {
                 file.eof_action = eof_action;
                 // */
                 let stream = Stream::File(file);
-                let mut stream_id = 0;
+                let mut id = 0;
                 loop {
-                    if self.streams.get(&stream_id).is_none() {
-                        self.streams.insert(stream_id, stream);
+                    if self.streams.get(&id).is_none() {
+                        self.streams.insert(id, stream);
                         break;
                     } else {
-                        stream_id += 1;
+                        id += 1;
                     }
                 }
                 if let Some(alias) = alias {
-                    self.alias_stream.insert(alias, stream_id);
+                    self.alias_stream.insert(String::from(&*alias), id);
                 }
-                let id: isize = stream_id.try_into().unwrap();
-                let constant = Constant::Number(Number::from(id));
+                let constant = Constant::from(Number::from(id));
 
-                let stream_sym = self.interner.intern_str("stream");
+                let stream_atom = Atom::from("stream");
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(stream_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(stream_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -271,14 +271,14 @@ impl<'sym> Machine<'sym> {
                 self.unify(Addr::Reg(6), Addr::Reg(7));
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -288,14 +288,14 @@ impl<'sym> Machine<'sym> {
                 self.unify(Addr::Reg(6), Addr::Reg(7));
             }
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -321,16 +321,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -341,14 +342,14 @@ impl<'sym> Machine<'sym> {
         let mut stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -363,14 +364,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Read => (),
             Mode::Write(_) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -435,10 +436,10 @@ impl<'sym> Machine<'sym> {
                             if key == ctrl_c {
                                 #[cfg(not(target_arch = "wasm32"))]
                                 {
-                                    let sym = self
-                                        .interner
-                                        .intern_str("get_single_char");
-                                    self.interruption_error(clause::Pi(sym, 1));
+                                    let atom = Atom::from("get_single_char");
+                                    self.interruption_error(clause::Pi(
+                                        atom, 1,
+                                    ));
                                     return;
                                 }
                                 #[cfg(target_arch = "wasm32")]
@@ -471,14 +472,14 @@ impl<'sym> Machine<'sym> {
             .update_end_of_stream();
         match c {
             Some(Ok(c)) => {
-                let ok_sym = self.interner.intern_str("ok");
+                let ok_atom = Atom::from("ok");
                 let constant = {
-                    let sym = self.interner.intern(Atom::from(c));
-                    Constant::Atom(sym)
+                    let atom = Atom::from(String::from(c));
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -491,14 +492,14 @@ impl<'sym> Machine<'sym> {
             Some(Err(e)) => panic!("{:?}", e),
             // TODO: FIXME.
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("interrupt");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("interrupt");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -520,16 +521,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -540,14 +542,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -561,14 +563,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Read => (),
             Mode::Write(_) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -586,14 +588,14 @@ impl<'sym> Machine<'sym> {
                 EndOfStream::Not => (),
                 EndOfStream::At => {
                     stream.set_end_of_stream(EndOfStream::Past);
-                    let ok_sym = self.interner.intern_str("ok");
+                    let ok_atom = Atom::from("ok");
                     let constant = {
-                        let sym = self.interner.intern_str("end_of_file");
-                        Constant::Atom(sym)
+                        let atom = Atom::from("end_of_file");
+                        Constant::Atom(atom)
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                    self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                     self.h += 2;
 
                     self.heap.push(Cell::Con(constant));
@@ -605,15 +607,14 @@ impl<'sym> Machine<'sym> {
                 }
                 EndOfStream::Past => match stream.eof_action() {
                     EofAction::Error => {
-                        let err_sym = self.interner.intern_str("err");
+                        let err_atom = Atom::from("err");
                         let constant = {
-                            let sym =
-                                self.interner.intern_str("past_end_of_stream");
-                            Constant::Atom(sym)
+                            let atom = Atom::from("past_end_of_stream");
+                            Constant::Atom(atom)
                         };
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                        self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -624,14 +625,14 @@ impl<'sym> Machine<'sym> {
                         break;
                     }
                     EofAction::EofCode => {
-                        let ok_sym = self.interner.intern_str("ok");
+                        let ok_atom = Atom::from("ok");
                         let constant = {
-                            let sym = self.interner.intern_str("end_of_file");
-                            Constant::Atom(sym)
+                            let atom = Atom::from("end_of_file");
+                            Constant::Atom(atom)
                         };
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                        self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -655,15 +656,15 @@ impl<'sym> Machine<'sym> {
                         .get_mut(&stream_id)
                         .unwrap()
                         .update_end_of_stream();
-                    let ok_sym = self.interner.intern_str("ok");
+                    let ok_atom = Atom::from("ok");
                     let constant = {
                         let c = c.unwrap(); // FIXME: Handle the `Err`or.
-                        let sym = self.interner.intern(Atom::from(c));
-                        Constant::Atom(sym)
+                        let atom = Atom::from(String::from(c));
+                        Constant::Atom(atom)
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                    self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                     self.h += 2;
 
                     self.heap.push(Cell::Con(constant));
@@ -694,16 +695,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -714,14 +716,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -735,14 +737,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Read => (),
             Mode::Write(_) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -760,14 +762,14 @@ impl<'sym> Machine<'sym> {
                 EndOfStream::Not => (),
                 EndOfStream::At => {
                     stream.set_end_of_stream(EndOfStream::Past);
-                    let ok_sym = self.interner.intern_str("ok");
+                    let ok_atom = Atom::from("ok");
                     let constant = {
-                        let sym = self.interner.intern_str("end_of_file");
-                        Constant::Atom(sym)
+                        let atom = Atom::from("end_of_file");
+                        Constant::Atom(atom)
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                    self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                     self.h += 2;
 
                     self.heap.push(Cell::Con(constant));
@@ -779,15 +781,14 @@ impl<'sym> Machine<'sym> {
                 }
                 EndOfStream::Past => match stream.eof_action() {
                     EofAction::Error => {
-                        let err_sym = self.interner.intern_str("err");
+                        let err_atom = Atom::from("err");
                         let constant = {
-                            let sym =
-                                self.interner.intern_str("past_end_of_stream");
-                            Constant::Atom(sym)
+                            let atom = Atom::from("past_end_of_stream");
+                            Constant::Atom(atom)
                         };
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                        self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -798,14 +799,14 @@ impl<'sym> Machine<'sym> {
                         break;
                     }
                     EofAction::EofCode => {
-                        let ok_sym = self.interner.intern_str("ok");
+                        let ok_atom = Atom::from("ok");
                         let constant = {
-                            let sym = self.interner.intern_str("end_of_file");
-                            Constant::Atom(sym)
+                            let atom = Atom::from("end_of_file");
+                            Constant::Atom(atom)
                         };
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                        self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -829,15 +830,15 @@ impl<'sym> Machine<'sym> {
                         .get_mut(&stream_id)
                         .unwrap()
                         .update_end_of_stream();
-                    let ok_sym = self.interner.intern_str("ok");
+                    let ok_atom = Atom::from("ok");
                     let constant = {
                         let b = b.unwrap(); // FIXME: Handle the `Err`or.
                         let b: usize = b.try_into().unwrap();
-                        Constant::Number(Number::from(b))
+                        Constant::from(Number::from(b))
                     };
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                    self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                     self.h += 2;
 
                     self.heap.push(Cell::Con(constant));
@@ -868,16 +869,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -888,14 +890,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -909,14 +911,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Read => (),
             Mode::Write(_) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -929,20 +931,19 @@ impl<'sym> Machine<'sym> {
         }
         let term = {
             let mut stream = ast::parsing_stream(stream).unwrap();
-            Parser::new(self.interner, &mut stream, self.flags.lexer, &self.ops)
-                .read_term()
+            Parser::new(&mut stream, self.flags.lexer, &self.ops).read_term()
         };
         let term = match term {
             Ok(term) => term,
             Err(ast::ParserError::UnexpectedEof) => {
-                let ok_sym = self.interner.intern_str("ok");
+                let ok_atom = Atom::from("ok");
                 let constant = {
-                    let sym = self.interner.intern_str("end_of_file");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("end_of_file");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -953,14 +954,14 @@ impl<'sym> Machine<'sym> {
                 return;
             }
             Err(e) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str(e.as_str());
-                    Constant::Atom(sym)
+                    let atom = Atom::from(e.as_str());
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -976,10 +977,10 @@ impl<'sym> Machine<'sym> {
         let singletons: Vec<_> =
             vns.iter().filter(|(_, v)| vs0[v] <= 1).collect();
 
-        let ok_sym = self.interner.intern_str("ok");
+        let ok_atom = Atom::from("ok");
         let h = self.h;
         self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+        self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
         self.h += 2;
 
         self.heap.push(cell);
@@ -992,8 +993,8 @@ impl<'sym> Machine<'sym> {
         }
 
         let emptylist = {
-            let emptylist_sym = self.interner.intern_str("[]");
-            Constant::Atom(emptylist_sym)
+            let emptylist_atom = Atom::from("[]");
+            Constant::Atom(emptylist_atom)
         };
         let mut list = Cell::Con(emptylist.clone());
         for v in vs.iter().rev() {
@@ -1012,12 +1013,12 @@ impl<'sym> Machine<'sym> {
 
         let mut list = Cell::Con(emptylist.clone());
         let pi = {
-            let eq_sym = self.interner.intern_str("=");
-            Cell::Fn(clause::Pi(eq_sym, 2))
+            let eq_atom = Atom::from("=");
+            Cell::Fn(clause::Pi(eq_atom, 2))
         };
         for v in vs.iter().rev() {
-            let (sym, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
-                Some((sym, v)) => (*sym, v),
+            let (atom, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
+                Some((atom, v)) => (atom.clone(), v),
                 None => continue,
             };
             let h = self.h;
@@ -1025,7 +1026,7 @@ impl<'sym> Machine<'sym> {
             self.heap.push(cell.clone());
             self.heap.push(pi.clone());
             self.h += 2;
-            self.heap.push(Cell::Con(Constant::Atom(&(*sym))));
+            self.heap.push(Cell::Con(Constant::Atom(atom.clone())));
             self.heap.push(v.clone());
             self.h += 2; // Arity.
 
@@ -1042,14 +1043,14 @@ impl<'sym> Machine<'sym> {
             return;
         }
 
-        let mut list = Cell::Con(emptylist.clone());
+        let mut list = Cell::Con(emptylist);
         // let pi = {
-        //     let eq_sym = self.interner.intern_str("=");
-        //     Cell::Fn(clause::Pi(eq_sym, 2))
+        //     let eq_atom = Atom::from("=");
+        //     Cell::Fn(clause::Pi(eq_atom, 2))
         // };
         for v in vs.iter().rev() {
-            let (sym, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
-                Some((sym, v)) => (*sym, v),
+            let (atom, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
+                Some((atom, v)) => (*atom, v),
                 None => continue,
             };
             let h = self.h;
@@ -1057,7 +1058,7 @@ impl<'sym> Machine<'sym> {
             self.heap.push(cell.clone());
             self.heap.push(pi.clone());
             self.h += 2;
-            self.heap.push(Cell::Con(Constant::Atom(&(*sym))));
+            self.heap.push(Cell::Con(Constant::Atom(atom.clone())));
             self.heap.push((*v).clone());
             self.h += 2; // Arity.
 
@@ -1083,21 +1084,22 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
-        let sym = match *self.store(a1) {
-            Cell::Con(Constant::Atom(sym)) => sym,
+        let atom = match self.store(a1) {
+            Cell::Con(Constant::Atom(atom)) => atom.clone(),
             _ => unreachable!(),
         };
         let stream = match stream_id {
@@ -1107,14 +1109,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1128,14 +1130,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Write(_) => (),
             Mode::Read => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1146,7 +1148,7 @@ impl<'sym> Machine<'sym> {
                 return;
             }
         }
-        stream.write_all(sym.as_bytes()).unwrap();
+        stream.write_all(atom.as_bytes()).unwrap();
     }
 
     pub(super) fn flush_stream(&mut self) {
@@ -1159,16 +1161,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -1179,14 +1182,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1200,14 +1203,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Write(_) => stream.flush().unwrap(),
             Mode::Read => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1230,16 +1233,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -1251,14 +1255,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1272,14 +1276,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Write(_) => (),
             Mode::Read => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -1300,13 +1304,8 @@ impl<'sym> Machine<'sym> {
 
     pub(super) fn term_to_heap(
         &mut self,
-        term: Term<'sym>,
-    ) -> (
-        Cell<'sym>,
-        Vec<Cell<'sym>>,
-        HashMap<Cell<'sym>, usize>,
-        HashMap<Sym<'sym>, Cell<'sym>>,
-    ) {
+        term: Term,
+    ) -> (Cell, Vec<Cell>, HashMap<Cell, usize>, HashMap<Atom, Cell>) {
         // TODO: Convert all `AnonVar` to `Var("_{}")` where {} is an integer.
         // Store the references first.
         let mut vns: HashMap<_, Cell> = HashMap::new();
@@ -1336,13 +1335,13 @@ impl<'sym> Machine<'sym> {
                                 self.heap.push(cell);
                                 self.h += 1;
                             }
-                            (Some(Term::Var(sym)), None) => {
-                                let cell = match vns.get(sym) {
+                            (Some(Term::Var(var)), None) => {
+                                let cell = match vns.get(var) {
                                     Some(cell) => cell.clone(),
                                     None => {
                                         let h = self.h;
                                         let cell = Cell::Ref(Addr::Heap(h));
-                                        vns.insert(*sym, cell.clone());
+                                        vns.insert(var.clone(), cell.clone());
                                         cell
                                     }
                                 };
@@ -1363,10 +1362,10 @@ impl<'sym> Machine<'sym> {
                     }
                     terms_cells.push((None, Some(Cell::Lis(h))));
                 }
-                Term::Compound(sym, args) => {
+                Term::Compound(atom, args) => {
                     assert!(!args.is_empty());
                     let arity = args.len();
-                    let pi = clause::Pi(sym, arity);
+                    let pi = clause::Pi(atom.clone(), arity);
                     let len = terms_cells.len();
                     let h = self.h;
                     self.heap.push(Cell::Str(h + 1));
@@ -1385,13 +1384,13 @@ impl<'sym> Machine<'sym> {
                                 self.heap.push(cell);
                                 self.h += 1;
                             }
-                            (Some(Term::Var(sym)), None) => {
-                                let cell = match vns.get(sym) {
+                            (Some(Term::Var(var)), None) => {
+                                let cell = match vns.get(var) {
                                     Some(cell) => cell.clone(),
                                     None => {
                                         let h = self.h;
                                         let cell = Cell::Ref(Addr::Heap(h));
-                                        vns.insert(*sym, cell.clone());
+                                        vns.insert(var.clone(), cell.clone());
                                         cell
                                     }
                                 };
@@ -1429,13 +1428,13 @@ impl<'sym> Machine<'sym> {
                 self.h += 1;
                 cell
             }
-            (Some(Term::Var(sym)), None) => {
-                let cell = match vns.get(sym) {
+            (Some(Term::Var(var)), None) => {
+                let cell = match vns.get(var) {
                     Some(cell) => cell.clone(),
                     None => {
                         let h = self.h;
                         let cell = Cell::Ref(Addr::Heap(h));
-                        vns.insert(sym, cell.clone());
+                        vns.insert(var.clone(), cell.clone());
                         cell
                     }
                 };

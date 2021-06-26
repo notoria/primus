@@ -1,7 +1,6 @@
-use prolog_number::{Number, OrderedFloat};
+use prolog_number::Number;
 
 use crate::ast::{Constant, ExSpecifier, Fixity, ParserError, *};
-use crate::interner::{Interner, Sym};
 use crate::lexer::{DoubleQuotes, Lexer, LexerFlags, Token};
 use crate::ops::Ops;
 use crate::term::Term;
@@ -49,36 +48,69 @@ struct TokenDesc {
     spec: ExSpecifier,
 }
 
-pub fn get_clause_spec<'sym>(
-    name: Sym<'sym>,
+pub fn get_clause_spec(
+    atom: &Atom,
     arity: usize,
     ops: &Ops,
 ) -> Option<(Priority, Specifier)> {
     match arity {
-        1 => {
-            /* This is a clause with an operator principal functor. Prefix
-             * operators are supposed over post.
-             */
-            if let Some(pri_spec) = ops.get(&(name, Fixity::Pre)).cloned() {
-                return Some(pri_spec);
+        1 => match ops.get(atom) {
+            Some(ops) => {
+                let op = ops.iter().find(|op| op.1.to_fixity() == Fixity::Pre);
+                if op.is_some() {
+                    return op.cloned();
+                }
+                let op = ops.iter().find(|op| op.1.to_fixity() == Fixity::Post);
+                if op.is_some() {
+                    return op.cloned();
+                }
+                None
             }
-
-            if let Some(pri_spec) = ops.get(&(name, Fixity::Post)).cloned() {
-                return Some(pri_spec);
-            }
-        }
-        2 => {
-            if let Some(pri_spec) = ops.get(&(name, Fixity::In)).cloned() {
-                return Some(pri_spec);
-            }
-        }
-        _ => {}
-    };
-
-    None
+            None => None,
+        },
+        2 => match ops.get(atom) {
+            Some(ops) => ops.iter().find(|op| op.1.arity() == arity).cloned(),
+            None => None,
+        },
+        _ => None,
+    }
 }
 
-pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
+pub fn get_desc(atom: &Atom, ops: &Ops) -> Option<Vec<OpDesc>> {
+    let mut ops = match ops.get(atom) {
+        Some(ops) => ops.clone(),
+        None => return None,
+    };
+    ops.sort_by_key(|op| op.1);
+    // TODO: Handle minus sign.
+    let list: Vec<_> = ops
+        .into_iter()
+        .filter(|op| op.0 != 0)
+        .map(|op| {
+            let spec = ExSpecifier::from(op.1);
+            match op.1.to_fixity() {
+                Fixity::Pre => OpDesc {
+                    pre: op.0,
+                    inf: 0,
+                    post: 0,
+                    spec,
+                },
+                Fixity::Post => OpDesc {
+                    pre: 0,
+                    inf: op.0,
+                    post: 0,
+                    spec,
+                },
+                Fixity::In => OpDesc {
+                    pre: 0,
+                    inf: 0,
+                    post: op.0,
+                    spec,
+                },
+            }
+        })
+        .collect();
+    /*
     let mut list = Vec::with_capacity(2);
 
     if let Some((pri, spec)) = ops.get(&(name.clone(), Fixity::Pre)).cloned() {
@@ -103,7 +135,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
         })
     }
 
-    if let Some((pri, spec)) = ops.get(&(name, Fixity::Post)).cloned() {
+    if let Some((pri, spec)) = ops.get(&(name.clone(), Fixity::Post)).cloned() {
         if pri > 0 {
             // op_desc.post = pri;
             // op_desc.spec |= spec;
@@ -116,7 +148,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
         }
     }
 
-    if let Some((pri, spec)) = ops.get(&(name, Fixity::In)).cloned() {
+    if let Some((pri, spec)) = ops.get(&(name.clone(), Fixity::In)).cloned() {
         if pri > 0 {
             // op_desc.inf = pri;
             // op_desc.spec |= spec;
@@ -136,6 +168,7 @@ pub fn get_desc<'sym>(name: Sym<'sym>, ops: &Ops<'sym>) -> Option<Vec<OpDesc>> {
     // } else {
     //     Some(op_desc)
     // }
+    // */
     if list.is_empty() {
         None
     } else {
@@ -224,17 +257,17 @@ pub struct OpDesc {
 }
 
 #[derive(Debug)]
-pub struct Parser<'read, 'sym: 'read, R: Read> {
-    lexer: Lexer<'read, 'sym, R>,
-    tokens: Vec<Token<'sym>>,
+pub struct Parser<'read, R: Read> {
+    lexer: Lexer<'read, R>,
+    tokens: Vec<Token>,
     stack: Vec<TokenDesc>,
-    terms: Vec<Term<'sym>>,
-    ops: &'read Ops<'sym>,
+    terms: Vec<Term>,
+    ops: &'read Ops,
 }
 
-fn read_tokens<'read, 'sym: 'read, R: Read>(
-    lexer: &mut Lexer<'read, 'sym, R>,
-) -> Result<Vec<Token<'sym>>, ParserError> {
+fn read_tokens<'read, R: Read>(
+    lexer: &mut Lexer<'read, R>,
+) -> Result<Vec<Token>, ParserError> {
     let mut tokens = vec![];
 
     loop {
@@ -253,15 +286,14 @@ fn read_tokens<'read, 'sym: 'read, R: Read>(
     Ok(tokens)
 }
 
-impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
+impl<'read, R: Read> Parser<'read, R> {
     pub fn new(
-        interner: &'sym Interner<'sym>,
         stream: &'read mut ParsingStream<R>,
         flags: LexerFlags,
-        ops: &'read Ops<'sym>,
+        ops: &'read Ops,
     ) -> Self {
         Parser {
-            lexer: Lexer::new(interner, flags, stream),
+            lexer: Lexer::new(flags, stream),
             ops,
             tokens: vec![],
             stack: Vec::new(),
@@ -279,34 +311,27 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         self.lexer.col_num
     }
 
-    #[inline]
-    pub fn get_interner(&self) -> &'sym Interner<'sym> {
-        self.lexer.interner
-    }
-
-    #[inline]
-    pub fn set_interner(&'read mut self, interner: &'sym Interner<'sym>) {
-        self.lexer.interner = interner;
-    }
-
     fn get_term_name(
         &mut self,
         td: TokenDesc,
-    ) -> Option<(Sym<'sym>, Option<(Priority, Specifier)>)> {
+    ) -> Option<(Atom, Option<(Priority, Specifier)>)> {
         match td.tt {
             TokenType::HeadTailSeparator => {
-                let atom = self.lexer.interner.intern(Atom::from("|"));
+                let atom = Atom::from("|");
                 Some((atom, Some((td.priority, td.spec.specifier.unwrap()))))
             }
             TokenType::Comma => {
-                let atom = self.lexer.interner.intern(Atom::from(","));
+                let atom = Atom::from(",");
                 Some((atom, Some((1000, Specifier::XFY))))
             }
             TokenType::Term => match self.terms.pop() {
-                Some(Term::Atomic(Constant::Atom(sym))) => {
-                    let _op_desc = get_desc(sym, self.ops);
+                Some(Term::Atomic(Constant::Atom(atom))) => {
+                    let _op_desc = get_desc(&atom, self.ops);
                     // eprintln!("{:?} {:?}", td, _op_desc);
-                    Some((sym, Some((td.priority, td.spec.specifier.unwrap()))))
+                    Some((
+                        atom,
+                        Some((td.priority, td.spec.specifier.unwrap())),
+                    ))
                 }
                 Some(term) => {
                     self.terms.push(term);
@@ -366,7 +391,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
     fn promote_atom_op(
         &mut self,
-        atom: Sym<'sym>,
+        atom: Atom,
         priority: Priority,
         assoc: ExSpecifier,
         _op: Option<(Priority, Specifier)>,
@@ -381,27 +406,22 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         });
     }
 
-    fn shift(
-        &mut self,
-        token: Token<'sym>,
-        priority: Priority,
-        spec: ExSpecifier,
-    ) {
+    fn shift(&mut self, token: Token, priority: Priority, spec: ExSpecifier) {
         let tt = match token {
             Token::String(s) => match self.lexer.flags.double_quotes {
                 DoubleQuotes::Atom => {
-                    let sym = self.lexer.interner.intern_str(&*s);
-                    self.terms.push(Term::Atomic(Constant::Atom(sym)));
+                    let atom = Atom::from(s);
+                    self.terms.push(Term::Atomic(Constant::Atom(atom)));
                     TokenType::Term
                 }
                 DoubleQuotes::Chars => {
-                    let sym = self.lexer.interner.intern_str("[]");
-                    let mut list = Term::Atomic(Constant::Atom(sym));
+                    let atom = Atom::from("[]");
+                    let mut list = Term::Atomic(Constant::Atom(atom));
 
                     for c in s.chars().rev() {
-                        let sym = self.lexer.interner.intern(Atom::from(c));
+                        let atom = Atom::from(String::from(c));
                         list = Term::Cons(
-                            Box::new(Term::Atomic(Constant::Atom(sym))),
+                            Box::new(Term::Atomic(Constant::Atom(atom))),
                             Box::new(list),
                         );
                     }
@@ -410,12 +430,13 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     TokenType::Term
                 }
                 DoubleQuotes::Codes => {
-                    let sym = self.lexer.interner.intern_str("[]");
-                    let mut list = Term::Atomic(Constant::Atom(sym));
+                    let atom = Atom::from("[]");
+                    let mut list = Term::Atomic(Constant::Atom(atom));
 
                     for c in s.chars().rev() {
+                        let n = Number::from(c as isize);
                         list = Term::Cons(
-                            Box::new(Term::Atomic(Constant::from(c as isize))),
+                            Box::new(Term::Atomic(Constant::from(n))),
                             Box::new(list),
                         );
                     }
@@ -428,11 +449,11 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 self.terms.push(Term::Atomic(c));
                 TokenType::Term
             }
-            Token::Var(sym) => {
-                if sym == "_" {
+            Token::Var(var) => {
+                if &*var == "_" {
                     self.terms.push(Term::AnonVar);
                 } else {
-                    self.terms.push(Term::Var(sym));
+                    self.terms.push(Term::Var(var));
                 }
 
                 TokenType::Term
@@ -596,11 +617,11 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
                 let mut subterms: Vec<_> = self.terms.drain(idx..).collect();
 
-                if let Some(sym) =
+                if let Some(atom) =
                     self.terms.pop().and_then(|t| self.atomize_term(&t))
                 {
                     // reduce the '.' functor to a cons cell if it applies.
-                    if sym == "." && subterms.len() == 2 {
+                    if &*atom == "." && subterms.len() == 2 {
                         let tail = subterms.pop().unwrap();
                         let head = subterms.pop().unwrap();
 
@@ -609,8 +630,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     } else {
                         // TODO: Inspect this.
                         let _spec =
-                            get_clause_spec(sym, subterms.len(), self.ops);
-                        self.terms.push(Term::Compound(sym, subterms));
+                            get_clause_spec(&atom, subterms.len(), self.ops);
+                        self.terms.push(Term::Compound(atom, subterms));
                     }
 
                     if let Some(&mut TokenDesc {
@@ -652,7 +673,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                  * an operator, so expand the
                  * terms it compacted out again. */
                 match (term.name(), term.arity()) {
-                    (Some(name), 2) if name == "," => {
+                    (Some(name), 2) if &**name == "," => {
                         let terms = term.unfold_by_str(",");
                         let arity = terms.len() - 1;
 
@@ -711,8 +732,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 td.tt = TokenType::Term;
                 td.priority = 0;
 
-                let sym = self.lexer.interner.intern_str("[]");
-                self.terms.push(Term::Atomic(Constant::Atom(sym)));
+                let atom = Atom::from("[]");
+                self.terms.push(Term::Atomic(Constant::Atom(atom)));
                 return Ok(true);
             }
         }
@@ -729,8 +750,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         let list_len = self.stack.len() - 2 * arity;
 
         let end_term = if self.stack[idx].tt != TokenType::HeadTailSeparator {
-            let sym = self.lexer.interner.intern_str("[]");
-            Term::Atomic(Constant::Atom(sym))
+            let atom = Atom::from("[]");
+            Term::Atomic(Constant::Atom(atom))
         } else {
             let term = match self.terms.pop() {
                 Some(term) => term,
@@ -781,7 +802,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 td.priority = 0;
                 td.spec = ExSpecifier::term();
 
-                let atom = self.lexer.interner.intern(Atom::from("{}"));
+                let atom = Atom::from("{}");
                 let term = Term::Atomic(Constant::Atom(atom));
                 self.terms.push(term);
                 return Ok(true);
@@ -812,10 +833,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                             }
                         };
 
-                        self.terms.push(Term::Compound(
-                            self.lexer.interner.intern(Atom::from("{}")),
-                            vec![term],
-                        ));
+                        self.terms
+                            .push(Term::Compound(Atom::from("{}"), vec![term]));
 
                         return Ok(true);
                     }
@@ -847,7 +866,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                     }
 
                     if let Some(atom) = sep_to_atom(self.stack[idx].tt) {
-                        let atom = self.lexer.interner.intern(atom);
+                        let atom = Atom::from(atom);
                         self.terms.push(Term::Atomic(Constant::Atom(atom)));
                     }
 
@@ -861,11 +880,11 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         }
     }
 
-    fn shift_op(&mut self, name: Sym<'sym>) -> Result<bool, ParserError> {
+    fn shift_op(&mut self, name: Atom) -> Result<bool, ParserError> {
         // TODO: Make sure it's correct.
         // Order: Pre, Post, In.
         // eprintln!("neg: {:?} {:?}", name, self.lexer.interner.resolve(name));
-        if let Some(mut ops) = get_desc(name.clone(), self.ops) {
+        if let Some(mut ops) = get_desc(&name, self.ops) {
             // eprintln!("ops: {:?} {:?}", ops, self.ops);
             let neg_op = if ops[0].spec.is_neg_sign {
                 Some(ops.remove(0))
@@ -900,7 +919,9 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
 
                         let fixity = op.spec.specifier.unwrap().to_fixity();
 
-                        let pri_spec = self.ops.get(&(name, fixity)).cloned();
+                        let pri_spec =
+                            // self.ops.get(&(name.clone(), fixity)).cloned();
+                            self.ops.get(&name).unwrap().iter().find(|op| op.1.to_fixity() == fixity).cloned();
 
                         // debug_assert!(op.spec.is_infix() || op.spec.is_postfix());
                         self.promote_atom_op(name, priority, op.spec, pri_spec);
@@ -924,8 +945,13 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                                     // };
                                     let fixity =
                                         op.spec.specifier.unwrap().to_fixity();
-                                    let pri_spec =
-                                        self.ops.get(&(name, fixity)).cloned();
+                                    let pri_spec = self
+                                        .ops
+                                        .get(&name)
+                                        .unwrap()
+                                        .iter()
+                                        .find(|op| op.1.to_fixity() == fixity)
+                                        .cloned();
 
                                     self.promote_atom_op(
                                         name,
@@ -941,7 +967,12 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                                     };
                                     let pri_spec = self
                                         .ops
-                                        .get(&(name, Fixity::Pre))
+                                        .get(&name)
+                                        .unwrap()
+                                        .iter()
+                                        .find(|op| {
+                                            op.1.to_fixity() == Fixity::Pre
+                                        })
                                         .cloned();
                                     self.promote_atom_op(
                                         name, op.pre, op.spec, pri_spec,
@@ -954,8 +985,13 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                                 None => neg_op.unwrap(),
                             };
                             // debug_assert!(op.spec.is_prefix() || op.spec.is_negate());
-                            let pri_spec =
-                                self.ops.get(&(name, Fixity::Pre)).cloned();
+                            let pri_spec = self
+                                .ops
+                                .get(&name)
+                                .unwrap()
+                                .iter()
+                                .find(|op| op.1.to_fixity() == Fixity::Pre)
+                                .cloned();
                             self.promote_atom_op(
                                 name, op.pre, op.spec, pri_spec,
                             );
@@ -1095,23 +1131,21 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         }
     }
 
-    fn atomize_term(&self, term: &Term<'sym>) -> Option<Sym<'sym>> {
+    fn atomize_term(&self, term: &Term) -> Option<Atom> {
         match *term {
             Term::Atomic(ref c) => self.atomize_constant(c),
             _ => None,
         }
     }
 
-    fn atomize_constant(&self, c: &Constant<'sym>) -> Option<Sym<'sym>> {
-        match *c {
-            Constant::Atom(sym) => Some(sym),
+    fn atomize_constant(&self, c: &Constant) -> Option<Atom> {
+        match c {
+            Constant::Atom(atom) => Some(atom.clone()),
             _ => None,
         }
     }
 
-    fn negate_number<F>(&mut self, negator: F, n: Number)
-    where
-        F: Fn(Number) -> Number,
+    fn negate_number(&mut self, n: Rc<Number>)
     {
         // eprintln!("negate_number: {:?}", n);
         if let Some(desc) = self.stack.last().cloned() {
@@ -1119,15 +1153,15 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
             if let Some(term) = self.terms.last().cloned() {
                 // eprintln!("term: {:?}", term);
                 match term {
-                    Term::Atomic(Constant::Atom(name))
-                        if name == "-"
+                    Term::Atomic(Constant::Atom(atom))
+                        if &*atom == "-"
                             && (desc.spec.is_prefix()
                                 || desc.spec.is_neg_sign) =>
                     {
                         self.stack.pop();
                         self.terms.pop();
 
-                        let constant = Constant::Number(negator(n));
+                        let constant = Constant::from((-(*n).clone()).unwrap());
                         self.shift(
                             Token::Constant(constant),
                             0,
@@ -1144,26 +1178,14 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         self.shift(Token::Constant(constant), 0, ExSpecifier::term());
     }
 
-    fn shift_token(&mut self, token: Token<'sym>) -> Result<(), ParserError> {
-        let negator = |n: Number| -> Number {
-            match n {
-                Number::Int(n) => Number::from(-Rc::try_unwrap(n).unwrap()),
-                Number::Ratio(r) => {
-                    Number::Ratio(Rc::new(-Rc::try_unwrap(r).unwrap()))
-                }
-                // TODO: Is this right?
-                Number::Float(f) => {
-                    Number::Float(OrderedFloat(-f.into_inner()))
-                }
-            }
-        };
+    fn shift_token(&mut self, token: Token) -> Result<(), ParserError> {
         match token {
             Token::Constant(Constant::Number(n)) => {
-                self.negate_number(negator, n)
+                self.negate_number(n)
             }
             Token::Constant(c) => {
-                if let Some(sym) = self.atomize_constant(&c) {
-                    if !self.shift_op(sym)? {
+                if let Some(atom) = self.atomize_constant(&c) {
+                    if !self.shift_op(atom)? {
                         self.shift(Token::Constant(c), 0, ExSpecifier::term());
                     }
                 } else {
@@ -1216,8 +1238,8 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
                 /* '|' as an operator must have priority > 1000 and can only be infix.
                  * See: http://www.complang.tuwien.ac.at/ulrich/iso-prolog/dtc2#Res_A78
                  */
-                let atom_id = self.lexer.interner.intern(Atom::from("|"));
-                let (priority, spec) = get_desc(atom_id, self.ops)
+                let atom = Atom::from("|");
+                let (priority, spec) = get_desc(&atom, self.ops)
                     .map(|ops| {
                         ops.into_iter()
                             .filter_map(|OpDesc { inf, spec, .. }| {
@@ -1266,7 +1288,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         self.lexer.eof()
     }
 
-    pub fn read_term(&mut self) -> Result<Term<'sym>, ParserError> {
+    pub fn read_term(&mut self) -> Result<Term, ParserError> {
         self.tokens = read_tokens(&mut self.lexer)?;
 
         while let Some(token) = self.tokens.pop() {
@@ -1300,7 +1322,7 @@ impl<'read, 'sym: 'read, R: Read> Parser<'read, 'sym, R> {
         }
     }
 
-    pub fn read(&mut self) -> Result<Vec<Term<'sym>>, ParserError> {
+    pub fn read(&mut self) -> Result<Vec<Term>, ParserError> {
         let mut terms = Vec::new();
 
         loop {

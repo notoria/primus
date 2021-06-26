@@ -6,7 +6,6 @@ use std::cmp::Ordering;
 use std::error;
 use std::fmt;
 use std::hash::Hash;
-use std::rc::Rc;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Error {
@@ -29,14 +28,14 @@ impl error::Error for Error {}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Number {
-    Ratio(Rc<PRational>),
+    Ratio(PRational),
     Float(OrderedFloat<f64>),
-    Int(Rc<PInteger>),
+    Int(PInteger),
 }
 
 impl From<PRational> for Number {
     fn from(r: PRational) -> Number {
-        Number::Ratio(Rc::new(r))
+        Number::Ratio(r)
     }
 }
 
@@ -54,7 +53,7 @@ impl From<OrderedFloat<f64>> for Number {
 
 impl<T: Into<PInteger>> From<T> for Number {
     fn from(n: T) -> Number {
-        Number::Int(Rc::new(n.into()))
+        Number::Int(n.into())
     }
 }
 
@@ -109,9 +108,9 @@ impl Number {
 
     pub fn abs(&self) -> Number {
         match self {
-            Number::Ratio(r) => Number::Ratio(Rc::new((*r).abs())),
+            Number::Ratio(r) => Number::Ratio(r.abs()),
             Number::Float(f) => Number::Float(OrderedFloat((*f).abs())),
-            Number::Int(n) => Number::Int(Rc::new((*n).abs())),
+            Number::Int(n) => Number::Int(n.abs()),
         }
     }
 
@@ -124,9 +123,9 @@ impl Number {
             },
             (Number::Ratio(r), Number::Int(n)) => {
                 if *r.denom() == PInteger::from(1) {
-                    Ok((*r).numer().cmp(&*n))
+                    Ok(r.numer().cmp(n))
                 } else {
-                    Ok((**r).cmp(&PRational::from((**n).clone())))
+                    Ok(r.cmp(&PRational::from(n.clone())))
                 }
             }
             (Number::Float(f), Number::Ratio(r)) => match r.to_f64() {
@@ -141,9 +140,9 @@ impl Number {
 
             (Number::Int(n), Number::Ratio(r)) => {
                 if *r.denom() == PInteger::from(1) {
-                    Ok((**n).cmp(r.numer()))
+                    Ok(n.cmp(r.numer()))
                 } else {
-                    Ok(PRational::from((**n).clone()).cmp(r))
+                    Ok(PRational::from(n.clone()).cmp(r))
                 }
             }
             (Number::Int(n), Number::Float(f)) => match n.to_f64() {
@@ -158,13 +157,13 @@ impl Number {
         match self {
             Number::Ratio(r) => {
                 let r0 = PRational::from(0);
-                match (**r).cmp(&r0) {
+                match r.cmp(&r0) {
                     Ordering::Less => {
-                        Number::Ratio(Rc::new(PRational::from(-1)))
+                        Number::Ratio(PRational::from(-1))
                     }
-                    Ordering::Equal => Number::Ratio(Rc::new(r0)),
+                    Ordering::Equal => Number::Ratio(r0),
                     Ordering::Greater => {
-                        Number::Ratio(Rc::new(PRational::from(1)))
+                        Number::Ratio(PRational::from(1))
                     }
                 }
             }
@@ -178,11 +177,11 @@ impl Number {
             }
             Number::Int(n) => {
                 let n0 = PInteger::from(0);
-                match (**n).cmp(&n0) {
-                    Ordering::Less => Number::Int(Rc::new(PInteger::from(-1))),
-                    Ordering::Equal => Number::Int(Rc::new(n0)),
+                match n.cmp(&n0) {
+                    Ordering::Less => Number::Int(PInteger::from(-1)),
+                    Ordering::Equal => Number::Int(n0),
                     Ordering::Greater => {
-                        Number::Int(Rc::new(PInteger::from(1)))
+                        Number::Int(PInteger::from(1))
                     }
                 }
             }
@@ -199,7 +198,7 @@ impl Number {
 
     pub fn ceil(&self) -> Number {
         match self {
-            Number::Ratio(r) => Number::from((*r).ceil()),
+            Number::Ratio(r) => Number::from(r.ceil()),
             Number::Float(f) => Number::from(f.ceil()),
             n @ Number::Int(_) => n.clone(),
         }
@@ -207,7 +206,7 @@ impl Number {
 
     pub fn trunc(&self) -> Number {
         match self {
-            Number::Ratio(r) => Number::from((*r).trunc()),
+            Number::Ratio(r) => Number::from(r.trunc()),
             Number::Float(f) => Number::from(f.trunc()),
             n @ Number::Int(_) => n.clone(),
         }
@@ -229,16 +228,16 @@ impl Number {
                 }
             }
             Number::Int(ref n) => {
-                if **n == PInteger::from(0) {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let q = ((**r0).clone() / &**r1).floor();
-                let r = (**r0).clone() - q.clone() * &**r1;
-                Ok((Number::Ratio(Rc::new(q)), Number::Ratio(Rc::new(r))))
+                let q = (r0.clone() / r1).floor();
+                let r = r0.clone() - q.clone() * r1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -253,9 +252,9 @@ impl Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let q = ((**r0).clone() / &**n1).floor();
-                let r = (**r0).clone() - q.clone() * &**n1;
-                Ok((Number::Ratio(Rc::new(q)), Number::Ratio(Rc::new(r))))
+                let q = (r0.clone() / n1).floor();
+                let r = r0.clone() - q.clone() * n1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let q = (**f0 / **f1).floor();
@@ -291,14 +290,14 @@ impl Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let (q, r) = (**n0).div_rem_floor(&**n1);
-                Ok((Number::Int(Rc::new(q)), Number::Int(Rc::new(r))))
+                let (q, r) = n0.div_rem_floor(n1);
+                Ok((Number::Int(q), Number::Int(r)))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n0 = PRational::from((**n0).clone());
-                let q = (n0.clone() / &**r1).floor();
-                let r = n0 - q.clone() * &**r1;
-                Ok((Number::Ratio(Rc::new(q)), Number::Ratio(Rc::new(r))))
+                let n0 = PRational::from(n0.clone());
+                let q = (n0.clone() / r1).floor();
+                let r = n0 - q.clone() * r1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -325,7 +324,7 @@ impl Number {
                 }
             }
             Number::Float(_) => return Err(Error::Undefined),
-            Number::Int(n) => (*n).clone(),
+            Number::Int(n) => n,
         };
         match self {
             Number::Ratio(r) => {
@@ -333,9 +332,9 @@ impl Number {
                 let s = exponent.signum();
                 let zero = PInteger::from(0);
                 if s == zero {
-                    return Ok(Number::Int(Rc::new(one)));
+                    return Ok(Number::Int(one));
                 }
-                let mut r = (**r).clone();
+                let mut r = r.clone();
                 if s < one {
                     if *r.numer() == zero {
                         return Err(Error::Undefined);
@@ -348,7 +347,7 @@ impl Number {
                 } else {
                     r = power(r, exponent, PRational::from(1));
                 }
-                Ok(Number::Ratio(Rc::new(r)))
+                Ok(Number::Ratio(r))
             }
             Number::Float(f) => {
                 let one = PInteger::from(1);
@@ -375,18 +374,18 @@ impl Number {
                 let one = PInteger::from(1);
                 let s = exponent.signum();
                 if s == PInteger::from(0) {
-                    return Ok(Number::Int(Rc::new(one)));
+                    return Ok(Number::Int(one));
                 }
-                let mut n = (**n).clone();
+                let mut n = n.clone();
                 if s < one {
                     let minus_one = -&one;
                     if !(n == one || n == minus_one) {
                         return Err(Error::Undefined);
                     } else {
                         if exponent.is_even() {
-                            return Ok(Number::Int(Rc::new(one)));
+                            return Ok(Number::Int(one));
                         } else {
-                            return Ok(Number::Int(Rc::new(minus_one)));
+                            return Ok(Number::Int(minus_one));
                         }
                     }
                 }
@@ -395,7 +394,7 @@ impl Number {
                 } else {
                     n = power(n, exponent, PInteger::from(1));
                 }
-                Ok(Number::Int(Rc::new(n)))
+                Ok(Number::Int(n))
             }
         }
     }
@@ -440,9 +439,9 @@ impl Neg for Number {
 
     fn neg(self) -> Self::Output {
         match self {
-            Number::Ratio(r) => Ok(Number::Ratio(Rc::new(-(*r).clone()))),
+            Number::Ratio(r) => Ok(Number::Ratio(r)),
             Number::Float(f) => Ok(Number::Float(-f)),
-            Number::Int(n) => Ok(Number::Int(Rc::new(-(*n).clone()))),
+            Number::Int(n) => Ok(Number::Int(-n)),
         }
     }
 }
@@ -452,9 +451,9 @@ impl Neg for &Number {
 
     fn neg(self) -> Self::Output {
         match self {
-            Number::Ratio(r) => Ok(Number::Ratio(Rc::new(-(**r).clone()))),
+            Number::Ratio(r) => Ok(Number::Ratio(-r)),
             Number::Float(f) => Ok(Number::Float(-f)),
-            Number::Int(n) => Ok(Number::Int(Rc::new(-(**n).clone()))),
+            Number::Int(n) => Ok(Number::Int(-n)),
         }
     }
 }
@@ -475,15 +474,15 @@ impl Div for Number {
                 }
             }
             Number::Int(n) => {
-                if **n == PInteger::from(0) {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (*r0).clone() / &*r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -497,8 +496,8 @@ impl Div for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (*r0).clone() / PRational::from((*n1).clone());
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / PRational::from(n1);
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 / *f1;
@@ -531,18 +530,16 @@ impl Div for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() / &*n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 / n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n0 = PRational::from((*n0).clone());
-                let q = (n0.clone() / &*r1).trunc();
-                let r = n0 - q * &*r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = PRational::from(n0) / r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % *f1;
+                    let f = f0 / *f1;
                     if f.is_finite() {
                         Ok(Number::from(f))
                     } else {
@@ -571,15 +568,15 @@ impl Div<&Number> for Number {
                 }
             }
             Number::Int(n) => {
-                if **n == PInteger::from(0) {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (*r0).clone() / &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -593,8 +590,8 @@ impl Div<&Number> for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (*r0).clone() / PRational::from((**n1).clone());
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / PRational::from(n1.clone());
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 / **f1;
@@ -627,12 +624,12 @@ impl Div<&Number> for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() / &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 / n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let r = PRational::from((*n0).clone()) / &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = PRational::from(n0) / r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -665,15 +662,15 @@ impl Div for &Number {
                 }
             }
             Number::Int(n) => {
-                if **n == PInteger::from(0) {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (**r0).clone() / &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / r1.clone();
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -687,11 +684,11 @@ impl Div for &Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (**r0).clone() / &**n1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 / PRational::from(n1.clone());
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = **f0 / **f1;
+                let f = *f0 / **f1;
                 if f.is_finite() {
                     Ok(Number::from(f))
                 } else {
@@ -700,7 +697,7 @@ impl Div for &Number {
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = **f0 / f1;
+                    let f = *f0 / f1;
                     if f.is_finite() {
                         Ok(Number::from(f))
                     } else {
@@ -711,7 +708,7 @@ impl Div for &Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = **f0 / f1;
+                    let f = *f0 / f1;
                     if f.is_finite() {
                         Ok(Number::from(f))
                     } else {
@@ -721,12 +718,12 @@ impl Div for &Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (**n0).clone() / &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 / n1.clone();
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n = PRational::from((**n0).clone()) / &**r1;
-                Ok(Number::Ratio(Rc::new(n)))
+                let r = PRational::from(n0.clone()) / r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -747,28 +744,28 @@ impl Rem for Number {
     type Output = Result<Number, Error>;
 
     fn rem(self, other: Self) -> Self::Output {
-        match other {
-            Number::Ratio(ref r) => {
+        match &other {
+            Number::Ratio(r) => {
                 if *r.numer() == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Float(ref f) => {
+            Number::Float(f) => {
                 if *f == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Int(ref n) => {
-                if **n == PInteger::from(0) {
+            Number::Int(n) => {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let q = ((*r0).clone() / &*r1).trunc();
-                let r = (*r0).clone() - q * &*r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / &r1).trunc();
+                let r = r0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -782,9 +779,9 @@ impl Rem for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let q = ((*r0).clone() / &*n1).trunc();
-                let r = (*r0).clone() - q * &*n1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / &n1).trunc();
+                let r = r0 - q * n1;
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 % *f1;
@@ -817,14 +814,14 @@ impl Rem for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() % &*n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 % n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n0 = PRational::from((*n0).clone());
-                let q = (n0.clone() / &*r1).trunc();
-                let r = n0 - q * &*r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let n0 = PRational::from(n0);
+                let q = (n0.clone() / &r1).trunc();
+                let r = n0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -846,27 +843,27 @@ impl Rem<&Number> for Number {
 
     fn rem(self, other: &Self) -> Self::Output {
         match other {
-            Number::Ratio(ref r) => {
+            Number::Ratio(r) => {
                 if *r.numer() == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Float(ref f) => {
-                if **f == 0.0 {
+            Number::Float(f) => {
+                if *f == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Int(ref n) => {
-                if **n == PInteger::from(0) {
+            Number::Int(n) => {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let q = ((*r0).clone() / &**r1).trunc();
-                let r = (*r0).clone() - q * &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / r1).trunc();
+                let r = r0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -880,9 +877,9 @@ impl Rem<&Number> for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let q = ((*r0).clone() / &**n1).trunc();
-                let r = (*r0).clone() - q * &**n1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / n1).trunc();
+                let r = r0 - q * n1;
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 % **f1;
@@ -915,14 +912,14 @@ impl Rem<&Number> for Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() % &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 % n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n0 = PRational::from((*n0).clone());
-                let q = (n0.clone() / &**r1).trunc();
-                let r = n0 - q * &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let n0 = PRational::from(n0);
+                let q = (n0.clone() / r1).trunc();
+                let r = n0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -944,27 +941,27 @@ impl Rem for &Number {
 
     fn rem(self, other: Self) -> Self::Output {
         match other {
-            Number::Ratio(ref r) => {
+            Number::Ratio(r) => {
                 if *r.numer() == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Float(ref f) => {
+            Number::Float(f) => {
                 if *f == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Int(ref n) => {
-                if **n == PInteger::from(0) {
+            Number::Int(n) => {
+                if *n == PInteger::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
         }
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let q = ((**r0).clone() / &**r1).trunc();
-                let r = (**r0).clone() - q * &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / r1).trunc();
+                let r = r0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -978,12 +975,12 @@ impl Rem for &Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let q = ((**r0).clone() / &**n1).trunc();
-                let r = (**r0).clone() - q * &**n1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let q = (r0.clone() / n1).trunc();
+                let r = r0 - q * n1;
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = **f0 % **f1;
+                let f = *f0 % **f1;
                 if f.is_finite() {
                     Ok(Number::from(f))
                 } else {
@@ -992,7 +989,7 @@ impl Rem for &Number {
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = **f0 % f1;
+                    let f = *f0 % f1;
                     if f.is_finite() {
                         Ok(Number::from(f))
                     } else {
@@ -1003,7 +1000,7 @@ impl Rem for &Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = **f0 % f1;
+                    let f = *f0 % f1;
                     if f.is_finite() {
                         Ok(Number::from(f))
                     } else {
@@ -1013,14 +1010,14 @@ impl Rem for &Number {
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (**n0).clone() % &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 % n1.clone();
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let n0 = PRational::from((**n0).clone());
-                let q = (n0.clone() / &**r1).trunc();
-                let r = n0 - q * &**r1;
-                Ok(Number::Ratio(Rc::new(r)))
+                let n0 = PRational::from(n0.clone());
+                let q = (n0.clone() / r1).trunc();
+                let r = n0 - q * r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
@@ -1045,8 +1042,8 @@ impl $trait for Number {
     fn $method(self, other: Self) -> Self::Output {
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (*r0).clone() $op &*r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op r1;
+                    Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
@@ -1062,8 +1059,8 @@ impl $trait for Number {
                 }
             }
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (*r0).clone() $op &*n1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op n1;
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 $op *f1;
@@ -1100,12 +1097,12 @@ impl $trait for Number {
                 }
             }
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() $op &*n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 $op n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let r = PRational::from((*n0).clone()) $op &*r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = PRational::from(n0.clone()) $op r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {
@@ -1130,8 +1127,8 @@ impl $trait for &Number {
     fn $method(self, other: Self) -> Self::Output {
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (**r0).clone() $op &**r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op r1.clone();
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
@@ -1147,8 +1144,8 @@ impl $trait for &Number {
                 }
             }
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (**r0).clone() $op PRational::from((**n1).clone());
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op PRational::from(n1.clone());
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = **f0 $op **f1;
@@ -1185,12 +1182,12 @@ impl $trait for &Number {
                 }
             }
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (**n0).clone() $op &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 $op n1.clone();
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let r = PRational::from((**n0).clone()) $op &**r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = PRational::from(n0.clone()) $op r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {
@@ -1215,8 +1212,8 @@ impl $trait<&Number> for Number {
     fn $method(self, other: &Self) -> Self::Output {
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
-                let r = (*r0).clone() $op &**r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op r1;
+                    Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
@@ -1232,8 +1229,8 @@ impl $trait<&Number> for Number {
                 }
             }
             (Number::Ratio(r0), Number::Int(n1)) => {
-                let r = (*r0).clone() $op &**n1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = r0 $op n1;
+                Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let f = *f0 $op **f1;
@@ -1270,12 +1267,12 @@ impl $trait<&Number> for Number {
                 }
             }
             (Number::Int(n0), Number::Int(n1)) => {
-                let n = (*n0).clone() $op &**n1;
-                Ok(Number::Int(Rc::new(n)))
+                let n = n0 $op n1;
+                Ok(Number::Int(n))
             }
             (Number::Int(n0), Number::Ratio(r1)) => {
-                let r = PRational::from((*n0).clone()) $op &**r1;
-                    Ok(Number::Ratio(Rc::new(r)))
+                let r = PRational::from(n0.clone()) $op r1;
+                Ok(Number::Ratio(r))
             }
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {

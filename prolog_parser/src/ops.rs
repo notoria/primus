@@ -1,29 +1,21 @@
-use crate::ast::{Atom, Fixity, Priority, Specifier};
-use crate::interner::{Interner, Sym};
+use crate::ast::{Atom, Priority, Specifier};
 
 use std::collections::HashMap;
 
-pub type Ops<'sym> = HashMap<(Sym<'sym>, Fixity), (Priority, Specifier)>;
+pub type Ops = HashMap<Atom, Vec<(Priority, Specifier)>>;
 
-pub fn default_ops<'sym>(interner: &'sym Interner<'sym>) -> Ops<'sym> {
+pub fn default_ops() -> Ops {
     let mut ops = Ops::new();
 
-    ops.insert(
-        (interner.intern(Atom::from(":-")), Fixity::In),
-        (1200, Specifier::XFX),
-    );
-    ops.insert(
-        (interner.intern(Atom::from(":-")), Fixity::Pre),
-        (1200, Specifier::FX),
-    );
-    ops.insert(
-        (interner.intern(Atom::from("?-")), Fixity::Pre),
-        (1200, Specifier::FX),
-    );
-    ops.insert(
-        (interner.intern(Atom::from(",")), Fixity::In),
-        (1000, Specifier::XFY),
-    );
+    let entry = ops.entry(Atom::from(":-")).or_insert(Vec::new());
+    entry.push((1200, Specifier::XFX));
+    entry.push((1200, Specifier::FX));
+    ops.entry(Atom::from("?-"))
+        .or_insert(Vec::new())
+        .push((1200, Specifier::FX));
+    ops.entry(Atom::from(","))
+        .or_insert(Vec::new())
+        .push((1000, Specifier::XFY));
 
     ops
 }

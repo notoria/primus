@@ -24,41 +24,41 @@ pub enum Reg {
 
 // This data structure adds an extra `mem::size_of::<usize>()` for the tag.
 #[derive(Debug, Clone)]
-pub enum Instr<'sym> {
+pub enum Instr {
     Choice(ChoiceInstruction),
-    Control(ControlInstruction<'sym>),
+    Control(ControlInstruction),
     Cut(CutInstruction),
-    Fact(FactInstruction<'sym>),
+    Fact(FactInstruction),
     // Indexing(IndexingInstruction),
-    Query(QueryInstruction<'sym>),
+    Query(QueryInstruction),
 }
 
-impl<'sym> From<ChoiceInstruction> for Instr<'sym> {
-    fn from(instr: ChoiceInstruction) -> Instr<'sym> {
+impl From<ChoiceInstruction> for Instr {
+    fn from(instr: ChoiceInstruction) -> Instr {
         Instr::Choice(instr)
     }
 }
 
-impl<'sym> From<ControlInstruction<'sym>> for Instr<'sym> {
-    fn from(instr: ControlInstruction<'sym>) -> Instr<'sym> {
+impl From<ControlInstruction> for Instr {
+    fn from(instr: ControlInstruction) -> Instr {
         Instr::Control(instr)
     }
 }
 
-impl<'sym> From<CutInstruction> for Instr<'sym> {
-    fn from(instr: CutInstruction) -> Instr<'sym> {
+impl From<CutInstruction> for Instr {
+    fn from(instr: CutInstruction) -> Instr {
         Instr::Cut(instr)
     }
 }
 
-impl<'sym> From<FactInstruction<'sym>> for Instr<'sym> {
-    fn from(instr: FactInstruction<'sym>) -> Instr<'sym> {
+impl From<FactInstruction> for Instr {
+    fn from(instr: FactInstruction) -> Instr {
         Instr::Fact(instr)
     }
 }
 
-impl<'sym> From<QueryInstruction<'sym>> for Instr<'sym> {
-    fn from(instr: QueryInstruction<'sym>) -> Instr<'sym> {
+impl From<QueryInstruction> for Instr {
+    fn from(instr: QueryInstruction) -> Instr {
         Instr::Query(instr)
     }
 }
@@ -70,13 +70,13 @@ pub enum ChoiceInstruction {
     TrustMe,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum ControlInstruction<'sym> {
-    Call(clause::Pi<'sym>),
+#[derive(Debug, Clone)]
+pub enum ControlInstruction {
+    Call(clause::Pi),
     Proceed,
     Allocate(usize),
     Deallocate,
-    Execute(clause::Pi<'sym>),
+    Execute(clause::Pi),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -89,20 +89,20 @@ pub enum CutInstruction {
 }
 
 #[derive(Clone)]
-pub enum FactInstruction<'sym> {
-    GetStructure(clause::Pi<'sym>, usize),
+pub enum FactInstruction {
+    GetStructure(clause::Pi, usize),
     UnifyVariable(Reg),
     UnifyValue(Reg),
     GetVariable(Reg, usize),
     GetValue(Reg, usize),
-    GetConstant(Constant<'sym>, usize),
-    UnifyConstant(Constant<'sym>),
+    GetConstant(Constant, usize),
+    UnifyConstant(Constant),
     GetList(usize),
     UnifyVoid(usize),
     UnifyLocalValue(Reg),
 }
 
-impl<'sym> fmt::Debug for FactInstruction<'sym> {
+impl fmt::Debug for FactInstruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             FactInstruction::GetStructure(pi, i) => f
@@ -148,21 +148,21 @@ impl<'sym> fmt::Debug for FactInstruction<'sym> {
 }
 
 #[derive(Clone)]
-pub enum QueryInstruction<'sym> {
-    PutStructure(clause::Pi<'sym>, usize),
+pub enum QueryInstruction {
+    PutStructure(clause::Pi, usize),
     SetVariable(Reg),
     SetValue(Reg),
     PutVariable(Reg, usize),
     PutValue(Reg, usize),
-    PutConstant(Constant<'sym>, usize),
-    SetConstant(Constant<'sym>),
+    PutConstant(Constant, usize),
+    SetConstant(Constant),
     PutList(usize),
     SetVoid(usize),
     PutUnsafeValue(usize, usize),
     SetLocalValue(Reg),
 }
 
-impl<'sym> fmt::Debug for QueryInstruction<'sym> {
+impl fmt::Debug for QueryInstruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             QueryInstruction::PutStructure(pi, i) => f
@@ -216,9 +216,9 @@ impl<'sym> fmt::Debug for QueryInstruction<'sym> {
  * Instructions' definition.
  */
 
-impl<'sym> Machine<'sym> {
+impl Machine {
     // Temporary solution.
-    pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr<'sym>]) {
+    pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
         // Atom/Char could be implemented as an enum like `Number`.
         // TODO: Implement a code pointer.
         // Use one bit to distinguish query from normal code.
@@ -265,8 +265,8 @@ impl<'sym> Machine<'sym> {
                     break;
                 }
             };
-            // let instr = instr.clone(); // Slower.
-            // TODO: Investigate this.
+            let instr = instr.clone();
+            /* TODO: Investigate this.
             let instr = match instr {
                 Instr::Fact(instr) => Instr::Fact(instr.clone()),
                 Instr::Query(instr) => Instr::Query(instr.clone()),
@@ -274,6 +274,7 @@ impl<'sym> Machine<'sym> {
                 Instr::Control(instr) => Instr::Control(*instr),
                 Instr::Cut(instr) => Instr::Cut(*instr),
             };
+            // */
             // eprintln!("Instr: {:?} {:?}", self.p, instr);
             match instr {
                 Instr::Choice(instr) => self.execute_choice(instr),
@@ -286,9 +287,9 @@ impl<'sym> Machine<'sym> {
             // TODO: Verify the effect.
             if self.fail {
                 self.backtrack();
-            }
-            if self.fail {
-                break;
+                if self.fail {
+                    break;
+                }
             }
         }
     }
@@ -352,6 +353,9 @@ impl<'sym> Machine<'sym> {
                     assert!(self.stack.pop().unwrap() == stack::Cell::E);
                 }
                 self.heap.truncate(self.h);
+                // if self.heap.capacity() > self.heap.len() * 2 {
+                //     self.heap.shrink_to_fit()
+                // }
             }
             ChoiceInstruction::TrustMe => {
                 let b = self.b;
@@ -372,13 +376,16 @@ impl<'sym> Machine<'sym> {
                 self.stack.truncate(b);
                 assert!(self.stack.pop().unwrap() == stack::Cell::B);
                 self.heap.truncate(self.h);
+                // if self.heap.capacity() > self.heap.len() * 2 {
+                //     self.heap.shrink_to_fit()
+                // }
             }
         }
         self.p += 1;
     }
 
     // Page 21, 26 and 30 of wambook.
-    pub fn execute_control(&mut self, instr: ControlInstruction<'sym>) {
+    pub fn execute_control(&mut self, instr: ControlInstruction) {
         match instr {
             ControlInstruction::Call(pi) => {
                 self.cp = self.p + 1;
@@ -471,7 +478,7 @@ impl<'sym> Machine<'sym> {
             CutInstruction::GetLevel(r) => {
                 let b0: isize = self.b0.try_into().unwrap();
                 let number = Number::from(b0);
-                let constant = Constant::Number(number);
+                let constant = Constant::from(number);
                 let cell = machine::Cell::Con(constant);
                 match r {
                     Reg::X(i) => self.registers[i] = cell,
@@ -492,9 +499,10 @@ impl<'sym> Machine<'sym> {
                     }
                 };
                 let b0 = match cell {
-                    machine::Cell::Con(Constant::Number(Number::Int(n))) => {
-                        n.to_usize().unwrap()
-                    }
+                    machine::Cell::Con(Constant::Number(n)) => match &**n {
+                        Number::Int(n) => n.to_usize().unwrap(),
+                        _ => unreachable!(),
+                    },
                     _ => unreachable!(),
                 };
                 self.b0 = b0;
@@ -509,9 +517,10 @@ impl<'sym> Machine<'sym> {
                     }
                 };
                 let b0 = match cell {
-                    machine::Cell::Con(Constant::Number(Number::Int(n))) => {
-                        n.to_usize().unwrap()
-                    }
+                    machine::Cell::Con(Constant::Number(n)) => match &**n {
+                        Number::Int(n) => n.to_usize().unwrap(),
+                        _ => unreachable!(),
+                    },
                     _ => unreachable!(),
                 };
                 if self.b > b0 {
@@ -551,7 +560,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 14 and 23 of wambook.
-    pub fn execute_query(&mut self, instr: QueryInstruction<'sym>) {
+    pub fn execute_query(&mut self, instr: QueryInstruction) {
         match instr {
             QueryInstruction::PutStructure(pi, i) => {
                 let h = self.h;
@@ -674,7 +683,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 18 and 23 of wambook.
-    pub fn execute_fact(&mut self, instr: FactInstruction<'sym>) {
+    pub fn execute_fact(&mut self, instr: FactInstruction) {
         match instr {
             FactInstruction::GetStructure(pi0, i) => {
                 let a0 = self.deref(Addr::Reg(i));

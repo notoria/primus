@@ -1,6 +1,6 @@
 // TODO: Rewrite this module.
 #![allow(unused_imports)]
-use prolog_parser::{Constant, Sym, Term};
+use prolog_parser::{Atom, Constant, Term, Var};
 
 mod fact_instruction;
 mod query_instruction;
@@ -19,49 +19,34 @@ use std::mem;
 use std::vec;
 
 #[derive(Debug, Clone)]
-pub enum TermRef<'term, 'sym: 'term> {
+pub enum TermIr {
     // Is argument and which, register number and type.
     AnonVar(Option<usize>, Reg),
-    Atomic(Option<usize>, Reg, &'term Constant<'sym>),
-    Compound(Option<usize>, Reg, Sym<'sym>, Vec<TermRef<'term, 'sym>>),
-    Cons(
-        Option<usize>,
-        Reg,
-        Box<TermRef<'term, 'sym>>,
-        Box<TermRef<'term, 'sym>>,
-    ),
-    Var(Option<usize>, Reg, Sym<'sym>),
+    Atomic(Option<usize>, Reg, Constant),
+    Compound(Option<usize>, Reg, Atom, Vec<TermIr>),
+    Cons(Option<usize>, Reg, Box<TermIr>, Box<TermIr>),
+    Var(Option<usize>, Reg, Var),
 }
 
-impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
-    #[allow(dead_code)]
-    pub(crate) fn symbol(&self) -> Option<Sym<'sym>> {
-        match *self {
-            TermRef::Compound(_, _, sym, ..) => Some(sym),
-            TermRef::Atomic(_, _, Constant::Atom(sym)) => Some(*sym),
-            TermRef::Var(_, _, sym) => Some(sym),
-            _ => None,
-        }
-    }
-
+impl TermIr {
     #[allow(dead_code)]
     pub(crate) fn register(&self) -> Reg {
         match *self {
-            TermRef::AnonVar(_, reg) => reg,
-            TermRef::Compound(_, reg, ..) => reg,
-            TermRef::Cons(_, reg, ..) => reg,
-            TermRef::Atomic(_, reg, ..) => reg,
-            TermRef::Var(_, reg, ..) => reg,
+            TermIr::AnonVar(_, reg) => reg,
+            TermIr::Compound(_, reg, ..) => reg,
+            TermIr::Cons(_, reg, ..) => reg,
+            TermIr::Atomic(_, reg, ..) => reg,
+            TermIr::Var(_, reg, ..) => reg,
         }
     }
 
     pub(crate) fn set_register(&mut self, idx: usize) -> bool {
         match *self {
-            TermRef::AnonVar(_, Reg::X(ref mut i)) => *i = idx,
-            TermRef::Compound(_, Reg::X(ref mut i), ..) => *i = idx,
-            TermRef::Cons(_, Reg::X(ref mut i), ..) => *i = idx,
-            TermRef::Atomic(_, Reg::X(ref mut i), ..) => *i = idx,
-            TermRef::Var(_, Reg::X(ref mut i), ..) => *i = idx,
+            TermIr::AnonVar(_, Reg::X(ref mut i)) => *i = idx,
+            TermIr::Compound(_, Reg::X(ref mut i), ..) => *i = idx,
+            TermIr::Cons(_, Reg::X(ref mut i), ..) => *i = idx,
+            TermIr::Atomic(_, Reg::X(ref mut i), ..) => *i = idx,
+            TermIr::Var(_, Reg::X(ref mut i), ..) => *i = idx,
             _ => return false,
         }
         true
@@ -69,25 +54,25 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
 
     pub(crate) fn set_argument(&mut self, idx: usize) {
         match *self {
-            TermRef::AnonVar(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Compound(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Cons(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Atomic(ref mut arg, ..) => *arg = Some(idx),
-            TermRef::Var(ref mut arg, ..) => *arg = Some(idx),
+            TermIr::AnonVar(ref mut arg, ..) => *arg = Some(idx),
+            TermIr::Compound(ref mut arg, ..) => *arg = Some(idx),
+            TermIr::Cons(ref mut arg, ..) => *arg = Some(idx),
+            TermIr::Atomic(ref mut arg, ..) => *arg = Some(idx),
+            TermIr::Var(ref mut arg, ..) => *arg = Some(idx),
         }
     }
 
     #[allow(dead_code)]
     pub(crate) fn is_atom(&self) -> bool {
         match *self {
-            TermRef::Atomic(.., Constant::Atom(_)) => true,
+            TermIr::Atomic(.., Constant::Atom(_)) => true,
             _ => false,
         }
     }
 
     pub(crate) fn is_variable(&self) -> bool {
         match self {
-            TermRef::AnonVar(..) | TermRef::Var(..) => true,
+            TermIr::AnonVar(..) | TermIr::Var(..) => true,
             _ => false,
         }
     }
@@ -96,7 +81,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
     pub(crate) fn allocate_registers(
         &mut self,
         shift: usize,
-        bindings: &mut Vec<(Reg, Option<Sym<'sym>>, bool, bool)>,
+        bindings: &mut Vec<(Reg, Option<Atom>, bool, bool)>,
     ) -> usize {
         /*
          * This function updates the argument index and the indices for register
@@ -111,7 +96,7 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
          */
         let mut idx = 0; // 1?
         let mut stack = match self {
-            TermRef::Compound(.., ref mut args) => {
+            TermIr::Compound(.., ref mut args) => {
                 args.iter_mut()
                     .enumerate()
                     .map(|(i, arg)| {
@@ -134,8 +119,8 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
         // FIXME: Simplify the code, the extra loop shouldn't be necessary.
         while !stack.is_empty() {
             let mut next = Vec::new();
-            while let Some(term_ref) = stack.pop() {
-                if let TermRef::Compound(.., ref mut args) = term_ref {
+            while let Some(term_ir) = stack.pop() {
+                if let TermIr::Compound(.., ref mut args) = term_ir {
                     let mut new: Vec<_> = args
                         .iter_mut()
                         .map(|arg| {
@@ -143,12 +128,12 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                                 arg.set_register(idx);
                                 idx += 1; // FIXME: Not for all.
                             } else {
-                                if let TermRef::Var(_, ref mut reg, sym) = arg {
+                                if let TermIr::Var(_, ref mut reg, var) = arg {
                                     match bindings
                                         .iter()
                                         .filter(|&binding| binding.1.is_some())
                                         .find(|&binding| {
-                                            binding.1.unwrap() == *sym
+                                            binding.1.clone().unwrap() == *var
                                         }) {
                                         Some(binding) => *reg = binding.0,
                                         None => {
@@ -156,13 +141,13 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                                             idx += 1;
                                             bindings.push((
                                                 *reg,
-                                                Some(sym),
+                                                Some(var.clone()),
                                                 false,
                                                 false,
                                             ));
                                         }
                                     }
-                                } else if let TermRef::AnonVar(..) = arg {
+                                } else if let TermIr::AnonVar(..) = arg {
                                     // Anonymous variables are always unique.
                                     arg.set_register(idx);
                                     idx += 1;
@@ -175,8 +160,8 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                     new.reverse();
                     mem::swap(&mut new, &mut next);
                     next.append(&mut new);
-                } else if let TermRef::Cons(.., ref mut left, ref mut right) =
-                    term_ref
+                } else if let TermIr::Cons(.., ref mut left, ref mut right) =
+                    term_ir
                 {
                     let mut new = vec![&mut **left, &mut **right];
                     new.iter_mut().for_each(|arg| {
@@ -184,25 +169,26 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                             arg.set_register(idx);
                             idx += 1;
                         } else {
-                            if let TermRef::Var(_, ref mut reg, sym) = arg {
+                            if let TermIr::Var(_, ref mut reg, var) = arg {
                                 match bindings
                                     .iter()
                                     .filter(|&binding| binding.1.is_some())
-                                    .find(|&binding| binding.1.unwrap() == *sym)
-                                {
+                                    .find(|&binding| {
+                                        binding.1.clone().unwrap() == *var
+                                    }) {
                                     Some(binding) => *reg = binding.0,
                                     None => {
                                         *reg = Reg::X(idx);
                                         idx += 1;
                                         bindings.push((
                                             *reg,
-                                            Some(sym),
+                                            Some(var.clone()),
                                             false,
                                             false,
                                         ));
                                     }
                                 }
-                            } else if let TermRef::AnonVar(..) = arg {
+                            } else if let TermIr::AnonVar(..) = arg {
                                 // Anonymous variables are always unique.
                                 arg.set_register(idx);
                                 idx += 1;
@@ -212,22 +198,26 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
                     new.reverse();
                     mem::swap(&mut new, &mut next);
                     next.append(&mut new);
-                } else if let TermRef::Var(_, ref mut reg, sym) = term_ref {
+                } else if let TermIr::Var(_, ref mut reg, var) = term_ir {
                     // Likely redundant.
                     match bindings
                         .iter()
                         .filter(|&binding| binding.1.is_some())
-                        .find(|&binding| binding.1.unwrap() == *sym)
+                        .find(|&binding| binding.1.clone().unwrap() == *var)
                     {
                         Some(binding) => *reg = binding.0,
                         None => {
                             *reg = Reg::X(idx);
                             idx += 1;
-                            bindings.push((*reg, Some(sym), false, false));
+                            bindings.push((
+                                *reg,
+                                Some(var.clone()),
+                                false,
+                                false,
+                            ));
                         }
                     }
-                } else if let TermRef::AnonVar(.., Reg::X(ref mut i)) = term_ref
-                {
+                } else if let TermIr::AnonVar(.., Reg::X(ref mut i)) = term_ir {
                     // Anonymous variables are always unique.
                     if *i < noa {
                         *i = idx;
@@ -239,25 +229,22 @@ impl<'term, 'sym: 'term> TermRef<'term, 'sym> {
         }
         idx
     }
-}
 
-impl<'term, 'sym: 'term> From<&'term Term<'sym>> for TermRef<'term, 'sym> {
-    fn from(term: &'term Term<'sym>) -> TermRef<'term, 'sym> {
+    fn from_parser_term(term: Term) -> TermIr {
         match term {
-            Term::AnonVar => TermRef::AnonVar(None, Reg::X(0)),
-            Term::Compound(sym, args) => {
-                let args = args.iter().map(TermRef::from).collect();
-                TermRef::Compound(None, Reg::X(0), *sym, args)
+            Term::AnonVar => TermIr::AnonVar(None, Reg::X(0)),
+            Term::Compound(atom, args) => {
+                let args =
+                    args.into_iter().map(TermIr::from_parser_term).collect();
+                TermIr::Compound(None, Reg::X(0), atom, args)
             }
             Term::Cons(left, right) => {
-                let left = TermRef::from(&**left);
-                let right = TermRef::from(&**right);
-                TermRef::Cons(None, Reg::X(0), Box::new(left), Box::new(right))
+                let left = TermIr::from_parser_term(*left);
+                let right = TermIr::from_parser_term(*right);
+                TermIr::Cons(None, Reg::X(0), Box::new(left), Box::new(right))
             }
-            Term::Atomic(constant) => {
-                TermRef::Atomic(None, Reg::X(0), constant)
-            }
-            Term::Var(sym) => TermRef::Var(None, Reg::X(0), *sym),
+            Term::Atomic(constant) => TermIr::Atomic(None, Reg::X(0), constant),
+            Term::Var(var) => TermIr::Var(None, Reg::X(0), var),
         }
     }
 }
@@ -295,9 +282,9 @@ impl<'a> Iterator for BreadthFirstWalker<'a> {
 // */
 
 #[allow(dead_code)]
-fn term_pre_order_tree_walk<'a, 'sym: 'a, F>(f: &mut F, term: &'a Term<'sym>)
+fn term_pre_order_tree_walk<'a, F>(f: &mut F, term: &'a Term)
 where
-    F: FnMut(&'a Term<'sym>),
+    F: FnMut(&'a Term),
 {
     f(term);
     match term {
@@ -315,86 +302,59 @@ where
 }
 
 #[allow(dead_code)]
-fn pre_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
-    f: &mut F,
-    term: &'a TermRef<'term, 'sym>,
-) where
-    F: FnMut(&'a TermRef<'term, 'sym>),
+fn pre_order_tree_walk<'a, F>(f: &mut F, term: &'a TermIr)
+where
+    F: FnMut(&'a TermIr),
 {
     f(term);
     match term {
-        TermRef::AnonVar(..) => (),
-        TermRef::Compound(.., args) => {
+        TermIr::AnonVar(..) => (),
+        TermIr::Compound(.., args) => {
             args.iter().for_each(|l| pre_order_tree_walk(f, l))
         }
-        TermRef::Cons(..) => (),
-        TermRef::Atomic(..) => (),
-        TermRef::Var(..) => (),
+        TermIr::Cons(..) => (),
+        TermIr::Atomic(..) => (),
+        TermIr::Var(..) => (),
     }
 }
 
 #[allow(dead_code)]
-fn post_order_tree_walk<'a, 'term: 'a, 'sym: 'term, F>(
-    f: &mut F,
-    term: &'a TermRef<'term, 'sym>,
-) where
-    F: FnMut(&'a TermRef<'term, 'sym>),
+fn post_order_tree_walk<'a, F>(f: &mut F, term: &'a TermIr)
+where
+    F: FnMut(&'a TermIr),
 {
     match term {
-        TermRef::AnonVar(..) => (),
-        TermRef::Compound(.., ref args) => {
+        TermIr::AnonVar(..) => (),
+        TermIr::Compound(.., ref args) => {
             args.iter().for_each(|l| post_order_tree_walk(f, l))
         }
-        TermRef::Cons(..) => (),
-        TermRef::Atomic(..) => (),
-        TermRef::Var(..) => (),
+        TermIr::Cons(..) => (),
+        TermIr::Atomic(..) => (),
+        TermIr::Var(..) => (),
     }
     f(term);
 }
 
-/*
-#[allow(dead_code)]
-fn post_order_tree_walk_mut<'a, 'term: 'a, 'sym: 'term, F>(
-    f: &mut F,
-    term: &'a mut TermRef<'term, 'sym>,
-) where
-    F: FnMut(&'a mut TermRef<'term, 'sym>),
-{
-    match term {
-        TermRef::AnonVar(..) => (),
-        TermRef::Compound(.., ref mut args) => {
-            args.iter_mut().for_each(|l| post_order_tree_walk_mut(f, l))
-        }
-        TermRef::Cons(..) => (),
-        TermRef::Atomic(..) => (),
-        TermRef::Var(..) => (),
-    }
-    // If this is possible then it's possible to modify `term` and its
-    // arguments.
-    f(term);
-}
-// */
-
-pub trait TermCompilation<'term, 'sym: 'term> {
-    type Iterator: Iterator<Item = TermRef<'term, 'sym>>;
+pub trait TermCompilation {
+    type Iterator: Iterator<Item = TermIr>;
 
     // TODO: Use Rust IntoIterator (or Iterator) trait.
-    fn into_iter(_: TermRef<'term, 'sym>) -> Self::Iterator;
+    fn into_iter(_: TermIr) -> Self::Iterator;
 
-    fn structure(pi: (Sym<'sym>, usize), i: Reg) -> Instr<'sym>;
-    fn variable(i: Reg) -> Instr<'sym>;
-    fn value(i: Reg) -> Instr<'sym>;
-    fn unsafe_value(i: Reg) -> Instr<'sym>;
-    fn constant(c: Constant<'sym>) -> Instr<'sym>;
-    fn void(n: usize) -> Instr<'sym>;
-    fn list(i: usize) -> Instr<'sym>;
+    fn structure(pi: (Atom, usize), i: Reg) -> Instr;
+    fn variable(i: Reg) -> Instr;
+    fn value(i: Reg) -> Instr;
+    fn unsafe_value(i: Reg) -> Instr;
+    fn constant(c: Constant) -> Instr;
+    fn void(n: usize) -> Instr;
+    fn list(i: usize) -> Instr;
 
-    fn arg_variable(n: Reg, i: usize) -> Instr<'sym>;
-    fn arg_value(n: Reg, i: usize) -> Instr<'sym>;
-    fn arg_unsafe_value(_n: Reg, _i: usize) -> Instr<'sym> {
+    fn arg_variable(n: Reg, i: usize) -> Instr;
+    fn arg_value(n: Reg, i: usize) -> Instr;
+    fn arg_unsafe_value(_n: Reg, _i: usize) -> Instr {
         panic!("Unexpected unsafe value")
     }
-    fn arg_constant(c: Constant<'sym>, i: usize) -> Instr<'sym>;
+    fn arg_constant(c: Constant, i: usize) -> Instr;
 
     fn is_fact() -> bool {
         !Self::is_query()
@@ -403,22 +363,20 @@ pub trait TermCompilation<'term, 'sym: 'term> {
     fn is_query() -> bool {
         !Self::is_fact()
     }
-
-    fn control(term: &'term Term<'sym>) -> Option<Instr<'sym>>;
 }
 
-fn argument_to_instr<'term, 'sym: 'term, T>(
-    term: &TermRef<'term, 'sym>,
-    singletons: &[Sym<'sym>],
-    bindings: &mut [(Reg, Option<Sym<'sym>>, bool, bool)],
-) -> Instr<'sym>
+fn argument_to_instr<T>(
+    term: &TermIr,
+    singletons: &[Var],
+    bindings: &mut [(Reg, Option<Var>, bool, bool)],
+) -> Instr
 where
-    T: TermCompilation<'term, 'sym>,
+    T: TermCompilation,
 {
     match *term {
-        TermRef::Atomic(_, _i, c) => T::constant(c.clone()),
+        TermIr::Atomic(_, _i, ref c) => T::constant(c.clone()),
         /*
-        TermRef::Atomic(_, i, Constant::Atom(_)) => {
+        TermIr::Atomic(_, i, Constant::Atom(_)) => {
             if bindings.contains(&i) {
                 T::value(i)
             } else {
@@ -427,14 +385,14 @@ where
             }
         }
         // */
-        TermRef::Var(_, i, .., sym) => {
-            if singletons.contains(&sym) {
+        TermIr::Var(_, i, .., ref var) => {
+            if singletons.contains(var) {
                 T::void(1)
             } else {
                 let binding = bindings
                     .iter_mut()
                     .filter(|binding| binding.1.is_some())
-                    .find(|binding| binding.1.unwrap() == sym)
+                    .find(|binding| binding.1.clone().unwrap() == *var)
                     .unwrap();
                 if binding.2 {
                     if binding.3 {
@@ -450,8 +408,8 @@ where
                 }
             }
         }
-        TermRef::AnonVar(_, _) => T::void(1),
-        TermRef::Compound(_, r, ..) => {
+        TermIr::AnonVar(_, _) => T::void(1),
+        TermIr::Compound(_, r, ..) => {
             let binding =
                 bindings.iter_mut().find(|binding| binding.0 == r).unwrap();
             if binding.2 {
@@ -461,7 +419,7 @@ where
                 T::variable(r)
             }
         }
-        TermRef::Cons(_, r, _, _) => {
+        TermIr::Cons(_, r, _, _) => {
             let binding =
                 bindings.iter_mut().find(|binding| binding.0 == r).unwrap();
             if binding.2 {
@@ -475,34 +433,34 @@ where
     }
 }
 
-pub fn compile_term<'term, 'sym: 'term, T>(
-    code: &mut Code<'sym>,
+pub fn compile_term<T>(
+    code: &mut Code,
     shift: usize,
-    singletons: &[Sym<'sym>],
-    bindings: &mut Vec<(Reg, Option<Sym<'sym>>, bool, bool)>,
+    singletons: &[Var],
+    bindings: &mut Vec<(Reg, Option<Var>, bool, bool)>,
     is_last: bool,
-    term: &'term Term<'sym>,
+    term: &Term,
 ) -> usize
 where
-    T: TermCompilation<'term, 'sym>,
+    T: TermCompilation,
 {
-    let mut term_ref = TermRef::from(term);
-    let next_available_reg = term_ref.allocate_registers(shift, bindings);
+    let mut term_ir = TermIr::from_parser_term(term.clone());
+    let next_available_reg = term_ir.allocate_registers(shift, bindings);
 
-    // eprintln!("--> term_ref: {:?}", term_ref);
-    let iter = T::into_iter(term_ref.clone());
-    for term_ref in iter {
-        // eprintln!("term_ref: {:?}", term_ref);
-        match term_ref {
-            TermRef::Atomic(Some(i), _, c) => {
+    // eprintln!("--> term_ir: {:?}", term_ir);
+    let iter = T::into_iter(term_ir.clone());
+    for term_ir in iter {
+        // eprintln!("term_ir: {:?}", term_ir);
+        match term_ir {
+            TermIr::Atomic(Some(i), _, c) => {
                 // bindings.insert(Reg::X(i));
                 code.push(T::arg_constant(c.clone(), i));
             }
-            // TermRef::Atomic(_, i, Constant::Atom(atom)) => {
+            // TermIr::Atomic(_, i, Constant::Atom(atom)) => {
             //     bindings.insert(i);
             //     code.push(T::structure((*atom, 0), i));
             // }
-            TermRef::Compound(_, r, atom, ref args) => {
+            TermIr::Compound(_, r, atom, ref args) => {
                 match bindings.iter_mut().find(|binding| binding.0 == r) {
                     Some(ref mut binding) => {
                         binding.2 = true; // Seen
@@ -516,7 +474,7 @@ where
 
                 for arg in args {
                     if T::is_fact() {
-                        if let TermRef::Compound(_, r0, _, _) = arg {
+                        if let TermIr::Compound(_, r0, _, _) = arg {
                             match bindings
                                 .iter_mut()
                                 .find(|binding| binding.0 == *r0)
@@ -527,7 +485,7 @@ where
                                 }
                             }
                         }
-                        if let TermRef::Cons(_, r0, _, _) = arg {
+                        if let TermIr::Cons(_, r0, _, _) = arg {
                             match bindings
                                 .iter_mut()
                                 .find(|binding| binding.0 == *r0)
@@ -563,7 +521,7 @@ where
                     }
                 }
             }
-            // TermRef::Cons(Some(i), n, left, right) => {
+            // TermIr::Cons(Some(i), n, left, right) => {
             //     code.push(T::list(i));
             //     for arg in [left, right].iter() {
             //         code.push(argument_to_instr::<T>(
@@ -572,7 +530,7 @@ where
             //     }
             //     code.push(T::arg_value(n, i));
             // }
-            TermRef::Cons(_, Reg::X(i), left, right) => {
+            TermIr::Cons(_, Reg::X(i), left, right) => {
                 let r = Reg::X(i);
                 match bindings.iter_mut().find(|binding| binding.0 == r) {
                     Some(ref mut binding) => {
@@ -586,7 +544,7 @@ where
                 code.push(T::list(i));
                 for arg in [&*left, &*right].iter() {
                     if T::is_fact() {
-                        if let TermRef::Compound(_, r0, _, _) = arg {
+                        if let TermIr::Compound(_, r0, _, _) = arg {
                             match bindings
                                 .iter_mut()
                                 .find(|binding| binding.0 == *r0)
@@ -597,7 +555,7 @@ where
                                 }
                             }
                         }
-                        if let TermRef::Cons(_, r0, _, _) = arg {
+                        if let TermIr::Cons(_, r0, _, _) = arg {
                             match bindings
                                 .iter_mut()
                                 .find(|binding| binding.0 == *r0)
@@ -615,7 +573,7 @@ where
                 }
             }
             // TODO: Compile singleton variables with `unify_void`/`set_void`.
-            TermRef::AnonVar(Some(i), n) => {
+            TermIr::AnonVar(Some(i), n) => {
                 match bindings.iter_mut().find(|binding| binding.0 == n) {
                     Some(ref mut binding) => {
                         binding.2 = true; // Seen
@@ -640,9 +598,9 @@ where
                 }
                 // */
             }
-            TermRef::Var(Some(i), n, ..) => {
+            TermIr::Var(Some(i), n, ..) => {
                 /*
-                if singletons.contains(&sym) {
+                if singletons.contains(&atom) {
                     if let Some(instr) = code.last_mut() {
                         match instr {
                             Instr::Fact(FactInstruction::UnifyVoid(
@@ -699,17 +657,20 @@ where
                 //     code.push(T::arg_variable(n, i));
                 // }
             }
-            term_ref if false => eprintln!("missing: {:?}", term_ref),
+            term_ir if false => eprintln!("missing: {:?}", term_ir),
             _ => (), // Everything here have been dealt with.
         }
     }
-    match term_ref {
-        TermRef::Atomic(.., Constant::Atom(sym))
-            if *sym == "!" && T::is_query() =>
+    match term_ir {
+        TermIr::Atomic(.., Constant::Atom(atom))
+            if &*atom == "!" && T::is_query() =>
         {
             let n = bindings
                 .iter()
-                .filter(|b| b.1 == Some("!"))
+                .filter(|&b| match b.1 {
+                    Some(ref a) if &**a == "!" => true,
+                    _ => false,
+                })
                 .map(|b| match b.0 {
                     Reg::Y(n) => n,
                     Reg::X(_) => unreachable!(),
@@ -729,13 +690,12 @@ where
     next_available_reg
 }
 
-pub fn compile_clause<'clause, 'sym: 'clause>(
-    code: &mut Code<'sym>,
-    clause: &'clause Clause<'sym>,
-) {
+pub fn compile_clause(code: &mut Code, clause: &Clause) {
     let (head, body) = match clause.clone() {
         Clause::Fact(term) => match term {
-            Term::Compound(sym, mut args) if sym == "?-" && args.len() == 1 => {
+            Term::Compound(atom, mut args)
+                if &*atom == "?-" && args.len() == 1 =>
+            {
                 let term = args.pop().unwrap();
                 (None, Some(term.unfold_by_str(",")))
             }
@@ -745,14 +705,14 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             (Some(head), Some(body.into_iter().collect()))
         }
     };
-    let mut ys: Vec<Sym> = Vec::new(); // Permanent variables.
-    let mut vs_num: HashMap<Sym, usize> = HashMap::new();
+    let mut ys: Vec<Var> = Vec::new(); // Permanent variables.
+    let mut vs_num: HashMap<Var, usize> = HashMap::new();
     let singletons; // Singletons variables
     let mut head_vs = Vec::new();
     if let Some(ref head) = head {
         term_pre_order_tree_walk(
-            &mut |term: &Term<'sym>| match term {
-                Term::Var(sym) => head_vs.push(*sym),
+            &mut |term: &Term| match term {
+                Term::Var(var) => head_vs.push(var.clone()),
                 _ => (),
             },
             head,
@@ -763,13 +723,13 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         for goal in body.iter() {
             let mut body_vs = Vec::new();
             match goal {
-                Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
-                    body_vs.push(*sym)
+                Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
+                    body_vs.push(atom.clone())
                 }
                 _ => {
                     term_pre_order_tree_walk(
-                        &mut |term: &Term<'sym>| match term {
-                            Term::Var(sym) => body_vs.push(*sym),
+                        &mut |term: &Term| match term {
+                            Term::Var(var) => body_vs.push(var.clone()),
                             _ => (),
                         },
                         goal,
@@ -785,12 +745,13 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     if body_len > 0 {
         for vs in [&head_vs, &body_vss[0]].iter() {
             vs.iter().for_each(|v| {
-                *vs_num.entry(*v).or_insert(0) += 1;
-                if !ys.contains(v) {
-                    if *v != "!" {
+                let v = v.clone();
+                *vs_num.entry(v.clone()).or_insert(0) += 1;
+                if !ys.contains(&v) {
+                    if &*v != "!" {
                         body_vss.iter().skip(1).any(|body_vs| {
-                            if body_vs.contains(v) {
-                                ys.push(v);
+                            if body_vs.contains(&v) {
+                                ys.push(v.clone());
                                 true
                             } else {
                                 false
@@ -804,12 +765,13 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         }
         for i in 1..body_len {
             body_vss[i].iter().for_each(|v| {
-                *vs_num.entry(*v).or_insert(0) += 1;
-                if !ys.contains(v) {
-                    if *v != "!" {
+                let v = v.clone();
+                *vs_num.entry(v.clone()).or_insert(0) += 1;
+                if !ys.contains(&v) {
+                    if &*v != "!" {
                         body_vss.iter().skip(i + 1).any(|body_vs| {
-                            if body_vs.contains(v) {
-                                ys.push(v);
+                            if body_vs.contains(&v) {
+                                ys.push(v.clone());
                                 true
                             } else {
                                 false
@@ -825,11 +787,11 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         // Head only case.
         head_vs
             .iter()
-            .for_each(|v| *vs_num.entry(*v).or_insert(0) += 1);
+            .for_each(|v| *vs_num.entry(v.clone()).or_insert(0) += 1);
     }
     singletons = vs_num
         .iter()
-        .filter_map(|(k, v)| if *v == 1 { Some(*k) } else { None })
+        .filter_map(|(k, v)| if *v == 1 { Some(k.clone()) } else { None })
         .collect::<Vec<_>>();
     // eprintln!("Permanent: {:?}", ys);
     // eprintln!("Singletons: {:?}", singletons);
@@ -838,7 +800,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     let mut bindings: Vec<(Reg, _, bool, bool)> = ys
         .iter()
         .enumerate()
-        .map(|(i, &sym)| (Reg::Y(i), Some(sym), false, false))
+        .map(|(i, atom)| (Reg::Y(i), Some(atom.clone()), false, false))
         .collect();
     // eprintln!("bindings: {:?}", bindings);
     // TODO: Reset temporary variables bindings', "optimize" head and first
@@ -846,14 +808,17 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     // TODO: Information to track: is on heap for unsafe variable.
     if let Some(ref terms) = body {
         let is_neck_cut = match terms.get(0).unwrap() {
-            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => true,
+            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => true,
             _ => false,
         };
         if is_neck_cut {
             if terms.len() > 2 {
                 code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
                 if vs_num["!"] > 1 {
-                    let n = match bindings.iter().find(|&b| b.1 == Some("!")) {
+                    let n = match bindings.iter().find(|&b| match b.1 {
+                        Some(ref a) if &**a == "!" => true,
+                        _ => false,
+                    }) {
                         Some(binding) => {
                             if let Reg::Y(n) = binding.0 {
                                 n
@@ -868,8 +833,11 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             }
         } else if terms.len() > 1 {
             code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
-            if vs_num.get(&"!").is_some() {
-                let n = match bindings.iter().find(|&b| b.1 == Some("!")) {
+            if vs_num.get("!").is_some() {
+                let n = match bindings.iter().find(|b| match &b.1 {
+                    Some(a) if &**a == "!" => true,
+                    _ => false,
+                }) {
                     Some(binding) => {
                         if let Reg::Y(n) = binding.0 {
                             n
@@ -909,7 +877,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
     if let Some(ref terms) = body {
         let len = terms.len();
         let has_neck_cut = match terms.get(0).unwrap() {
-            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
+            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
                 code.push(Instr::from(CutInstruction::NeckCut));
                 true
             }
@@ -932,11 +900,16 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
             shift = 0;
             bindings.retain(|b| if let Reg::X(_) = b.0 { false } else { true });
             match term {
-                Term::Atomic(Constant::Atom(sym)) if *sym == "!" => (),
-                _ => match QueryInstruction::control(term) {
-                    Some(instr) => code.push(instr),
-                    None => panic!("Unexpected term: {:?}", term),
-                },
+                Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => (),
+                Term::Atomic(Constant::Atom(atom)) => {
+                    let pi = clause::Pi(atom.clone(), 0);
+                    code.push(Instr::from(ControlInstruction::Call(pi)));
+                }
+                Term::Compound(atom, args) => {
+                    let pi = clause::Pi(atom.clone(), args.len());
+                    code.push(Instr::from(ControlInstruction::Call(pi)));
+                }
+                term => panic!("Unexpected term: {:?}", term),
             }
         }
         let term = terms.last().unwrap();
@@ -950,7 +923,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         );
         // shift = 0;
         // bindings.retain(|b| if let Reg::X(_) = b.0 { false } else { true });
-        let pi = clause::Pi(term.name().unwrap(), term.arity());
+        let pi = clause::Pi(term.name().unwrap().clone(), term.arity());
         if has_neck_cut {
             if len > 2 {
                 code.push(Instr::from(ControlInstruction::Deallocate));
@@ -960,7 +933,7 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
         }
         // code.push(Instr::from(ControlInstruction::Call(pi)));
         match term {
-            Term::Atomic(Constant::Atom(sym)) if *sym == "!" => {
+            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
                 code.push(Instr::from(ControlInstruction::Proceed))
             }
             _ => code.push(Instr::from(ControlInstruction::Execute(pi))),
@@ -972,15 +945,13 @@ pub fn compile_clause<'clause, 'sym: 'clause>(
 }
 
 // FIXME: The query isn't compiled correctly.
-pub fn compile_predicates<'sym>(
-    clauses: &[Clause<'sym>],
-) -> (Vec<clause::Pi<'sym>>, Vec<Code<'sym>>) {
-    let predicates = clause::gather_predicates(&clauses);
+pub fn compile_predicates(clauses: &[Clause]) -> (Vec<clause::Pi>, Vec<Code>) {
+    let predicates = clause::gather_predicates(clauses);
     let mut pis = Vec::new();
     let mut codes = Vec::new();
     for predicate in predicates {
         let clause = predicate.first().unwrap();
-        pis.push(clause::Pi(clause.name().unwrap(), clause.arity()));
+        pis.push(clause::Pi(clause.name().unwrap().clone(), clause.arity()));
         let mut code = Code::new();
         // FIXME: The instruction `BlockCut` should be added only to predicate
         // that contains a cut.

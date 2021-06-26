@@ -1,6 +1,6 @@
 use prolog_number::number;
 use prolog_number::{Number, PInteger};
-use prolog_parser::Constant;
+use prolog_parser::{Atom, Constant};
 
 use crate::clause;
 use crate::machine::Machine;
@@ -8,28 +8,28 @@ use crate::machine::{Addr, Cell};
 
 use std::cmp::Ordering;
 
-impl<'sym> Machine<'sym> {
-    pub(super) fn number_error(&mut self, err: number::Error) -> Cell<'sym> {
-        let sym = self.interner.intern_str("is");
+impl Machine {
+    pub(super) fn number_error(&mut self, err: number::Error) -> Cell {
+        let atom = Atom::from("is");
         let arity = 2;
         // error(evaluation_error(Category),A/N))
         let c0 = {
-            let sym = self.interner.intern(err.to_string());
-            Cell::Con(Constant::Atom(sym))
+            let atom = Atom::from(err.to_string());
+            Cell::Con(Constant::Atom(atom))
         };
-        let c1 = Cell::Con(Constant::Atom(sym));
-        let c2 = Cell::Con(Constant::Number(Number::from(arity)));
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let c2 = Cell::Con(Constant::from(Number::from(arity)));
         let fn0 = {
-            let sym = self.interner.intern_str("evaluation_error");
-            Cell::Fn(clause::Pi(sym, 1))
+            let atom = Atom::from("evaluation_error");
+            Cell::Fn(clause::Pi(atom, 1))
         };
         let fn1 = {
-            let sym = self.interner.intern_str("/");
-            Cell::Fn(clause::Pi(sym, 2))
+            let atom = Atom::from("/");
+            Cell::Fn(clause::Pi(atom, 2))
         };
         let fn2 = {
-            let sym = self.interner.intern_str("error");
-            Cell::Fn(clause::Pi(sym, 2))
+            let atom = Atom::from("error");
+            Cell::Fn(clause::Pi(atom, 2))
         };
         let h = self.h;
         // PutStructure
@@ -61,7 +61,7 @@ impl<'sym> Machine<'sym> {
         Cell::Str(h + 8)
     }
 
-    pub(super) fn compare_numbers(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn compare_numbers(&mut self) -> Result<(), Cell> {
         let a1 = self.deref(Addr::Reg(1));
         let a2 = self.deref(Addr::Reg(2));
         let n1 = match self.store(a1) {
@@ -74,12 +74,12 @@ impl<'sym> Machine<'sym> {
         };
         match Number::compare(&n1, &n2) {
             Ok(ordering) => {
-                let sym = match ordering {
-                    Ordering::Less => self.interner.intern_str("<"),
-                    Ordering::Equal => self.interner.intern_str("="),
-                    Ordering::Greater => self.interner.intern_str(">"),
+                let atom = match ordering {
+                    Ordering::Less => Atom::from("<"),
+                    Ordering::Equal => Atom::from("="),
+                    Ordering::Greater => Atom::from(">"),
                 };
-                let constant = Constant::Atom(sym);
+                let constant = Constant::Atom(atom);
                 self.registers[3] = Cell::Con(constant);
                 self.unify(Addr::Reg(0), Addr::Reg(3));
                 Ok(())
@@ -88,7 +88,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn ratio_numer_denom(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn ratio_numer_denom(&mut self) -> Result<(), Cell> {
         use prolog_number::PRational;
 
         let a0 = self.deref(Addr::Reg(0));
@@ -96,35 +96,43 @@ impl<'sym> Machine<'sym> {
             let a1 = self.deref(Addr::Reg(1));
             let a2 = self.deref(Addr::Reg(2));
             let n1 = match self.store(a1) {
-                Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+                Cell::Con(Constant::Number(n)) => match &**n {
+                    Number::Int(n) => n.clone(),
+                    _ => unreachable!(),
+                },
                 _ => unreachable!(),
             };
             let n2 = match self.store(a2) {
-                Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+                Cell::Con(Constant::Number(n)) => match &**n {
+                    Number::Int(n) => n.clone(),
+                    _ => unreachable!(),
+                },
                 _ => unreachable!(),
             };
-            let n =
-                Number::from(PRational::from(((*n1).clone(), (*n2).clone())));
-            self.registers[3] = Cell::Con(Constant::Number(n));
+            let n = Number::from(PRational::from((n1, n2)));
+            self.registers[3] = Cell::Con(Constant::from(n));
             self.unify(Addr::Reg(0), Addr::Reg(3));
         } else {
             let n0 = match self.store(a0) {
-                Cell::Con(Constant::Number(Number::Ratio(r))) => (**r).clone(),
+                Cell::Con(Constant::Number(n)) => match &**n {
+                    Number::Ratio(r) => r.clone(),
+                    _ => unreachable!(),
+                },
                 _ => unreachable!(),
             };
             let (n, d) = n0.into();
-            self.registers[3] = Cell::Con(Constant::Number(Number::from(n)));
+            self.registers[3] = Cell::Con(Constant::from(Number::from(n)));
             self.unify(Addr::Reg(1), Addr::Reg(3));
             if self.fail {
                 return Ok(());
             }
-            self.registers[3] = Cell::Con(Constant::Number(Number::from(d)));
+            self.registers[3] = Cell::Con(Constant::from(Number::from(d)));
             self.unify(Addr::Reg(2), Addr::Reg(3));
         }
         Ok(())
     }
 
-    pub(super) fn add(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn add(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -135,9 +143,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0 + n1 {
+        match (*n0).clone() + &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -145,7 +153,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn sub(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn sub(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -156,9 +164,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0 - n1 {
+        match (*n0).clone() - &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -166,7 +174,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn mul(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn mul(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -177,9 +185,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0 * n1 {
+        match (*n0).clone() * &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -187,7 +195,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn div_rem_floor(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn div_rem_floor(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -200,12 +208,12 @@ impl<'sym> Machine<'sym> {
         };
         match n0.div_rem_floor(&n1) {
             Ok((q, r)) => {
-                self.registers[4] = Cell::Con(Constant::Number(q));
+                self.registers[4] = Cell::Con(Constant::from(q));
                 self.unify(Addr::Reg(2), Addr::Reg(4));
                 if self.fail {
                     return Ok(());
                 }
-                self.registers[4] = Cell::Con(Constant::Number(r));
+                self.registers[4] = Cell::Con(Constant::from(r));
                 self.unify(Addr::Reg(3), Addr::Reg(4));
                 Ok(())
             }
@@ -213,7 +221,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn div(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn div(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -224,9 +232,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0 / n1 {
+        match (*n0).clone() / &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -234,7 +242,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn rem(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn rem(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -245,9 +253,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0 % n1 {
+        match (*n0).clone() % &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -255,15 +263,15 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn neg(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn neg(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match -n0 {
+        match -(*n0).clone() {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -271,19 +279,19 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn sign(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn sign(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
         let n = n0.sign();
-        self.registers[2] = Cell::Con(Constant::Number(n));
+        self.registers[2] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
 
-    pub(super) fn powi(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn powi(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -294,9 +302,9 @@ impl<'sym> Machine<'sym> {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        match n0.power(n1) {
+        match n0.power((*n1).clone()) {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -304,7 +312,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn powf(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn powf(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
@@ -326,7 +334,7 @@ impl<'sym> Machine<'sym> {
         match f0.powf(f1) {
             f if f.is_finite() => {
                 let n = Number::from(f);
-                self.registers[3] = Cell::Con(Constant::Number(n));
+                self.registers[3] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -335,7 +343,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn float(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn float(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -347,7 +355,7 @@ impl<'sym> Machine<'sym> {
         };
         match f0 {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -355,7 +363,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn log2(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn log2(&mut self) -> Result<(), Cell> {
         use prolog_number::PRational;
 
         let a0 = self.deref(Addr::Reg(0));
@@ -367,7 +375,7 @@ impl<'sym> Machine<'sym> {
             Ordering::Greater => (),
             _ => return Err(self.number_error(number::Error::Undefined)),
         }
-        let n = match n0 {
+        let n = match &*n0 {
             Number::Ratio(r0) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => Ok(Number::from(f0.log2())),
                 _ => {
@@ -387,7 +395,7 @@ impl<'sym> Machine<'sym> {
                     let msb = n0.bits();
                     let mut m = PInteger::from(0);
                     m.set_bit(msb, true);
-                    let r = PRational::from(((*n0).clone(), m));
+                    let r = PRational::from((n0.clone(), m));
                     let f = r.to_f64().unwrap().log2();
                     Ok(Number::from(msb as f64 + f))
                 }
@@ -395,7 +403,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -403,7 +411,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn ceil(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn ceil(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -411,7 +419,7 @@ impl<'sym> Machine<'sym> {
         };
         let n = match n0.ceil() {
             Number::Ratio(r0) => {
-                let (n, _) = (*r0).clone().into();
+                let (n, _) = r0.into();
                 Number::from(n)
             }
             Number::Float(f0) => {
@@ -420,12 +428,12 @@ impl<'sym> Machine<'sym> {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::Number(n));
+        self.registers[2] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
 
-    pub(super) fn floor(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn floor(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -433,7 +441,7 @@ impl<'sym> Machine<'sym> {
         };
         let n = match n0.floor() {
             Number::Ratio(r0) => {
-                let (n, _) = (*r0).clone().into();
+                let (n, _) = r0.into();
                 Number::from(n)
             }
             Number::Float(f0) => {
@@ -442,12 +450,12 @@ impl<'sym> Machine<'sym> {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::Number(n));
+        self.registers[2] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
 
-    pub(super) fn truncate(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn truncate(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -455,7 +463,7 @@ impl<'sym> Machine<'sym> {
         };
         let n = match n0.trunc() {
             Number::Ratio(r0) => {
-                let (n, _) = (*r0).clone().into();
+                let (n, _) = r0.into();
                 Number::from(n)
             }
             Number::Float(f0) => {
@@ -464,12 +472,12 @@ impl<'sym> Machine<'sym> {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::Number(n));
+        self.registers[2] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
 
-    pub(super) fn cos(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn cos(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -481,7 +489,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -489,7 +497,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn sin(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn sin(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -501,7 +509,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -509,7 +517,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn atan(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn atan(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -521,7 +529,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -529,7 +537,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn exp(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn exp(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -541,7 +549,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -549,7 +557,7 @@ impl<'sym> Machine<'sym> {
         }
     }
 
-    pub(super) fn sqrt(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn sqrt(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
             Cell::Con(Constant::Number(n)) => n.clone(),
@@ -567,7 +575,7 @@ impl<'sym> Machine<'sym> {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::Number(n));
+                self.registers[2] = Cell::Con(Constant::from(n));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -576,25 +584,31 @@ impl<'sym> Machine<'sym> {
     }
 
     // Integer only.
-    pub(super) fn rshift(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn rshift(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
         let n1 = match self.store(a1) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
-        if *n1 < PInteger::from(0) {
+        if n1 < PInteger::from(0) {
             panic!()
         }
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {
-            let mut n = (*n0).clone();
-            let mut n1 = (*n1).clone();
+            let mut n = n0;
+            let mut n1 = n1;
             loop {
                 if let Some(0) = n.to_isize() {
                     break;
@@ -612,30 +626,36 @@ impl<'sym> Machine<'sym> {
             }
             Number::from(n)
         };
-        self.registers[3] = Cell::Con(Constant::Number(n));
+        self.registers[3] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
 
-    pub(super) fn lshift(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn lshift(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
         let n1 = match self.store(a1) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
-        if *n1 < PInteger::from(0) {
+        if n1 < PInteger::from(0) {
             panic!()
         }
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {
-            let mut n = (*n0).clone();
-            let mut n1 = (*n1).clone();
+            let mut n = n0;
+            let mut n1 = n1;
             loop {
                 match n1.to_u32() {
                     Some(n1) => {
@@ -650,53 +670,68 @@ impl<'sym> Machine<'sym> {
             }
             Number::from(n)
         };
-        self.registers[3] = Cell::Con(Constant::Number(n));
+        self.registers[3] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
 
-    pub(super) fn bit_and(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn bit_and(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
         let n1 = match self.store(a1) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
-        let n = Number::from((*n0).clone() & &*n1);
-        self.registers[3] = Cell::Con(Constant::Number(n));
+        let n = Number::from(n0 & n1);
+        self.registers[3] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
 
-    pub(super) fn bit_or(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn bit_or(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let n0 = match self.store(a0) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
         let n1 = match self.store(a1) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
-        let n = Number::from((*n0).clone() | &*n1);
-        self.registers[3] = Cell::Con(Constant::Number(n));
+        let n = Number::from(n0 | n1);
+        self.registers[3] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
 
-    pub(super) fn bit_complement(&mut self) -> Result<(), Cell<'sym>> {
+    pub(super) fn bit_complement(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
-            Cell::Con(Constant::Number(Number::Int(n))) => n.clone(),
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.clone(),
+                _ => unreachable!(),
+            },
             _ => unreachable!(),
         };
-        let n = Number::from(!(*n0).clone());
-        self.registers[2] = Cell::Con(Constant::Number(n));
+        let n = Number::from(!n0);
+        self.registers[2] = Cell::Con(Constant::from(n));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }

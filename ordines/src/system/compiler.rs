@@ -1,6 +1,6 @@
 use prolog_number::Number;
-use prolog_parser::Constant;
 use prolog_parser::{ast, Parser, Term};
+use prolog_parser::{Atom, Constant};
 
 use crate::clause;
 use crate::clause::Clause;
@@ -11,7 +11,7 @@ use crate::stream::Mode;
 
 use std::convert::TryFrom;
 
-impl<'sym> Machine<'sym> {
+impl Machine {
     pub(super) fn compile(&mut self) {
         let a0 = self.deref(Addr::Reg(0));
         let stream_id: Option<usize> = match *self.store(a0) {
@@ -22,16 +22,17 @@ impl<'sym> Machine<'sym> {
                 };
                 match pi.pair() {
                     ("stream", 1) => match &self.heap[a + 1] {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 }
             }
-            Cell::Con(Constant::Atom(sym)) => {
-                self.alias_stream.get(sym).cloned()
+            Cell::Con(Constant::Atom(ref atom)) => {
+                self.alias_stream.get(&**atom).cloned()
             }
             _ => unreachable!(),
         };
@@ -42,14 +43,14 @@ impl<'sym> Machine<'sym> {
         let stream = match stream {
             Some(stream) => stream,
             None => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("existence");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("existence");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -63,14 +64,14 @@ impl<'sym> Machine<'sym> {
         match stream.mode() {
             Mode::Read => (),
             Mode::Write(_) => {
-                let err_sym = self.interner.intern_str("err");
+                let err_atom = Atom::from("err");
                 let constant = {
-                    let sym = self.interner.intern_str("permission_denied");
-                    Constant::Atom(sym)
+                    let atom = Atom::from("permission_denied");
+                    Constant::Atom(atom)
                 };
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_sym, 1)));
+                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -88,17 +89,13 @@ impl<'sym> Machine<'sym> {
             let stream = self.streams.get_mut(&stream_id).unwrap();
             let mut stream = ast::parsing_stream(stream).unwrap();
             let clause = {
-                let mut parser = Parser::new(
-                    self.interner,
-                    &mut stream,
-                    self.flags.lexer,
-                    &self.ops,
-                );
+                let mut parser =
+                    Parser::new(&mut stream, self.flags.lexer, &self.ops);
                 let term = match parser.read_term() {
                     Ok(term) => term,
                     Err(ast::ParserError::UnexpectedEof) => {
-                        let eof_sym = self.interner.intern_str("end_of_file");
-                        term = Term::Atomic(Constant::Atom(eof_sym));
+                        let eof_atom = Atom::from("end_of_file");
+                        term = Term::Atomic(Constant::Atom(eof_atom));
                         break;
                     }
                     Err(e) => {
@@ -111,7 +108,7 @@ impl<'sym> Machine<'sym> {
                 // TODO: Return proper error.
                 match Clause::try_from(term) {
                     Ok(clause) => clause,
-                    Err(Term::Compound(sym, ..)) if sym == "?-" => {
+                    Err(Term::Compound(atom, ..)) if &*atom == "?-" => {
                         eprintln!("Error: Inadmissible rule.");
                         continue;
                     }
@@ -123,16 +120,16 @@ impl<'sym> Machine<'sym> {
             };
             // println!("Clause: {:?}", clause);
             match clause {
-                Clause::Fact(Term::Atomic(Constant::Atom(sym)))
-                    if sym == "end_of_file" =>
+                Clause::Fact(Term::Atomic(Constant::Atom(atom)))
+                    if &*atom == "end_of_file" =>
                 {
-                    term = Term::Atomic(Constant::Atom(sym));
+                    term = Term::Atomic(Constant::Atom(atom));
                     break;
                 }
-                Clause::Fact(Term::Compound(sym, args))
-                    if sym == "?-" && args.len() == 1 =>
+                Clause::Fact(Term::Compound(atom, args))
+                    if &*atom == "?-" && args.len() == 1 =>
                 {
-                    term = Term::Compound(sym, args);
+                    term = Term::Compound(atom, args);
                     break;
                 }
                 clause => clauses.push(clause),
@@ -163,10 +160,10 @@ impl<'sym> Machine<'sym> {
         }
         let (cell, _, _, _) = self.term_to_heap(term);
 
-        let ok_sym = self.interner.intern_str("ok");
+        let ok_atom = Atom::from("ok");
         let h = self.h;
         self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Fn(clause::Pi(ok_sym, 1)));
+        self.heap.push(Cell::Fn(clause::Pi(ok_atom, 1)));
         self.h += 2;
 
         self.heap.push(cell);

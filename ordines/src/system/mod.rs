@@ -15,57 +15,45 @@ use std::collections::HashSet;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::Ordering as AtomicOrdering;
 
-impl<'sym> Machine<'sym> {
+impl Machine {
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn interruption_error(&mut self, pi: clause::Pi<'sym>) -> Cell<'sym> {
+    pub fn interruption_error(&mut self, pi: clause::Pi) -> Cell {
         self.interrupt.store(false, AtomicOrdering::Relaxed);
-        // let throw_sym = self.interner.intern_str("throw");
-        let error_sym = self.interner.intern_str("error");
-        let interrupt_sym = self.interner.intern_str("$interrupt_thrown");
-        let clause::Pi(sym, arity) = pi;
-        let div_sym = self.interner.intern_str("/");
+        let error_atom = Atom::from("error");
+        let interrupt_atom = Atom::from("$interrupt_thrown");
+        let clause::Pi(atom, arity) = pi;
+        let div_atom = Atom::from("/");
 
-        let pi = clause::Pi(div_sym, 2);
+        let pi = clause::Pi(div_atom, 2);
         let h0 = self.h;
         self.heap.push(Cell::Str(h0 + 1));
         self.heap.push(Cell::Fn(pi));
         self.h += 2;
-        self.heap.push(Cell::Con(Constant::Atom(sym)));
+        self.heap.push(Cell::Con(Constant::Atom(atom)));
         self.heap
-            .push(Cell::Con(Constant::Number(Number::from(arity))));
+            .push(Cell::Con(Constant::from(Number::from(arity))));
         self.h += 2;
-        let pi = clause::Pi(error_sym, 2);
+        let pi = clause::Pi(error_atom, 2);
         let h = self.h;
         self.heap.push(Cell::Str(h + 1));
         self.heap.push(Cell::Fn(pi));
         self.h += 2;
-        self.heap.push(Cell::Con(Constant::Atom(interrupt_sym)));
+        self.heap.push(Cell::Con(Constant::Atom(interrupt_atom)));
         self.heap.push(Cell::Str(h0 + 1));
         self.h += 2;
 
         Cell::Str(h + 1)
     }
 
-    pub(crate) fn instantiation_error(
-        &mut self,
-        pi: &clause::Pi<'sym>,
-    ) -> Cell<'sym> {
-        let clause::Pi(sym, arity) = *pi;
+    pub(crate) fn instantiation_error(&mut self, pi: &clause::Pi) -> Cell {
+        let clause::Pi(ref atom, arity) = *pi;
+        let atom = atom.clone();
         // error(instantiation_error,A/N)
-        let c0 = {
-            let sym = self.interner.intern_str("instantiation_error");
-            Cell::Con(Constant::Atom(sym))
-        };
-        let c1 = Cell::Con(Constant::Atom(sym));
-        let c2 = Cell::Con(Constant::Number(Number::from(arity)));
-        let str0 = {
-            let sym = self.interner.intern_str("/");
-            Cell::Fn(clause::Pi(sym, 2))
-        };
-        let str1 = {
-            let sym = self.interner.intern_str("error");
-            Cell::Fn(clause::Pi(sym, 2))
-        };
+        let c0 = Cell::Con(Constant::Atom(Atom::from("instantiation_error")));
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let str0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let str1 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
         // PutStructure
         self.heap.push(Cell::Str(h + 1)); // (/)/2
@@ -87,27 +75,19 @@ impl<'sym> Machine<'sym> {
 
     pub(crate) fn type_error(
         &mut self,
-        category: Constant<'sym>,
-        term: Cell<'sym>,
-        pi: &clause::Pi<'sym>,
-    ) -> Cell<'sym> {
-        let clause::Pi(sym, arity) = *pi;
+        category: Constant,
+        term: Cell,
+        pi: &clause::Pi,
+    ) -> Cell {
+        let clause::Pi(ref atom, arity) = *pi;
+        let atom = atom.clone();
         // error(type_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
-        let c1 = Cell::Con(Constant::Atom(sym));
-        let c2 = Cell::Con(Constant::Number(Number::from(arity)));
-        let str0 = {
-            let sym = self.interner.intern_str("type_error");
-            Cell::Fn(clause::Pi(sym, 2))
-        };
-        let str1 = {
-            let sym = self.interner.intern_str("/");
-            Cell::Fn(clause::Pi(sym, 2))
-        };
-        let str2 = {
-            let sym = self.interner.intern_str("error");
-            Cell::Fn(clause::Pi(sym, 2))
-        };
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let str0 = Cell::Fn(clause::Pi(Atom::from("type_error"), 2));
+        let str1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
         // PutStructure
         self.heap.push(Cell::Str(h + 1)); // type_error/2
@@ -136,8 +116,8 @@ impl<'sym> Machine<'sym> {
 
     pub(crate) fn meta_call(
         &mut self,
-        mut pi: clause::Pi<'sym>,
-    ) -> Result<clause::Pi<'sym>, (clause::Pi<'sym>, Cell<'sym>)> {
+        mut pi: clause::Pi,
+    ) -> Result<clause::Pi, (clause::Pi, Cell)> {
         // Meta-predicates `call/N` and `$exec/N`.
         loop {
             match pi.pair() {
@@ -148,22 +128,22 @@ impl<'sym> Machine<'sym> {
             let clause::Pi(_, arity) = pi;
             let a0 = self.deref(Addr::Reg(0));
             let cell = self.store(a0).clone();
-            let (sym0, arity0) = match cell {
+            let (atom0, arity0) = match cell {
                 Cell::Str(a) => {
-                    // let Cell::Fn(clause::Pi(sym0, arity0)) =
+                    // let Cell::Fn(clause::Pi(atom0, arity0)) =
                     //     self.heap[a].functor().unwrap();
-                    // (*sym0, arity0)
-                    if let Cell::Fn(pi0) = &self.heap[a] {
-                        let clause::Pi(sym0, arity0) = pi0;
-                        (*sym0, *arity0)
+                    // (*atom0, arity0)
+                    if let Cell::Fn(ref pi0) = self.heap[a] {
+                        let clause::Pi(ref atom0, arity0) = *pi0;
+                        (atom0.clone(), arity0)
                     } else {
                         unreachable!()
                     }
                 }
-                Cell::Con(Constant::Atom(ref sym)) => (*sym, 0),
+                Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
                 Cell::Lis(_) => {
-                    let sym = self.interner.intern_str(".");
-                    (sym, 2)
+                    let atom = Atom::from(".");
+                    (atom, 2)
                 }
                 cell => return Err((pi, cell)),
             };
@@ -199,18 +179,18 @@ impl<'sym> Machine<'sym> {
                 // This should be unreachable.
                 cell => return Err((pi, cell)),
             }
-            pi = clause::Pi(sym0, arity0 + arity - 1);
+            pi = clause::Pi(atom0, arity0 + arity - 1);
         }
         Ok(pi)
     }
 
-    pub(crate) fn call(&mut self, mut pi: clause::Pi<'sym>) {
+    pub(crate) fn call(&mut self, mut pi: clause::Pi) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.interrupt.load(AtomicOrdering::Relaxed) {
-            let sym = self.interner.intern_str("repl");
-            self.registers[0] = self.interruption_error(clause::Pi(sym, 0));
-            let sym = self.interner.intern_str("throw");
-            pi = clause::Pi(sym, 1);
+            let atom = Atom::from("repl");
+            self.registers[0] = self.interruption_error(clause::Pi(atom, 0));
+            let atom = Atom::from("throw");
+            pi = clause::Pi(atom, 1);
         }
         // Prematurely but OK.
         // Either the new P is useless because of CODE.
@@ -226,6 +206,33 @@ impl<'sym> Machine<'sym> {
                     eprintln!("size of `Addr`: {}", mem::size_of::<Addr>());
                     eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
                     eprintln!("size of `Instr`: {}", mem::size_of::<Instr>());
+                }
+                ("$mem", 0) => {
+                    eprintln!(
+                        "heap: {} {} {:?}",
+                        self.heap.len(),
+                        self.heap.capacity(),
+                        self.heap
+                    );
+                    eprintln!(
+                        "stack: {} {} {:?}",
+                        self.stack.len(),
+                        self.stack.capacity(),
+                        self.stack
+                    );
+                    eprintln!(
+                        "trail: {} {} {:?}",
+                        self.trail.len(),
+                        self.trail.capacity(),
+                        self.trail
+                    );
+                    self.registers = self.registers.clone();
+                    self.heap = self.heap.clone();
+                    self.stack = self.stack.clone();
+                    self.trail = self.trail.clone();
+                    // self.heap.shrink_to_fit();
+                    // self.stack.shrink_to_fit();
+                    // self.trail.shrink_to_fit();
                 }
                 ("$test", 1) => {
                     let mut visited = HashSet::new();
@@ -243,15 +250,16 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let b = self.b;
-                        let constant = Constant::Number(Number::from(b));
+                        let constant = Constant::from(Number::from(b));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
                         let b = match self.store(a0) {
-                            Cell::Con(Constant::Number(Number::Int(n))) => {
-                                n.to_usize().unwrap()
-                            }
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => n.to_usize().unwrap(),
+                                _ => unreachable!(),
+                            },
                             _ => unreachable!(),
                         };
                         self.b = b;
@@ -261,15 +269,16 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let b0 = self.b0;
-                        let constant = Constant::Number(Number::from(b0));
+                        let constant = Constant::from(Number::from(b0));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
                         let b0 = match self.store(a0) {
-                            Cell::Con(Constant::Number(Number::Int(n))) => {
-                                n.to_usize().unwrap()
-                            }
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => n.to_usize().unwrap(),
+                                _ => unreachable!(),
+                            },
                             _ => unreachable!(),
                         };
                         self.b0 = b0;
@@ -284,15 +293,14 @@ impl<'sym> Machine<'sym> {
                             let cell = match cell {
                                 Cell::Ref(_) => self.instantiation_error(&pi0),
                                 cell => {
-                                    let category =
-                                        self.interner.intern_str("callable");
+                                    let category = Atom::from("callable");
                                     let constant = Constant::Atom(category);
                                     self.type_error(constant, cell, &pi0)
                                 }
                             };
                             self.registers[0] = cell;
-                            let sym = self.interner.intern_str("throw");
-                            pi = clause::Pi(sym, 1);
+                            let atom = Atom::from("throw");
+                            pi = clause::Pi(atom, 1);
                         }
                     }
                     continue;
@@ -353,12 +361,12 @@ impl<'sym> Machine<'sym> {
                         == Ordering::Equal;
                 }
                 ("compare", 3) => {
-                    let sym = match self.term_cmp(Addr::Reg(1), Addr::Reg(2)) {
-                        Ordering::Less => self.interner.intern_str("<"),
-                        Ordering::Equal => self.interner.intern_str("="),
-                        Ordering::Greater => self.interner.intern_str(">"),
+                    let atom = match self.term_cmp(Addr::Reg(1), Addr::Reg(2)) {
+                        Ordering::Less => Atom::from("<"),
+                        Ordering::Equal => Atom::from("="),
+                        Ordering::Greater => Atom::from(">"),
                     };
-                    let constant = Constant::Atom(sym);
+                    let constant = Constant::Atom(atom);
                     self.registers[3] = Cell::Con(constant);
                     self.unify(Addr::Reg(0), Addr::Reg(3));
                 }
@@ -380,21 +388,30 @@ impl<'sym> Machine<'sym> {
                 ("integer", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Int(_))) => (),
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(_) => (),
+                            _ => self.fail = true,
+                        },
                         _ => self.fail = true,
                     }
                 }
                 ("rational", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Ratio(_))) => (),
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Ratio(_) => (),
+                            _ => self.fail = true,
+                        },
                         _ => self.fail = true,
                     }
                 }
                 ("float", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Float(_))) => (),
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Float(_) => (),
+                            _ => self.fail = true,
+                        },
                         _ => self.fail = true,
                     }
                 }
@@ -403,14 +420,17 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
                     let n: usize = match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            let n = n.to_usize().unwrap();
-                            if n == 0 {
-                                self.fail = true;
-                                break;
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => {
+                                let n = n.to_usize().unwrap();
+                                if n == 0 {
+                                    self.fail = true;
+                                    break;
+                                }
+                                n
                             }
-                            n
-                        }
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     };
                     let a = match *self.store(a1) {
@@ -442,20 +462,21 @@ impl<'sym> Machine<'sym> {
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
                         let a2 = self.deref(Addr::Reg(2));
-                        let sym = match self.store(a1) {
-                            Cell::Con(Constant::Atom(sym)) => *sym,
+                        let atom = match self.store(a1) {
+                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
                             _ => unreachable!(),
                         };
                         let arity = match self.store(a2) {
-                            Cell::Con(Constant::Number(Number::Int(n))) => {
-                                n.to_usize().unwrap()
-                            }
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => n.to_usize().unwrap(),
+                                _ => unreachable!(),
+                            },
                             _ => unreachable!(),
                         };
                         let h = self.h;
                         if arity == 0 {
-                            self.registers[3] = Cell::Con(Constant::Atom(sym));
-                        } else if sym == "." && arity == 2 {
+                            self.registers[3] = Cell::Con(Constant::Atom(atom));
+                        } else if &*atom == "." && arity == 2 {
                             // SetValue
                             self.heap.push(Cell::Ref(Addr::Heap(h)));
                             self.heap.push(Cell::Ref(Addr::Heap(h + 1)));
@@ -466,7 +487,7 @@ impl<'sym> Machine<'sym> {
                             debug_assert!(arity > 0);
                             // PutStructure
                             self.heap.push(Cell::Str(h + 1));
-                            let pi0 = clause::Pi(sym, arity);
+                            let pi0 = clause::Pi(atom, arity);
                             self.heap.push(Cell::Fn(pi0));
                             self.h += 2;
                             // SetVoid
@@ -483,31 +504,32 @@ impl<'sym> Machine<'sym> {
                         }
                         self.unify(a0, Addr::Reg(3));
                     } else if let Cell::Str(a) = *self.store(a0) {
-                        if let Cell::Fn(clause::Pi(sym, arity)) = self.heap[a] {
-                            let constant = Constant::Atom(sym);
+                        if let Cell::Fn(ref pi) = self.heap[a] {
+                            let clause::Pi(ref atom, arity) = *pi;
+                            let atom = atom.clone();
+                            let constant = Constant::Atom(atom);
                             self.registers[3] = Cell::Con(constant);
                             self.unify(Addr::Reg(1), Addr::Reg(3));
                             if self.fail {
                                 break;
                             }
-                            let constant =
-                                Constant::Number(Number::from(arity));
+                            let constant = Constant::from(Number::from(arity));
                             self.registers[3] = Cell::Con(constant);
                             self.unify(Addr::Reg(2), Addr::Reg(3));
                         } else {
                             unreachable!()
                         }
                     } else if let Cell::Lis(_) = self.store(a0) {
-                        let sym = self.interner.intern_str(".");
+                        let atom = Atom::from(".");
                         let arity = 2;
 
-                        let constant = Constant::Atom(sym);
+                        let constant = Constant::Atom(atom);
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(1), Addr::Reg(3));
                         if self.fail {
                             break;
                         }
-                        let constant = Constant::from(arity);
+                        let constant = Constant::from(Number::from(arity));
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
                     } else if let Cell::Con(_) = self.store(a0) {
@@ -515,7 +537,7 @@ impl<'sym> Machine<'sym> {
                         if self.fail {
                             break;
                         }
-                        let constant = Constant::Number(Number::from(0));
+                        let constant = Constant::from(Number::from(0));
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
                     } else {
@@ -526,9 +548,11 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
-                        let (sym, mut a) = match *self.store(a1) {
+                        let (atom, mut a) = match *self.store(a1) {
                             Cell::Lis(a) => match self.heap[a] {
-                                Cell::Con(Constant::Atom(sym)) => (sym, a),
+                                Cell::Con(Constant::Atom(ref atom)) => {
+                                    (atom.clone(), a)
+                                }
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
@@ -537,8 +561,8 @@ impl<'sym> Machine<'sym> {
                         loop {
                             match self.heap[a + 1] {
                                 Cell::Lis(next_a) => a = next_a,
-                                Cell::Con(Constant::Atom(sym))
-                                    if sym == "[]" =>
+                                Cell::Con(Constant::Atom(ref atom))
+                                    if &**atom == "[]" =>
                                 {
                                     break
                                 }
@@ -549,8 +573,8 @@ impl<'sym> Machine<'sym> {
                         let arity = addrs.len();
                         let h = self.h;
                         if arity == 0 {
-                            self.registers[2] = Cell::Con(Constant::Atom(sym));
-                        } else if sym == "." && arity == 2 {
+                            self.registers[2] = Cell::Con(Constant::Atom(atom));
+                        } else if &*atom == "." && arity == 2 {
                             self.heap.push(Cell::Ref(addrs[0])); // SetValue
                             self.heap.push(Cell::Ref(addrs[1])); // SetValue
                             self.h += 2;
@@ -558,7 +582,7 @@ impl<'sym> Machine<'sym> {
                             self.registers[2] = Cell::Lis(h);
                         } else {
                             debug_assert!(arity > 0);
-                            let pi0 = clause::Pi(sym, arity);
+                            let pi0 = clause::Pi(atom, arity);
                             // PutStructure
                             self.heap.push(Cell::Str(h + 1));
                             self.heap.push(Cell::Fn(pi0));
@@ -573,21 +597,20 @@ impl<'sym> Machine<'sym> {
                         }
                         self.unify(a0, Addr::Reg(2));
                     } else if let Cell::Str(a) = *self.store(a0) {
-                        let (sym, arity) =
+                        let (atom, arity) =
                             if let Cell::Fn(ref pi) = self.heap[a] {
-                                let clause::Pi(sym, arity) = *pi;
-                                (sym, arity as usize)
+                                let clause::Pi(atom, arity) = pi;
+                                (atom.clone(), arity)
                             } else {
                                 unreachable!()
                             };
-                        let addrs: Vec<_> =
-                            (a + 1..a + 1 + arity).map(Addr::Heap).collect();
                         let mut list = {
-                            let emptylist_sym = self.interner.intern_str("[]");
-                            let constant = Constant::Atom(emptylist_sym);
+                            let emptylist_atom = Atom::from("[]");
+                            let constant = Constant::Atom(emptylist_atom);
                             Cell::Con(constant)
                         };
-                        for addr in addrs.into_iter().rev() {
+                        for addr in (a + 1..a + 1 + arity).map(Addr::Heap).rev()
+                        {
                             let h = self.h;
                             self.heap.push(Cell::Ref(addr));
                             self.heap.push(list);
@@ -595,7 +618,7 @@ impl<'sym> Machine<'sym> {
 
                             list = Cell::Lis(h);
                         }
-                        let constant = Constant::Atom(sym);
+                        let constant = Constant::Atom(atom);
                         let h = self.h;
                         self.heap.push(Cell::Con(constant));
                         self.heap.push(list);
@@ -607,16 +630,13 @@ impl<'sym> Machine<'sym> {
 
                         self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else if let Cell::Lis(a) = *self.store(a0) {
-                        let sym = self.interner.intern_str(".");
+                        let atom = Atom::from(".");
                         let cells = vec![
-                            Cell::Con(Constant::Atom(sym)),
+                            Cell::Con(Constant::Atom(atom)),
                             Cell::Ref(Addr::Heap(a)),
                             Cell::Ref(Addr::Heap(a + 1)),
                         ];
-                        let constant = {
-                            let sym = self.interner.intern_str("[]");
-                            Constant::Atom(sym)
-                        };
+                        let constant = Constant::Atom(Atom::from("[]"));
                         let mut list = Cell::Con(constant);
                         for cell in cells.into_iter().rev() {
                             let h = self.h;
@@ -630,10 +650,7 @@ impl<'sym> Machine<'sym> {
                         self.registers[2] = list;
                         self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else {
-                        let constant = {
-                            let sym = self.interner.intern_str("[]");
-                            Constant::Atom(sym)
-                        };
+                        let constant = Constant::Atom(Atom::from("[]"));
                         let h = self.h;
                         self.heap.push(self.registers[0].clone());
                         self.heap.push(Cell::Con(constant));
@@ -651,7 +668,9 @@ impl<'sym> Machine<'sym> {
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
                         let a = match *self.store(a1) {
-                            Cell::Con(Constant::Atom(sym)) if sym == "[]" => {
+                            Cell::Con(Constant::Atom(ref atom))
+                                if &**atom == "[]" =>
+                            {
                                 None
                             }
                             Cell::Lis(a) => Some(a),
@@ -661,19 +680,19 @@ impl<'sym> Machine<'sym> {
                         if let Some(mut a) = a {
                             loop {
                                 match self.heap[a] {
-                                    Cell::Con(Constant::Atom(sym)) => {
-                                        if sym.chars().count() != 1 {
+                                    Cell::Con(Constant::Atom(ref a)) => {
+                                        if a.chars().count() != 1 {
                                             self.fail = true;
                                             return;
                                         }
-                                        atom.push_str(sym)
+                                        atom.push_str(&**a)
                                     }
                                     _ => unreachable!(),
                                 }
                                 match self.heap[a + 1] {
                                     Cell::Lis(next_a) => a = next_a,
-                                    Cell::Con(Constant::Atom(sym))
-                                        if sym == "[]" =>
+                                    Cell::Con(Constant::Atom(ref atom))
+                                        if &**atom == "[]" =>
                                     {
                                         break
                                     }
@@ -682,26 +701,26 @@ impl<'sym> Machine<'sym> {
                             }
                         }
 
-                        let sym = self.interner.intern(atom);
-                        let constant = Constant::Atom(sym);
+                        let atom = Atom::from(atom);
+                        let constant = Constant::Atom(atom);
 
                         self.registers[2] = Cell::Con(constant);
                         self.unify(a0, Addr::Reg(2));
                     } else {
-                        let sym = match *self.store(a0) {
-                            Cell::Con(Constant::Atom(sym)) => sym,
+                        let atom = match self.store(a0) {
+                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
                             _ => unreachable!(),
                         };
 
                         let mut list = {
-                            let emptylist_sym = self.interner.intern_str("[]");
-                            let constant = Constant::Atom(emptylist_sym);
+                            let emptylist_atom = Atom::from("[]");
+                            let constant = Constant::Atom(emptylist_atom);
                             Cell::Con(constant)
                         };
-                        for c in sym.chars().rev() {
+                        for c in atom.chars().rev() {
                             let h = self.h;
-                            let c_sym = self.interner.intern(Atom::from(c));
-                            let constant = Constant::Atom(c_sym);
+                            let c_atom = Atom::from(String::from(c));
+                            let constant = Constant::Atom(c_atom);
                             self.heap.push(Cell::Con(constant));
                             self.heap.push(list);
                             self.h += 2;
@@ -714,31 +733,31 @@ impl<'sym> Machine<'sym> {
                 }
                 ("$atom_length", 2) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let len = match *self.store(a0) {
-                        Cell::Con(Constant::Atom(sym)) => sym.chars().count(),
+                    let len = match self.store(a0) {
+                        Cell::Con(Constant::Atom(atom)) => atom.chars().count(),
                         _ => unreachable!(),
                     };
-                    let constant = Constant::Number(Number::from(len));
+                    let constant = Constant::from(Number::from(len));
 
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 ("$char_chars", 2) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let sym = match *self.store(a0) {
-                        Cell::Con(Constant::Atom(sym)) => sym,
+                    let atom = match self.store(a0) {
+                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
-                    if sym.chars().count() != 1 {
+                    if atom.chars().count() != 1 {
                         self.fail = true;
                         break;
                     }
-                    let c = sym.chars().next().unwrap();
+                    let c = atom.chars().next().unwrap();
                     if prolog_parser::alpha_char!(c) {
                         let h = self.h;
                         let mut list = {
-                            let emptylist_sym = self.interner.intern_str("[]");
-                            let constant = Constant::Atom(emptylist_sym);
+                            let emptylist_atom = Atom::from("[]");
+                            let constant = Constant::Atom(emptylist_atom);
                             Cell::Con(constant)
                         };
                         self.heap.push(self.store(a0).clone());
@@ -749,15 +768,15 @@ impl<'sym> Machine<'sym> {
                     } else {
                         let s = format!("\\x{:x}\\", c as u32);
                         let mut list = {
-                            let emptylist_sym = self.interner.intern_str("[]");
-                            let constant = Constant::Atom(emptylist_sym);
+                            let emptylist_atom = Atom::from("[]");
+                            let constant = Constant::Atom(emptylist_atom);
                             Cell::Con(constant)
                         };
                         for c in s.chars().rev() {
                             let h = self.h;
                             let constant = {
-                                let sym = self.interner.intern(Atom::from(c));
-                                Constant::Atom(sym)
+                                let atom = Atom::from(String::from(c));
+                                Constant::Atom(atom)
                             };
                             self.heap.push(Cell::Con(constant));
                             self.heap.push(list);
@@ -781,20 +800,20 @@ impl<'sym> Machine<'sym> {
                     };
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
-                    let c = match *self.store(a0) {
-                        Cell::Con(Constant::Atom(sym)) => {
-                            sym.chars().next().unwrap()
+                    let c = match self.store(a0) {
+                        Cell::Con(Constant::Atom(atom)) => {
+                            atom.chars().next().unwrap()
                         }
                         _ => unreachable!(),
                     };
-                    let ty_sym = match *self.store(a1) {
-                        Cell::Con(Constant::Atom(sym)) => sym,
+                    let ty_atom = match self.store(a1) {
+                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
                     self.fail = true; // This predicate fails by default.
                     macro_rules! macro_check {
                         ($id:ident, $name:tt) => {
-                            if $id!(c) && ty_sym == $name {
+                            if $id!(c) && &*ty_atom == $name {
                                 self.fail = false;
                                 break;
                             }
@@ -802,7 +821,7 @@ impl<'sym> Machine<'sym> {
                     }
                     macro_rules! method_check {
                         ($id:ident, $name:tt) => {
-                            if c.$id() && ty_sym == $name {
+                            if c.$id() && &*ty_atom == $name {
                                 self.fail = false;
                                 break;
                             }
@@ -859,7 +878,9 @@ impl<'sym> Machine<'sym> {
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
                         let a = match *self.store(a1) {
-                            Cell::Con(Constant::Atom(sym)) if sym == "[]" => {
+                            Cell::Con(Constant::Atom(ref atom))
+                                if &**atom == "[]" =>
+                            {
                                 None
                             }
                             Cell::Lis(a) => Some(a),
@@ -869,19 +890,19 @@ impl<'sym> Machine<'sym> {
                         if let Some(mut a) = a {
                             loop {
                                 match self.heap[a] {
-                                    Cell::Con(Constant::Atom(sym)) => {
-                                        if sym.chars().count() != 1 {
+                                    Cell::Con(Constant::Atom(ref atom)) => {
+                                        if atom.chars().count() != 1 {
                                             self.fail = true;
                                             return;
                                         }
-                                        number.push_str(sym)
+                                        number.push_str(&**atom)
                                     }
                                     _ => unreachable!(),
                                 }
                                 match self.heap[a + 1] {
                                     Cell::Lis(next_a) => a = next_a,
-                                    Cell::Con(Constant::Atom(sym))
-                                        if sym == "[]" =>
+                                    Cell::Con(Constant::Atom(ref atom))
+                                        if &**atom == "[]" =>
                                     {
                                         break
                                     }
@@ -894,7 +915,6 @@ impl<'sym> Machine<'sym> {
                             let mut stream =
                                 ast::parsing_stream(number.as_bytes()).unwrap();
                             let term = Parser::new(
-                                self.interner,
                                 &mut stream,
                                 self.flags.lexer,
                                 &self.ops,
@@ -917,14 +937,14 @@ impl<'sym> Machine<'sym> {
                         let s = number.to_string();
 
                         let mut list = {
-                            let emptylist_sym = self.interner.intern_str("[]");
-                            let constant = Constant::Atom(emptylist_sym);
+                            let emptylist_atom = Atom::from("[]");
+                            let constant = Constant::Atom(emptylist_atom);
                             Cell::Con(constant)
                         };
                         for c in s.chars().rev() {
                             let h = self.h;
-                            let c_sym = self.interner.intern(Atom::from(c));
-                            let constant = Constant::Atom(c_sym);
+                            let c_atom = Atom::from(String::from(c));
+                            let constant = Constant::Atom(c_atom);
                             self.heap.push(Cell::Con(constant));
                             self.heap.push(list);
                             self.h += 2;
@@ -939,216 +959,216 @@ impl<'sym> Machine<'sym> {
                 ("$ncompare", 3) => {
                     if let Err(cell) = self.compare_numbers() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$rational_numer_denom", 3) => {
                     if let Err(cell) = self.ratio_numer_denom() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$add", 3) => {
                     if let Err(cell) = self.add() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$sub", 3) => {
                     if let Err(cell) = self.sub() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$mul", 3) => {
                     if let Err(cell) = self.mul() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$div", 3) => {
                     if let Err(cell) = self.div() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$rem", 3) => {
                     if let Err(cell) = self.rem() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$div_rem_floor", 4) => {
                     if let Err(cell) = self.div_rem_floor() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$neg", 2) => {
                     if let Err(cell) = self.neg() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$sign", 2) => {
                     if let Err(cell) = self.sign() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$powi", 3) => {
                     if let Err(cell) = self.powi() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$powf", 3) => {
                     if let Err(cell) = self.powf() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$float", 2) => {
                     if let Err(cell) = self.float() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$log2", 2) => {
                     if let Err(cell) = self.log2() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$ceil", 2) => {
                     if let Err(cell) = self.ceil() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$floor", 2) => {
                     if let Err(cell) = self.floor() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$truncate", 2) => {
                     if let Err(cell) = self.truncate() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$cos", 2) => {
                     if let Err(cell) = self.cos() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$sin", 2) => {
                     if let Err(cell) = self.sin() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$atan", 2) => {
                     if let Err(cell) = self.atan() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$exp", 2) => {
                     if let Err(cell) = self.exp() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$sqrt", 2) => {
                     if let Err(cell) = self.sqrt() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$lshift", 3) => {
                     if let Err(cell) = self.lshift() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$rshift", 3) => {
                     if let Err(cell) = self.rshift() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$bit_and", 3) => {
                     if let Err(cell) = self.bit_and() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$bit_or", 3) => {
                     if let Err(cell) = self.bit_or() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
                 ("$bit_complement", 3) => {
                     if let Err(cell) = self.bit_complement() {
                         self.registers[0] = cell;
-                        let sym = self.interner.intern_str("throw");
-                        pi = clause::Pi(sym, 1);
+                        let atom = Atom::from("throw");
+                        pi = clause::Pi(atom, 1);
                         continue;
                     }
                 }
@@ -1170,19 +1190,19 @@ impl<'sym> Machine<'sym> {
                 ("$nvariable", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
-                    let sym = match *self.store(a0) {
-                        Cell::Con(Constant::Atom(sym)) => sym,
+                    let atom = match self.store(a0) {
+                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
                     let n = match self.store(a1) {
                         Cell::Con(Constant::Number(n)) => n.clone(),
                         _ => unreachable!(),
                     };
-                    let mut vn = match n {
-                        Number::Int(n) => {
+                    let mut vn = match &*n {
+                        Number::Int(ref n) => {
                             let n26 = PInteger::from(26);
-                            let l = (&*n % n26.clone()).to_u8().unwrap();
-                            let n = &*n / n26;
+                            let l = (n % n26.clone()).to_u8().unwrap();
+                            let n = n / n26;
                             if n == PInteger::from(0) {
                                 format!("{}", (b'A' + l) as char)
                             } else {
@@ -1191,15 +1211,12 @@ impl<'sym> Machine<'sym> {
                         }
                         _ => unreachable!(),
                     };
-                    match sym {
+                    match &*atom {
                         "fabricated" => vn.insert(0, '_'),
                         "numbervars" => (),
                         _ => unreachable!(),
                     }
-                    let constant = {
-                        let sym = self.interner.intern(vn);
-                        Constant::Atom(sym)
-                    };
+                    let constant = Constant::Atom(Atom::from(vn));
 
                     self.registers[3] = Cell::Con(constant);
                     self.unify(Addr::Reg(2), Addr::Reg(3));
@@ -1207,9 +1224,10 @@ impl<'sym> Machine<'sym> {
                 ("$halt", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let code = match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_i32().unwrap()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_i32().unwrap(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     };
                     std::process::exit(code)
@@ -1224,9 +1242,10 @@ impl<'sym> Machine<'sym> {
                     let a1 = self.deref(Addr::Reg(1));
                     let a2 = self.deref(Addr::Reg(2));
                     let priority = match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize().unwrap()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize().unwrap(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     };
                     let priority = if priority <= 1200 {
@@ -1234,11 +1253,11 @@ impl<'sym> Machine<'sym> {
                     } else {
                         unreachable!()
                     };
-                    let specifier = match *self.store(a1) {
-                        Cell::Con(Constant::Atom(sym)) => sym,
+                    let specifier = match self.store(a1) {
+                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
-                    let specifier = match specifier {
+                    let specifier = match &*specifier {
                         "xfx" => Specifier::XFX,
                         "xfy" => Specifier::XFY,
                         "yfx" => Specifier::YFX,
@@ -1248,17 +1267,44 @@ impl<'sym> Machine<'sym> {
                         "yf" => Specifier::YF,
                         _ => unreachable!(),
                     };
-                    let operator = match *self.store(a2) {
-                        Cell::Con(Constant::Atom(sym)) => sym,
+                    let operator = match self.store(a2) {
+                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
                     if priority != 0 {
-                        self.ops.insert(
-                            (operator, specifier.to_fixity()),
-                            (priority, specifier),
-                        );
+                        let ops =
+                            self.ops.entry(operator).or_insert_with(Vec::new);
+                        match ops.iter().position(|op| {
+                            op.1.to_fixity() == specifier.to_fixity()
+                        }) {
+                            Some(i) => {
+                                let _ = ops.swap_remove(i);
+                            }
+                            None => (),
+                        }
+                        ops.push((priority, specifier));
                     } else {
-                        self.ops.remove(&(operator, specifier.to_fixity()));
+                        let len = match self.ops.get_mut(&*operator) {
+                            Some(ops) => {
+                                match ops
+                                    .iter()
+                                    .position(|op| *op == (priority, specifier))
+                                {
+                                    Some(i) => {
+                                        let _ = ops.swap_remove(i);
+                                    }
+                                    None => (),
+                                }
+                                Some(ops.len())
+                            }
+                            None => None,
+                        };
+                        match len {
+                            Some(0) => {
+                                let _ = self.ops.remove(&*operator);
+                            }
+                            _ => (),
+                        }
                     }
                 }
                 // Exception.
@@ -1266,15 +1312,16 @@ impl<'sym> Machine<'sym> {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let block = self.block;
-                        let constant = Constant::Number(Number::from(block));
+                        let constant = Constant::from(Number::from(block));
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
                     } else {
                         let block = match self.store(a0) {
-                            Cell::Con(Constant::Number(Number::Int(n))) => {
-                                n.to_usize().unwrap()
-                            }
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => n.to_usize().unwrap(),
+                                _ => unreachable!(),
+                            },
                             _ => unreachable!(),
                         };
                         self.block = block;
@@ -1345,9 +1392,10 @@ impl<'sym> Machine<'sym> {
                 ("$clean_block", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let old_b = match self.store(a0) {
-                        Cell::Con(Constant::Number(Number::Int(n))) => {
-                            n.to_usize().unwrap()
-                        }
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize().unwrap(),
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     };
                     let b = self.b;
@@ -1364,7 +1412,7 @@ impl<'sym> Machine<'sym> {
                     // Increase the number of argument to store B0.
                     self.noa = 3;
                     self.registers[2] =
-                        Cell::Con(Constant::Number(Number::from(b0)));
+                        Cell::Con(Constant::from(Number::from(b0)));
                     // BlockCut
                     self.b0 = self.b;
                     self.p = self.code(&pi).unwrap();
@@ -1372,26 +1420,15 @@ impl<'sym> Machine<'sym> {
                 _ if self.code(&pi).is_some() => {
                     self.p = self.code(&pi).unwrap()
                 }
-                (sym, arity) => {
+                (atom_str, arity) => {
                     // throw(error(existence_error(procedure,A/N),A/N))
-                    let c0 = {
-                        let sym = self.interner.intern_str("procedure");
-                        Cell::Con(Constant::Atom(sym))
-                    };
-                    let c1 = Cell::Con(Constant::Atom(sym));
-                    let c2 = Cell::Con(Constant::Number(Number::from(arity)));
-                    let str0 = {
-                        let sym = self.interner.intern_str("/");
-                        Cell::Fn(clause::Pi(sym, 2))
-                    };
-                    let str1 = {
-                        let sym = self.interner.intern_str("existence_error");
-                        Cell::Fn(clause::Pi(sym, 2))
-                    };
-                    let str2 = {
-                        let sym = self.interner.intern_str("error");
-                        Cell::Fn(clause::Pi(sym, 2))
-                    };
+                    let c0 = Cell::Con(Constant::Atom(Atom::from("procedure")));
+                    let c1 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
+                    let c2 = Cell::Con(Constant::from(Number::from(arity)));
+                    let str0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+                    let str1 =
+                        Cell::Fn(clause::Pi(Atom::from("existence_error"), 2));
+                    let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
                     let h = self.h;
                     // PutStructure
                     self.heap.push(Cell::Str(h + 1)); // (/)/2
@@ -1419,7 +1456,7 @@ impl<'sym> Machine<'sym> {
 
                     self.noa = 1;
                     // self.b0 = self.b;
-                    match self.code(&clause::Pi("throw", 1)) {
+                    match self.code(&clause::Pi(Atom::from("throw"), 1)) {
                         Some(p) => self.p = p,
                         None => {
                             panic!("throw/1 isn't defined. Found: {:?}", pi)

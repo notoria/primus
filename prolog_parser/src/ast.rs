@@ -1,21 +1,19 @@
-use prolog_number::{Number, OrderedFloat, PInteger, PRational};
+use prolog_number::Number;
 
-use crate::interner::Sym;
 use crate::put_back_n::*;
 
 // use std::fmt;
 use std::hash::Hash;
 use std::io::{Bytes, Error as IOError, Read};
+use std::rc::Rc;
 
 use unicode_reader::CodePoints;
 
-pub type Atom = String;
+pub type Atom = Rc<str>;
 
-pub type Var = String;
+pub type Var = Rc<str>;
 
 pub type Priority = u16;
-
-pub const MAX_ARITY: usize = 1023;
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub struct ExSpecifier {
@@ -161,13 +159,13 @@ impl ExSpecifier {
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub enum Specifier {
+    FX,
+    FY,
+    XF,
+    YF,
     XFX,
     XFY,
     YFX,
-    XF,
-    YF,
-    FX,
-    FY,
 }
 
 impl Specifier {
@@ -283,51 +281,27 @@ impl From<&IOError> for ParserError {
 
 #[derive(Debug, Clone, Copy, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub enum Fixity {
-    In,
-    Post,
     Pre,
+    Post,
+    In,
 }
 
 // The default implementation of `Ord` is correct.
 #[derive(Debug, Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
-pub enum Constant<'sym> {
-    Number(Number),
-    Atom(Sym<'sym>),
+pub enum Constant {
+    Number(Rc<Number>),
+    Atom(Rc<str>),
 }
 
-impl<'sym> From<Sym<'sym>> for Constant<'sym> {
-    fn from(sym: Sym<'sym>) -> Constant<'sym> {
-        Constant::Atom(sym)
+impl From<String> for Constant {
+    fn from(atom: String) -> Self {
+        Constant::Atom(Rc::from(atom))
     }
 }
 
-impl<'sym> From<isize> for Constant<'sym> {
-    fn from(n: isize) -> Constant<'sym> {
-        Constant::Number(Number::from(n))
-    }
-}
-
-impl<'sym> From<PInteger> for Constant<'sym> {
-    fn from(n: PInteger) -> Constant<'sym> {
-        Constant::Number(Number::from(n))
-    }
-}
-
-impl<'sym> From<PRational> for Constant<'sym> {
-    fn from(r: PRational) -> Constant<'sym> {
-        Constant::Number(Number::from(r))
-    }
-}
-
-impl<'sym> From<f64> for Constant<'sym> {
-    fn from(f: f64) -> Constant<'sym> {
-        Constant::Number(Number::from(f))
-    }
-}
-
-impl<'sym> From<OrderedFloat<f64>> for Constant<'sym> {
-    fn from(f: OrderedFloat<f64>) -> Constant<'sym> {
-        Constant::Number(Number::from(f))
+impl From<Number> for Constant {
+    fn from(n: Number) -> Self {
+        Constant::Number(Rc::new(n))
     }
 }
 

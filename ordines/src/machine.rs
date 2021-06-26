@@ -1,17 +1,15 @@
 use prolog_parser::ops;
 use prolog_parser::Constant;
-use prolog_parser::LexerFlags;
-use prolog_parser::{Fixity, Ops, Specifier};
-use prolog_parser::{Interner, Sym};
+use prolog_parser::{LexerFlags, Ops};
+// use prolog_parser::{Fixity, Specifier};
 
 use crate::clause;
 use crate::instructions::Instr;
 use crate::stack;
 use crate::stream::Stream;
 
-use std::cell::UnsafeCell;
 use std::collections::HashMap;
-use std::fmt;
+// use std::fmt;
 use std::mem;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::AtomicBool;
@@ -35,15 +33,15 @@ pub enum Addr {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Cell<'sym> {
-    Con(Constant<'sym>),
+pub enum Cell {
+    Con(Constant),
     Lis(usize), // Always pointing to the heap.
     Ref(Addr),
     Str(usize), // Always pointing to the heap.
-    Fn(clause::Pi<'sym>),
+    Fn(clause::Pi),
 }
 
-impl<'sym> Cell<'sym> {
+impl Cell {
     pub fn is_ref(&self) -> bool {
         if let Cell::Ref(_) = *self {
             true
@@ -53,10 +51,10 @@ impl<'sym> Cell<'sym> {
     }
 }
 
-pub type Heap<'a> = Vec<Cell<'a>>;
-pub type Registers<'a> = Vec<Cell<'a>>;
-pub type Code<'a> = Vec<Instr<'a>>;
-pub type Stack<'a> = Vec<stack::Cell<'a>>;
+pub type Heap = Vec<Cell>;
+pub type Registers = Vec<Cell>;
+pub type Code = Vec<Instr>;
+pub type Stack = Vec<stack::Cell>;
 pub type Trail = Vec<Addr>;
 
 #[derive(Debug, Clone, Default)]
@@ -64,14 +62,12 @@ pub struct Flags {
     pub lexer: LexerFlags,
 }
 
-pub struct Machine<'sym> {
-    // TODO: Verify the correctness of this.
-    pub boxed_interner: UnsafeCell<Box<Interner<'sym>>>,
-    pub interner: &'sym Interner<'sym>,
+#[derive(Debug, Clone)]
+pub struct Machine {
     pub flags: Flags,
-    pub ops: Ops<'sym>,
-    pub codes: Vec<Instr<'sym>>,
-    pub pi_code: HashMap<clause::Pi<'sym>, usize>,
+    pub ops: Ops,
+    pub codes: Vec<Instr>,
+    pub pi_code: HashMap<clause::Pi, usize>,
 
     pub h: usize, // Page 13 of wambook.
     /// A global register that contains at all times the heap address of the
@@ -91,75 +87,28 @@ pub struct Machine<'sym> {
     pub fail: bool, // Page 18 of wambook.
     pub noa: usize,
     pub block: usize,
-    pub ball: Vec<Cell<'sym>>,
+    pub ball: Vec<Cell>,
 
     pub streams: HashMap<usize, Stream>,
-    pub alias_stream: HashMap<Sym<'sym>, usize>,
+    pub alias_stream: HashMap<String, usize>,
     pub user_input: usize,
     pub user_output: usize,
     pub user_error: usize,
 
-    pub heap: Heap<'sym>,
+    pub heap: Heap,
     pub mode: Mode, // Page 15 to 18 of wambook.
-    pub registers: Registers<'sym>,
-    pub stack: Stack<'sym>, // Page 28 of wambook.
-    pub trail: Trail,       // Page 36 of wambook.
+    pub registers: Registers,
+    pub stack: Stack, // Page 28 of wambook.
+    pub trail: Trail, // Page 36 of wambook.
 
     #[cfg(not(target_arch = "wasm32"))]
     pub interrupt: Arc<AtomicBool>,
 }
 
-impl<'sym> fmt::Debug for Machine<'sym> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut ds = f.debug_struct("Machine");
-        ds // .field("boxed_interner", &self.boxed_interner)
-            .field("interner", &self.interner)
-            .field("flags", &self.flags)
-            .field("ops", &self.ops)
-            .field("codes", &self.codes)
-            .field("pi_code", &self.pi_code)
-            .field("h", &self.h)
-            .field("s", &self.s)
-            .field("p", &self.p)
-            .field("cp", &self.cp)
-            .field("e", &self.e)
-            .field("b", &self.b)
-            .field("tr", &self.tr)
-            .field("hb", &self.hb)
-            .field("b0", &self.b0)
-            .field("fail", &self.fail)
-            .field("noa", &self.noa)
-            .field("block", &self.block)
-            .field("ball", &self.ball)
-            .field("streams", &self.streams)
-            .field("alias_stream", &self.alias_stream)
-            .field("user_input", &self.user_input)
-            .field("user_output", &self.user_output)
-            .field("user_error", &self.user_error)
-            .field("heap", &self.heap)
-            .field("mode", &self.mode)
-            .field("registers", &self.registers)
-            .field("stack", &self.stack)
-            .field("trail", &self.trail);
-        // #[cfg(not(target_arch = "wasm32"))]
-        // .field("interrupt", &self.interrupt)
-        // .finish()
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            ds.field("interrupt", &self.interrupt).finish()
-        }
-        #[cfg(target_arch = "wasm32")]
-        ds.finish()
-    }
-}
-
-impl<'sym> Machine<'sym> {
-    pub fn new() -> Machine<'sym> {
-        let boxed_interner = UnsafeCell::new(Box::new(Interner::new()));
-        let interner = unsafe { &*boxed_interner.get() };
-        let mut ops = ops::default_ops(interner);
-        let sym = interner.intern_str("?-");
-        ops.insert((sym, Fixity::Pre), (1200, Specifier::FX));
+impl Machine {
+    pub fn new() -> Machine {
+        let ops = ops::default_ops();
+        // ops.insert((String::from("?-"), Fixity::Pre), (1200, Specifier::FX));
 
         let registers =
             (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
@@ -172,12 +121,10 @@ impl<'sym> Machine<'sym> {
         streams.insert(1, Stream::Stdout);
         streams.insert(2, Stream::Stderr);
         let mut alias_stream = HashMap::new();
-        alias_stream.insert("user_input", 0);
-        alias_stream.insert("user_output", 1);
-        alias_stream.insert("user_error", 2);
+        alias_stream.insert(String::from("user_input"), 0);
+        alias_stream.insert(String::from("user_output"), 1);
+        alias_stream.insert(String::from("user_error"), 2);
         Machine {
-            boxed_interner,
-            interner,
             flags: Flags::default(),
             ops,
             codes: Vec::new(),
@@ -269,7 +216,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 16 of the wambook.
-    pub(crate) fn store(&self, a0: Addr) -> &Cell<'sym> {
+    pub(crate) fn store(&self, a0: Addr) -> &Cell {
         match a0 {
             Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
@@ -278,7 +225,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 16 of the wambook.
-    pub(crate) fn store_mut(&mut self, a0: Addr) -> &mut Cell<'sym> {
+    pub(crate) fn store_mut(&mut self, a0: Addr) -> &mut Cell {
         match a0 {
             Addr::Heap(h) => &mut self.heap[h],
             Addr::Reg(i) => &mut self.registers[i],
@@ -323,12 +270,12 @@ impl<'sym> Machine<'sym> {
                     }
                 }
                 (Cell::Str(h0), Cell::Str(h1)) => {
-                    let pi0 = match self.store(Addr::Heap(*h0)) {
-                        Cell::Fn(pi) => pi,
+                    let pi0 = match self.heap[*h0] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = match self.store(Addr::Heap(*h1)) {
-                        Cell::Fn(pi) => pi,
+                    let pi1 = match self.heap[*h1] {
+                        Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
@@ -350,7 +297,7 @@ impl<'sym> Machine<'sym> {
     }
 
     // Page 21 of the wambook.
-    pub(crate) fn code(&self, pi: &clause::Pi<'sym>) -> Option<usize> {
+    pub(crate) fn code(&self, pi: &clause::Pi) -> Option<usize> {
         self.pi_code.get(pi).cloned()
     }
 
@@ -419,10 +366,10 @@ impl<'sym> Machine<'sym> {
 use prolog_parser::ast::ParsingStream;
 use prolog_parser::Parser;
 use std::io::Read;
-pub fn parser<'read, 'sym: 'read, R: Read>(
-    m: &'read Machine<'sym>,
+pub fn parser<'read, R: Read>(
+    m: &'read Machine,
     stream: &'read mut ParsingStream<R>,
-) -> Parser<'read, 'sym, R> {
-    Parser::new(&m.interner, stream, m.flags.lexer, &m.ops)
+) -> Parser<'read, R> {
+    Parser::new(stream, m.flags.lexer, &m.ops)
 }
 // */

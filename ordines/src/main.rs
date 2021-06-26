@@ -19,7 +19,7 @@ use crate::instructions::Instr;
 use crate::machine::{Code, Machine};
 
 use prolog_parser::ast;
-use prolog_parser::{Parser, Term};
+use prolog_parser::{Atom, Parser, Term};
 
 use std::convert::TryFrom;
 use std::env;
@@ -49,7 +49,7 @@ fn main() {
             ChoiceInstruction, ControlInstruction, CutInstruction,
             FactInstruction, QueryInstruction,
         };
-        let exec = clause::Pi(m.interner.intern_str("$exec"), 1);
+        let exec = clause::Pi(Atom::from("$exec"), 1);
         /*
         let conjunction = vec![
             Instr::from(ControlInstruction::Allocate(2)),
@@ -79,7 +79,7 @@ fn main() {
             Instr::from(ControlInstruction::Proceed),
         ];
         /*
-        let d3 = clause::Pi(m.interner.intern_str(";"), 3);
+        let d3 = clause::Pi(Atom::from(";"), 3);
         let disjunction = vec![
             Instr::from(ControlInstruction::Allocate(1)),
             Instr::from(CutInstruction::GetLevel(Reg::Y(0))),
@@ -92,8 +92,8 @@ fn main() {
         //     Instr::from(CutInstruction::GetLevel(Reg::X(2))),
         //     Instr::from(ControlInstruction::Execute(d3)),
         // ];
-        let once = clause::Pi(m.interner.intern_str("once"), 1);
-        let if_then = clause::Pi(m.interner.intern_str("->"), 2);
+        let once = clause::Pi(Atom::from("once"), 1);
+        let if_then = clause::Pi(Atom::from("->"), 2);
         /*
         let disjunction3 = vec![
             Instr::from(ChoiceInstruction::TryMeElse(14)),
@@ -158,17 +158,17 @@ fn main() {
         let if_then_code = vec![
             Instr::from(ControlInstruction::Allocate(1)),
             Instr::from(FactInstruction::GetVariable(Reg::Y(0), 1)),
-            Instr::from(ControlInstruction::Call(once.clone())),
+            Instr::from(ControlInstruction::Call(once)),
             Instr::from(QueryInstruction::PutValue(Reg::Y(0), 0)),
             Instr::from(ControlInstruction::Deallocate),
-            Instr::from(ControlInstruction::Execute(exec.clone())),
+            Instr::from(ControlInstruction::Execute(exec)),
         ];
 
         let pis = vec![
-            clause::Pi(m.interner.intern_str(","), 2),
-            clause::Pi(m.interner.intern_str(";"), 2),
-            // clause::Pi(m.interner.intern_str(";"), 3),
-            clause::Pi(m.interner.intern_str("!"), 0),
+            clause::Pi(Atom::from(","), 2),
+            clause::Pi(Atom::from(";"), 2),
+            // clause::Pi(Atom::from(";"), 3),
+            clause::Pi(Atom::from("!"), 0),
             if_then,
         ];
         let codes = vec![conjunction, disjunction, cut, if_then_code];
@@ -186,8 +186,7 @@ fn main() {
 
     loop {
         let clause = {
-            let mut parser =
-                Parser::new(m.interner, &mut stream, m.flags.lexer, &m.ops);
+            let mut parser = Parser::new(&mut stream, m.flags.lexer, &m.ops);
             let term = match parser.read_term() {
                 Ok(term) => term,
                 Err(ast::ParserError::UnexpectedEof) => break,
@@ -200,7 +199,7 @@ fn main() {
             // Clause::from(term)
             match Clause::try_from(term) {
                 Ok(clause) => clause,
-                Err(Term::Compound(sym, ..)) if sym == ":-" => {
+                Err(Term::Compound(atom, ..)) if &*atom == ":-" => {
                     eprintln!("Error: Inadmissible rule.");
                     continue;
                 }
@@ -214,8 +213,8 @@ fn main() {
         m.reset();
         // eprintln!("{:?}", m);
         match clause {
-            Clause::Fact(Term::Compound(sym, ref args))
-                if sym == "?-" && args.len() == 1 =>
+            Clause::Fact(Term::Compound(ref atom, ref args))
+                if &**atom == "?-" && args.len() == 1 =>
             {
                 // eprintln!("{:?}", clause::gather_predicates(&clauses));
                 let (pis, codes) = codegen::compile_predicates(&clauses);

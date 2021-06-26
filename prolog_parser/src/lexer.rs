@@ -2,12 +2,10 @@ use lexical_core::parse_lossy;
 use prolog_number::{Number, PInteger};
 
 use crate::ast::{Atom, Constant, ParserError, ParsingStream, Var};
-use crate::interner::{Interner, Sym};
 
 use std::convert::TryFrom;
 use std::fmt;
 use std::io::Read;
-use std::rc::Rc;
 
 macro_rules! is_not_eof {
     ($c:expr) => {
@@ -33,10 +31,10 @@ macro_rules! consume_chars_with {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Token<'sym> {
-    Constant(Constant<'sym>),
-    String(Rc<str>),
-    Var(Sym<'sym>),
+pub enum Token {
+    Constant(Constant),
+    String(String),
+    Var(Var),
     Open,              // '('
     OpenCT,            // '('
     Close,             // ')'
@@ -101,19 +99,17 @@ impl Default for DoubleQuotes {
     }
 }
 
-pub struct Lexer<'read, 'sym: 'read, R: Read> {
-    pub(crate) interner: &'sym Interner<'sym>,
+pub struct Lexer<'read, R: Read> {
     pub(crate) reader: &'read mut ParsingStream<R>,
     pub(crate) flags: LexerFlags,
     pub(crate) line_num: usize,
     pub(crate) col_num: usize,
 }
 
-impl<'read, 'sym: 'read, R: Read> fmt::Debug for Lexer<'read, 'sym, R> {
+impl<'read, R: Read> fmt::Debug for Lexer<'read, R> {
     // impl<'read, R: Read> fmt::Debug for Lexer<'read, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Lexer")
-            .field("interner", &self.interner)
             .field("reader", &"&'a mut ParsingStream<R>") // Hacky solution.
             .field("flags", &self.flags)
             .field("line_num", &self.line_num)
@@ -122,14 +118,9 @@ impl<'read, 'sym: 'read, R: Read> fmt::Debug for Lexer<'read, 'sym, R> {
     }
 }
 
-impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
-    pub fn new(
-        interner: &'sym Interner<'sym>,
-        flags: LexerFlags,
-        src: &'read mut ParsingStream<R>,
-    ) -> Self {
+impl<'read, R: Read> Lexer<'read, R> {
+    pub fn new(flags: LexerFlags, src: &'read mut ParsingStream<R>) -> Self {
         Lexer {
-            interner,
             flags,
             reader: src,
             line_num: 0,
@@ -483,7 +474,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
         }
     }
 
-    fn hexadecimal_constant(&mut self) -> Result<Token<'sym>, ParserError> {
+    fn hexadecimal_constant(&mut self) -> Result<Token, ParserError> {
         self.skip_char()?;
 
         if hexadecimal_digit_char!(self.lookahead_char()?) {
@@ -500,7 +491,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
         }
     }
 
-    fn octal_constant(&mut self) -> Result<Token<'sym>, ParserError> {
+    fn octal_constant(&mut self) -> Result<Token, ParserError> {
         self.skip_char()?;
 
         if octal_digit_char!(self.lookahead_char()?) {
@@ -517,7 +508,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
         }
     }
 
-    fn binary_constant(&mut self) -> Result<Token<'sym>, ParserError> {
+    fn binary_constant(&mut self) -> Result<Token, ParserError> {
         self.skip_char()?;
 
         if binary_digit_char!(self.lookahead_char()?) {
@@ -534,7 +525,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
         }
     }
 
-    fn variable_token(&mut self) -> Result<Token<'sym>, ParserError> {
+    fn variable_token(&mut self) -> Result<Token, ParserError> {
         let mut s = String::new();
         s.push(self.skip_char()?);
 
@@ -542,11 +533,10 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
             s.push(self.skip_char()?);
         }
 
-        let sym = self.interner.intern(Var::from(s.trim()));
-        Ok(Token::Var(sym))
+        Ok(Token::Var(Var::from(s.trim())))
     }
 
-    fn name_token(&mut self, ch: char) -> Result<Token<'sym>, ParserError> {
+    fn name_token(&mut self, ch: char) -> Result<Token, ParserError> {
         let mut token = String::new();
 
         match ch {
@@ -575,8 +565,8 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 if single_quote_char!(self.lookahead_char()?) {
                     self.skip_char()?;
 
-                    let sym = self.interner.intern(Atom::from(token));
-                    return Ok(Token::Constant(Constant::Atom(sym)));
+                    let atom = Atom::from(token);
+                    return Ok(Token::Constant(Constant::Atom(atom)));
                 } else {
                     return Err(ParserError::InvalidSingleQuotedCharacter(
                         self.lookahead_char()?,
@@ -594,22 +584,23 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
             },
         }
 
-        let atom = self.interner.intern(Atom::from(token));
+        let atom = Atom::from(token);
         Ok(Token::Constant(Constant::Atom(atom)))
     }
 
-    fn vacate_with_float(&mut self, mut token: String) -> Token<'sym> {
+    fn vacate_with_float(&mut self, mut token: String) -> Token {
         self.return_char(token.pop().unwrap());
 
         let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-        Token::Constant(Constant::from(f))
+        let n = Number::from(f);
+        Token::Constant(Constant::from(n))
     }
 
     pub fn number_from_str_radix(
         &self,
         token: &str,
         base: u32,
-    ) -> Result<Token<'sym>, ParserError> {
+    ) -> Result<Token, ParserError> {
         let n = match isize::from_str_radix(&token, base) {
             Ok(n) => Number::from(n),
             Err(_) => PInteger::from_str_radix(&token, base)
@@ -618,10 +609,11 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                     ParserError::ParseBigInt(self.line_num, self.col_num)
                 })?,
         };
-        Ok(Token::Constant(Constant::Number(n)))
+        let n = Number::from(n);
+        Ok(Token::Constant(Constant::from(n)))
     }
 
-    pub fn number_token(&mut self) -> Result<Token<'sym>, ParserError> {
+    pub fn number_token(&mut self) -> Result<Token, ParserError> {
         let mut token = String::new();
 
         token.push(self.skip_char()?);
@@ -689,13 +681,15 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                         }
 
                         let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-                        Ok(Token::Constant(Constant::from(f)))
+                        let n = Number::from(f);
+                        Ok(Token::Constant(Constant::from(n)))
                     } else {
                         Ok(self.vacate_with_float(token))
                     }
                 } else {
                     let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-                    Ok(Token::Constant(Constant::from(f)))
+                    let n = Number::from(f);
+                    Ok(Token::Constant(Constant::from(n)))
                 }
             } else {
                 self.return_char('.');
@@ -738,7 +732,8 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                             self.return_char('\\');
                             self.return_char('\'');
 
-                            return Ok(Token::Constant(Constant::from(0)));
+                            let n = Number::from(0);
+                            return Ok(Token::Constant(Constant::from(n)));
                         } else {
                             self.return_char('\\');
                         }
@@ -746,7 +741,8 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
 
                     self.get_single_quoted_char()
                         .and_then(|c| {
-                            Ok(Token::Constant(Constant::from(c as isize)))
+                            let n = Number::from(c as isize);
+                            Ok(Token::Constant(Constant::from(n)))
                         })
                         .or_else(|_| {
                             self.return_char(c);
@@ -796,7 +792,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
         Ok(layout_inserted)
     }
 
-    pub fn next_token(&mut self) -> Result<Token<'sym>, ParserError> {
+    pub fn next_token(&mut self) -> Result<Token, ParserError> {
         let layout_inserted = self.scan_for_layout()?;
         let cr = self.lookahead_char();
 
@@ -875,7 +871,7 @@ impl<'read, 'sym: 'read, R: Read> Lexer<'read, 'sym, R> {
                 if c == '"' {
                     let s = self.char_code_list_token()?;
 
-                    return Ok(Token::String(Rc::from(s)));
+                    return Ok(Token::String(s));
                 }
 
                 self.name_token(c)

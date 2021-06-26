@@ -1,27 +1,26 @@
-use crate::ast::Constant;
-use crate::interner::Sym;
+use crate::ast::{Atom, Constant, Var};
 
 use std::mem;
 
 #[derive(Debug, PartialEq, Clone)]
-pub enum Term<'sym> {
+pub enum Term {
     AnonVar,
-    Atomic(Constant<'sym>),
-    Compound(Sym<'sym>, Vec<Term<'sym>>),
+    Atomic(Constant),
+    Compound(Atom, Vec<Term>),
     // Compound(Sym, Box<[Term]>),
-    Cons(Box<Term<'sym>>, Box<Term<'sym>>),
-    Var(Sym<'sym>),
+    Cons(Box<Term>, Box<Term>),
+    Var(Var),
 }
 
-impl<'sym> Term<'sym> {
-    pub fn try_into_constant(self) -> Result<Constant<'sym>, Term<'sym>> {
+impl Term {
+    pub fn try_into_constant(self) -> Result<Constant, Term> {
         match self {
             Term::Atomic(c) => Ok(c),
             term => Err(term),
         }
     }
 
-    pub fn args(&self) -> Option<&[Term<'sym>]> {
+    pub fn args(&self) -> Option<&[Term]> {
         match *self {
             Term::Compound(_, ref args) => {
                 if args.is_empty() {
@@ -34,10 +33,10 @@ impl<'sym> Term<'sym> {
         }
     }
 
-    pub fn name(&self) -> Option<Sym<'sym>> {
+    pub fn name(&self) -> Option<&Atom> {
         match *self {
             Term::Atomic(Constant::Atom(ref atom))
-            | Term::Compound(ref atom, ..) => Some(atom.clone()),
+            | Term::Compound(ref atom, ..) => Some(atom),
             _ => None,
         }
     }
@@ -49,12 +48,12 @@ impl<'sym> Term<'sym> {
         }
     }
 
-    pub fn unfold_by_str(self, s: &str) -> Vec<Term<'sym>> {
+    pub fn unfold_by_str(self, s: &str) -> Vec<Term> {
         let mut terms = vec![];
         let mut term = self;
         loop {
-            if let Term::Compound(sym, ref mut subterms) = term {
-                if sym == s && subterms.len() == 2 {
+            if let Term::Compound(ref atom, ref mut subterms) = term {
+                if &**atom == s && subterms.len() == 2 {
                     let next = subterms.pop().unwrap();
                     terms.push(subterms.pop().unwrap());
                     term = next;
@@ -67,18 +66,18 @@ impl<'sym> Term<'sym> {
         terms
     }
 
-    pub fn post_order_iter(&self) -> PostOrderIter<'_, 'sym> {
+    pub fn post_order_iter<'a>(&'a self) -> PostOrderIter<'a> {
         PostOrderIter::new(self)
     }
 }
 
-pub struct PostOrderIter<'term, 'sym: 'term> {
-    stack: Vec<&'term Term<'sym>>,
-    stacks: Vec<Vec<&'term Term<'sym>>>,
+pub struct PostOrderIter<'term> {
+    stack: Vec<&'term Term>,
+    stacks: Vec<Vec<&'term Term>>,
 }
 
-impl<'term, 'sym: 'term> PostOrderIter<'term, 'sym> {
-    fn new(term: &'term Term<'sym>) -> PostOrderIter<'term, 'sym> {
+impl<'term> PostOrderIter<'term> {
+    fn new(term: &'term Term) -> PostOrderIter<'term> {
         PostOrderIter {
             stack: vec![term],
             stacks: Vec::new(),
@@ -87,8 +86,8 @@ impl<'term, 'sym: 'term> PostOrderIter<'term, 'sym> {
 }
 
 // Implementation of the Depth First tree walk algorithm.
-impl<'term, 'sym: 'term> Iterator for PostOrderIter<'term, 'sym> {
-    type Item = &'term Term<'sym>;
+impl<'term> Iterator for PostOrderIter<'term> {
+    type Item = &'term Term;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {

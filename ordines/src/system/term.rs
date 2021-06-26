@@ -1,4 +1,4 @@
-use prolog_parser::Constant;
+use prolog_parser::{Atom, Constant};
 
 use crate::clause;
 use crate::machine::Cell;
@@ -7,7 +7,7 @@ use crate::machine::{Addr, Machine};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
-impl<'sym> Machine<'sym> {
+impl Machine {
     /*
     pub(super) fn duplicate_term(&self, refs: &mut HashMap<Addr, Addr>, &mut visited: HashSet<Addr>, a0: Addr) -> Addr {
         let mut pdl = Vec::new();
@@ -34,7 +34,7 @@ impl<'sym> Machine<'sym> {
                 } else {
                     unreachable!()
                 };
-                let clause::Pi(sym, arity) = pi0;
+                let clause::Pi(atom, arity) = pi0;
                 let h = self.h;
                 self.heap.push(Addr::Heap(h));
                 self.heap.push(Addr::Heap(h + 1));
@@ -135,7 +135,7 @@ impl<'sym> Machine<'sym> {
     // */
 
     // TODO: Implement Cheney's algorithm.
-    pub(super) fn duplicate_term(&mut self, a0: Addr) -> Cell<'sym> {
+    pub(super) fn duplicate_term(&mut self, a0: Addr) -> Cell {
         let a0 = self.deref(a0);
         match *self.store(a0) {
             Cell::Ref(_) => {
@@ -284,8 +284,8 @@ impl<'sym> Machine<'sym> {
             let cell0 = self.store(d0);
             let cell1 = self.store(d1);
             match (cell0, cell1) {
-                (Cell::Ref(a0), Cell::Ref(a1)) => ordering = a0.cmp(&a1),
-                (Cell::Con(c0), Cell::Con(c1)) => ordering = c0.cmp(&c1),
+                (Cell::Ref(a0), Cell::Ref(a1)) => ordering = a0.cmp(a1),
+                (Cell::Con(c0), Cell::Con(c1)) => ordering = c0.cmp(c1),
                 (Cell::Lis(h0), Cell::Lis(h1)) => {
                     for i in (0..2).rev() {
                         pdl.push(Addr::Heap(h0 + i));
@@ -302,13 +302,13 @@ impl<'sym> Machine<'sym> {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let clause::Pi(sym0, arity0) = pi0;
-                        let clause::Pi(sym1, arity1) = pi1;
+                        let clause::Pi(atom0, arity0) = pi0;
+                        let clause::Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
                         }
-                        ordering = sym0.cmp(sym1);
+                        ordering = atom0.cmp(atom1);
                         break;
                     }
                     let n = pi0.arity();
@@ -326,15 +326,15 @@ impl<'sym> Machine<'sym> {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = &clause::Pi(".", 2);
+                    let pi1 = &clause::Pi(Atom::from("."), 2);
                     if pi0 != pi1 {
-                        let clause::Pi(sym0, arity0) = pi0;
-                        let clause::Pi(sym1, arity1) = pi1;
+                        let clause::Pi(atom0, arity0) = pi0;
+                        let clause::Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
                         }
-                        ordering = sym0.cmp(sym1);
+                        ordering = atom0.cmp(atom1);
                         break;
                     }
                     unreachable!()
@@ -345,19 +345,19 @@ impl<'sym> Machine<'sym> {
                     // }
                 }
                 (Cell::Lis(_), Cell::Str(h1)) => {
-                    let pi0 = &clause::Pi(".", 2);
+                    let pi0 = &clause::Pi(Atom::from("."), 2);
                     let pi1 = match self.heap[*h1] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let clause::Pi(sym0, arity0) = pi0;
-                        let clause::Pi(sym1, arity1) = pi1;
+                        let clause::Pi(atom0, arity0) = pi0;
+                        let clause::Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
                         }
-                        ordering = sym0.cmp(sym1);
+                        ordering = atom0.cmp(atom1);
                         break;
                     }
                     unreachable!()
@@ -457,8 +457,8 @@ impl<'sym> Machine<'sym> {
         }
 
         let mut list = {
-            let emptylist_sym = self.interner.intern_str("[]");
-            let constant = Constant::Atom(emptylist_sym);
+            let emptylist_atom = Atom::from("[]");
+            let constant = Constant::Atom(emptylist_atom);
             Cell::Con(constant)
         };
         for r in refs.into_iter().rev() {

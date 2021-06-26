@@ -1,23 +1,23 @@
 use prolog_parser::Constant;
-use prolog_parser::{Sym, Term};
+use prolog_parser::{Atom, Term};
 
 use std::convert::TryFrom;
 use std::fmt;
 
 /// Predicate Indicator.
 #[derive(Clone, PartialEq, Eq, Hash)]
-pub struct Pi<'sym>(pub Sym<'sym>, pub usize);
+pub struct Pi(pub Atom, pub usize);
 
-impl<'sym> fmt::Debug for Pi<'sym> {
+impl fmt::Debug for Pi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Pi(sym, arity) = self;
-        write!(f, "{:?}/{:?}", sym, arity)
+        let Pi(atom, arity) = self;
+        write!(f, "{:?}/{:?}", atom, arity)
     }
 }
 
-impl<'sym> Pi<'sym> {
-    pub fn new(s: Sym<'sym>, arity: usize) -> Pi {
-        Pi(s, arity)
+impl Pi {
+    pub fn new(atom: Atom, arity: usize) -> Pi {
+        Pi(atom, arity)
     }
 
     pub fn arity(&self) -> usize {
@@ -25,19 +25,19 @@ impl<'sym> Pi<'sym> {
         n
     }
 
-    pub fn pair(&self) -> (Sym<'sym>, usize) {
-        (self.0, self.1)
+    pub fn pair(&self) -> (&str, usize) {
+        (&*self.0, self.1)
     }
 }
 
 #[derive(Debug, Clone)]
-pub enum Clause<'sym> {
-    Fact(Term<'sym>),
-    Rule(Term<'sym>, Vec<Term<'sym>>), // Head :- Body.
+pub enum Clause {
+    Fact(Term),
+    Rule(Term, Vec<Term>), // Head :- Body.
 }
 
-impl<'sym> Clause<'sym> {
-    pub fn name(&self) -> Option<Sym<'sym>> {
+impl Clause {
+    pub fn name(&self) -> Option<&Atom> {
         match self {
             Clause::Fact(term) => term.name(),
             Clause::Rule(term, ..) => term.name(),
@@ -52,14 +52,16 @@ impl<'sym> Clause<'sym> {
     }
 }
 
-impl<'sym> TryFrom<Term<'sym>> for Clause<'sym> {
-    type Error = Term<'sym>;
+impl TryFrom<Term> for Clause {
+    type Error = Term;
 
-    fn try_from(term: Term<'sym>) -> Result<Clause<'sym>, Term<'sym>> {
+    fn try_from(term: Term) -> Result<Clause, Term> {
         // TODO: Check even deeper that a 'Term' is a valid `Clause`.
         // Example: ?- 1.
         match term {
-            Term::Compound(sym, ref args) if sym == ":-" && args.len() == 2 => {
+            Term::Compound(ref atom, ref args)
+                if &**atom == ":-" && args.len() == 2 =>
+            {
                 match args.first().unwrap() {
                     Term::Atomic(Constant::Atom(_)) | Term::Compound(..) => (),
                     _ => return Err(term),
@@ -69,7 +71,9 @@ impl<'sym> TryFrom<Term<'sym>> for Clause<'sym> {
             term => return Err(term),
         }
         match term {
-            Term::Compound(sym, mut args) if sym == ":-" && args.len() == 2 => {
+            Term::Compound(ref atom, mut args)
+                if &**atom == ":-" && args.len() == 2 =>
+            {
                 let body = args.pop().unwrap();
                 let head = args.pop().unwrap();
                 Ok(Clause::Rule(head, body.unfold_by_str(",")))
@@ -79,11 +83,9 @@ impl<'sym> TryFrom<Term<'sym>> for Clause<'sym> {
     }
 }
 
-pub type Predicate<'sym> = Vec<Clause<'sym>>;
+pub type Predicate = Vec<Clause>;
 
-pub fn gather_predicates<'sym>(
-    mut clauses: &[Clause<'sym>],
-) -> Vec<Predicate<'sym>> {
+pub fn gather_predicates(mut clauses: &[Clause]) -> Vec<Predicate> {
     let mut predicates = Vec::with_capacity(clauses.len());
     while !clauses.is_empty() {
         let mut i = 0;
