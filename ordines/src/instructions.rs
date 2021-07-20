@@ -1,6 +1,5 @@
 use crate::clause;
-use crate::machine;
-use crate::machine::{Addr, Machine, Mode};
+use crate::machine::{Addr, Cell, Machine, Mode};
 use crate::stack;
 use prolog_number::Number;
 use prolog_parser::Constant;
@@ -415,9 +414,7 @@ impl Machine {
                     stack::Cell::Num(n),
                 ]);
                 self.stack.extend((0..n).map(|i| {
-                    stack::Cell::Cell(machine::Cell::Ref(Addr::Stack(
-                        e + 3 + i,
-                    )))
+                    stack::Cell::Cell(Cell::Ref(Addr::Stack(e + 3 + i)))
                 }));
                 self.e = e;
                 self.p += 1;
@@ -438,9 +435,6 @@ impl Machine {
 
     // Based on page 111 of wambook.
     pub fn execute_cut(&mut self, instr: CutInstruction) {
-        use std::convert::TryInto;
-        // use std::cmp;
-
         match instr {
             CutInstruction::BlockCut => self.b0 = self.b,
             CutInstruction::NeckCut => {
@@ -476,10 +470,10 @@ impl Machine {
                 }
             }
             CutInstruction::GetLevel(r) => {
-                let b0: isize = self.b0.try_into().unwrap();
+                let b0 = self.b0;
                 let number = Number::from(b0);
                 let constant = Constant::from(number);
-                let cell = machine::Cell::Con(constant);
+                let cell = Cell::Con(constant);
                 match r {
                     Reg::X(i) => self.registers[i] = cell,
                     Reg::Y(n) => {
@@ -499,7 +493,7 @@ impl Machine {
                     }
                 };
                 let b0 = match cell {
-                    machine::Cell::Con(Constant::Number(n)) => match &**n {
+                    Cell::Con(Constant::Number(n)) => match &**n {
                         Number::Int(n) => n.to_usize().unwrap(),
                         _ => unreachable!(),
                     },
@@ -517,7 +511,7 @@ impl Machine {
                     }
                 };
                 let b0 = match cell {
-                    machine::Cell::Con(Constant::Number(n)) => match &**n {
+                    Cell::Con(Constant::Number(n)) => match &**n {
                         Number::Int(n) => n.to_usize().unwrap(),
                         _ => unreachable!(),
                     },
@@ -564,14 +558,14 @@ impl Machine {
         match instr {
             QueryInstruction::PutStructure(pi, i) => {
                 let h = self.h;
-                self.heap.push(machine::Cell::Str(h + 1));
-                self.heap.push(machine::Cell::Fn(pi));
+                self.heap.push(Cell::Str(h + 1));
+                self.heap.push(Cell::Fn(pi));
                 self.registers[i] = self.heap[h].clone();
                 self.h += 2;
             }
             QueryInstruction::SetVariable(r) => {
                 let h = self.h;
-                self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                self.heap.push(Cell::Ref(Addr::Heap(h)));
                 match r {
                     Reg::X(i) => self.registers[i] = self.heap[h].clone(),
                     Reg::Y(n) => {
@@ -599,7 +593,7 @@ impl Machine {
                 // Appendix B of wambook.
                 Reg::X(n) => {
                     let h = self.h;
-                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.heap.push(Cell::Ref(Addr::Heap(h)));
                     self.registers[n] = self.heap[h].clone();
                     self.registers[i] = self.heap[h].clone();
                     self.h += 1;
@@ -607,7 +601,7 @@ impl Machine {
                 Reg::Y(n) => {
                     let e = self.e;
                     let idx = e + 3 + n;
-                    let cell = machine::Cell::Ref(Addr::Stack(idx));
+                    let cell = Cell::Ref(Addr::Stack(idx));
                     self.stack[idx] = stack::Cell::Cell(cell.clone());
                     self.registers[i] = cell;
                 }
@@ -621,20 +615,20 @@ impl Machine {
                 }
             },
             QueryInstruction::PutConstant(c, i) => {
-                self.registers[i] = machine::Cell::Con(c)
+                self.registers[i] = Cell::Con(c)
             }
             QueryInstruction::SetConstant(c) => {
-                self.heap.push(machine::Cell::Con(c));
+                self.heap.push(Cell::Con(c));
                 self.h += 1;
             }
             QueryInstruction::PutList(i) => {
                 let h = self.h;
-                self.registers[i] = machine::Cell::Lis(h);
+                self.registers[i] = Cell::Lis(h);
             }
             QueryInstruction::SetVoid(n) => {
                 let h = self.h;
                 for i in 0..n {
-                    let c = machine::Cell::Ref(Addr::Heap(h + i));
+                    let c = Cell::Ref(Addr::Heap(h + i));
                     self.heap.push(c);
                 }
                 self.h += n;
@@ -646,7 +640,7 @@ impl Machine {
                     self.registers[i] = self.store(addr).clone();
                 } else {
                     let h = self.h;
-                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.heap.push(Cell::Ref(Addr::Heap(h)));
                     self.bind(addr, Addr::Heap(h));
                     self.registers[i] = self.heap[h].clone();
                     self.h += 1;
@@ -673,7 +667,7 @@ impl Machine {
                         _ => unreachable!(),
                     }
                 } else {
-                    self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                    self.heap.push(Cell::Ref(Addr::Heap(h)));
                     self.bind(addr, Addr::Heap(h));
                 }
                 self.h += 1;
@@ -688,16 +682,16 @@ impl Machine {
             FactInstruction::GetStructure(pi0, i) => {
                 let a0 = self.deref(Addr::Reg(i));
                 match *self.store(a0) {
-                    machine::Cell::Ref(_) => {
+                    Cell::Ref(_) => {
                         let h = self.h;
-                        self.heap.push(machine::Cell::Str(h + 1));
-                        self.heap.push(machine::Cell::Fn(pi0));
+                        self.heap.push(Cell::Str(h + 1));
+                        self.heap.push(Cell::Fn(pi0));
                         self.bind(a0, Addr::Heap(h));
                         self.h += 2;
                         self.mode = Mode::Write;
                     }
-                    machine::Cell::Str(a) => {
-                        if let machine::Cell::Fn(pi) = &self.heap[a] {
+                    Cell::Str(a) => {
+                        if let Cell::Fn(pi) = &self.heap[a] {
                             if *pi == pi0 {
                                 self.s = a + 1;
                                 self.mode = Mode::Read;
@@ -729,7 +723,7 @@ impl Machine {
                     }
                     Mode::Write => {
                         let h = self.h;
-                        self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                        self.heap.push(Cell::Ref(Addr::Heap(h)));
                         match r {
                             Reg::X(i) => {
                                 self.registers[i] = self.heap[h].clone()
@@ -799,11 +793,11 @@ impl Machine {
             FactInstruction::GetConstant(c, i) => {
                 let a = self.deref(Addr::Reg(i));
                 match *self.store(a) {
-                    machine::Cell::Ref(_) => {
-                        *self.store_mut(a) = machine::Cell::Con(c);
+                    Cell::Ref(_) => {
+                        *self.store_mut(a) = Cell::Con(c);
                         self.trail(a);
                     }
-                    machine::Cell::Con(ref c1) => self.fail = c != *c1,
+                    Cell::Con(ref c1) => self.fail = c != *c1,
                     _ => self.fail = true,
                 }
             }
@@ -813,16 +807,16 @@ impl Machine {
                         let s = self.s;
                         let a = self.deref(Addr::Heap(s));
                         match *self.store(a) {
-                            machine::Cell::Ref(_) => {
-                                *self.store_mut(a) = machine::Cell::Con(c);
+                            Cell::Ref(_) => {
+                                *self.store_mut(a) = Cell::Con(c);
                                 self.trail(a);
                             }
-                            machine::Cell::Con(ref c1) => self.fail = c != *c1,
+                            Cell::Con(ref c1) => self.fail = c != *c1,
                             _ => self.fail = true,
                         }
                     }
                     Mode::Write => {
-                        self.heap.push(machine::Cell::Con(c));
+                        self.heap.push(Cell::Con(c));
                         self.h += 1;
                     }
                 }
@@ -831,14 +825,14 @@ impl Machine {
             FactInstruction::GetList(i) => {
                 let addr = self.deref(Addr::Reg(i));
                 match *self.store(addr) {
-                    machine::Cell::Ref(_) => {
+                    Cell::Ref(_) => {
                         let h = self.h;
-                        self.heap.push(machine::Cell::Lis(h + 1));
+                        self.heap.push(Cell::Lis(h + 1));
                         self.bind(addr, Addr::Heap(h));
                         self.h += 1;
                         self.mode = Mode::Write;
                     }
-                    machine::Cell::Lis(a) => {
+                    Cell::Lis(a) => {
                         self.s = a;
                         self.mode = Mode::Read;
                     }
@@ -850,7 +844,7 @@ impl Machine {
                 Mode::Write => {
                     let h = self.h;
                     for i in 0..n {
-                        let c = machine::Cell::Ref(Addr::Heap(h + i));
+                        let c = Cell::Ref(Addr::Heap(h + i));
                         self.heap.push(c);
                     }
                     self.h += n
@@ -885,7 +879,7 @@ impl Machine {
                                 _ => unreachable!(),
                             }
                         } else {
-                            self.heap.push(machine::Cell::Ref(Addr::Heap(h)));
+                            self.heap.push(Cell::Ref(Addr::Heap(h)));
                             self.bind(addr, Addr::Heap(h));
                         }
                         self.h += 1;
