@@ -604,11 +604,8 @@ impl Machine {
                             } else {
                                 unreachable!()
                             };
-                        let mut list = {
-                            let emptylist_atom = Atom::from("[]");
-                            let constant = Constant::Atom(emptylist_atom);
-                            Cell::Con(constant)
-                        };
+                        let mut list =
+                            Cell::Con(Constant::Atom(Atom::from("[]")));
                         for addr in (a + 1..a + 1 + arity).map(Addr::Heap).rev()
                         {
                             let h = self.h;
@@ -636,8 +633,8 @@ impl Machine {
                             Cell::Ref(Addr::Heap(a)),
                             Cell::Ref(Addr::Heap(a + 1)),
                         ];
-                        let constant = Constant::Atom(Atom::from("[]"));
-                        let mut list = Cell::Con(constant);
+                        let mut list =
+                            Cell::Con(Constant::Atom(Atom::from("[]")));
                         for cell in cells.into_iter().rev() {
                             let h = self.h;
                             self.heap.push(cell);
@@ -712,11 +709,8 @@ impl Machine {
                             _ => unreachable!(),
                         };
 
-                        let mut list = {
-                            let emptylist_atom = Atom::from("[]");
-                            let constant = Constant::Atom(emptylist_atom);
-                            Cell::Con(constant)
-                        };
+                        let mut list =
+                            Cell::Con(Constant::Atom(Atom::from("[]")));
                         for c in atom.chars().rev() {
                             let h = self.h;
                             let c_atom = Atom::from(String::from(c));
@@ -753,25 +747,14 @@ impl Machine {
                         break;
                     }
                     let c = atom.chars().next().unwrap();
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
                     if prolog_parser::alpha_char!(c) {
                         let h = self.h;
-                        let mut list = {
-                            let emptylist_atom = Atom::from("[]");
-                            let constant = Constant::Atom(emptylist_atom);
-                            Cell::Con(constant)
-                        };
                         self.heap.push(self.store(a0).clone());
                         self.heap.push(list);
                         list = Cell::Lis(h);
-
-                        self.registers[2] = list;
                     } else {
                         let s = format!("\\x{:x}\\", c as u32);
-                        let mut list = {
-                            let emptylist_atom = Atom::from("[]");
-                            let constant = Constant::Atom(emptylist_atom);
-                            Cell::Con(constant)
-                        };
                         for c in s.chars().rev() {
                             let h = self.h;
                             let constant = {
@@ -783,9 +766,9 @@ impl Machine {
                             self.h += 2;
                             list = Cell::Lis(h);
                         }
-
-                        self.registers[2] = list;
                     }
+
+                    self.registers[2] = list;
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 // Char type.
@@ -936,11 +919,8 @@ impl Machine {
                         };
                         let s = number.to_string();
 
-                        let mut list = {
-                            let emptylist_atom = Atom::from("[]");
-                            let constant = Constant::Atom(emptylist_atom);
-                            Cell::Con(constant)
-                        };
+                        let mut list =
+                            Cell::Con(Constant::Atom(Atom::from("[]")));
                         for c in s.chars().rev() {
                             let h = self.h;
                             let c_atom = Atom::from(String::from(c));

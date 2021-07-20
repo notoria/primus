@@ -456,11 +456,7 @@ impl Machine {
             }
         }
 
-        let mut list = {
-            let emptylist_atom = Atom::from("[]");
-            let constant = Constant::Atom(emptylist_atom);
-            Cell::Con(constant)
-        };
+        let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
         for r in refs.into_iter().rev() {
             let h = self.h;
             self.heap.push(r);
