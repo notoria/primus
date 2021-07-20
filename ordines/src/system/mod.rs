@@ -114,6 +114,47 @@ impl Machine {
         Cell::Str(h + 9)
     }
 
+    pub(crate) fn existence_error(
+        &mut self,
+        category: Constant,
+        term: Cell,
+        pi: &clause::Pi,
+    ) -> Cell {
+        let clause::Pi(ref atom, arity) = *pi;
+        let atom = atom.clone();
+        // error(existence_error(Category,Term),A/N))
+        let c0 = Cell::Con(category);
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let str0 = Cell::Fn(clause::Pi(Atom::from("existence_error"), 2));
+        let str1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let h = self.h;
+        // PutStructure
+        self.heap.push(Cell::Str(h + 1)); // existence_error/2
+        self.heap.push(str0);
+        // PutConstant
+        self.heap.push(c0);
+        self.heap.push(term);
+
+        // PutStructure
+        self.heap.push(Cell::Str(h + 5)); // (/)/2
+        self.heap.push(str1);
+        // PutConstant
+        self.heap.push(c1);
+        self.heap.push(c2);
+
+        // PutStructure
+        self.heap.push(Cell::Str(h + 9)); // error/2
+        self.heap.push(str2);
+        // PutConstant
+        self.heap.push(Cell::Str(h + 1));
+        self.heap.push(Cell::Str(h + 5)); // (/)/2
+        self.h += 2 * 6;
+
+        Cell::Str(h + 9)
+    }
+
     pub(crate) fn meta_call(
         &mut self,
         mut pi: clause::Pi,
@@ -1401,38 +1442,25 @@ impl Machine {
                     self.p = self.code(&pi).unwrap()
                 }
                 (atom_str, arity) => {
-                    // throw(error(existence_error(procedure,A/N),A/N))
-                    let c0 = Cell::Con(Constant::Atom(Atom::from("procedure")));
-                    let c1 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
-                    let c2 = Cell::Con(Constant::from(Number::from(arity)));
+                    let category = Constant::Atom(Atom::from("procedure"));
+                    let term;
+                    let c0 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
+                    let c1 = Cell::Con(Constant::from(Number::from(arity)));
                     let str0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-                    let str1 =
-                        Cell::Fn(clause::Pi(Atom::from("existence_error"), 2));
-                    let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
-                    let h = self.h;
-                    // PutStructure
-                    self.heap.push(Cell::Str(h + 1)); // (/)/2
-                    self.heap.push(str0);
-                    // PutConstant
-                    self.heap.push(c1);
-                    self.heap.push(c2);
 
+                    let h = self.h;
+                    term = Cell::Str(h + 1);
                     // PutStructure
-                    self.heap.push(Cell::Str(h + 5)); // existence_error/2
-                    self.heap.push(str1);
+                    self.heap.push(term.clone()); // (/)/2
+                    self.heap.push(str0);
+                    self.h += 2;
                     // PutConstant
                     self.heap.push(c0);
-                    self.heap.push(Cell::Ref(Addr::Heap(h))); // (/)/2
+                    self.heap.push(c1);
+                    self.h += 2;
 
-                    // PutStructure
-                    self.heap.push(Cell::Str(h + 9)); // error/2
-                    self.heap.push(str2);
-                    // PutConstant
-                    self.heap.push(Cell::Ref(Addr::Heap(h + 4)));
-                    self.heap.push(Cell::Ref(Addr::Heap(h))); // (/)/2
-                    self.h += 2 * 6;
-
-                    self.registers[0] = Cell::Ref(Addr::Heap(h + 8));
+                    let cell = self.existence_error(category, term, &pi);
+                    self.registers[0] = cell;
 
                     self.noa = 1;
                     // self.b0 = self.b;
