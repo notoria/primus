@@ -86,6 +86,7 @@ pub struct Machine {
     pub b0: usize, // Page 83 of wambook.
     pub fail: bool, // Page 18 of wambook.
     pub noa: usize,
+
     pub block: usize,
     pub ball: Vec<Cell>,
 
@@ -117,7 +118,7 @@ impl Machine {
         // stack.push(stack::Cell::Num(0));
 
         let mut streams = HashMap::new();
-        streams.insert(0, Stream::stdin());
+        streams.insert(0, Stream::Stdin);
         streams.insert(1, Stream::Stdout);
         streams.insert(2, Stream::Stderr);
         let mut alias_stream = HashMap::new();

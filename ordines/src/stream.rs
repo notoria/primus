@@ -4,8 +4,10 @@ use std::cell::RefCell;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::io::{BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, IoSliceMut, Read, Seek, SeekFrom, Write};
+use std::lazy::SyncOnceCell;
 use std::rc::Rc;
+use std::sync::{Mutex, MutexGuard};
 
 // TODO: Finish or remove this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -81,6 +83,130 @@ pub struct BoxedStream {
     pub eof_action: EofAction, // Questionable (Reset > EofCode > Error).
 }
 
+pub struct StdinLock<'a> {
+    inner: MutexGuard<'a, BufReader<io::Stdin>>,
+}
+
+impl fmt::Debug for StdinLock<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StdinLock").finish_non_exhaustive()
+    }
+}
+
+impl<'a> StdinLock<'a> {
+    pub fn buffer(&self) -> &[u8] {
+        self.inner.buffer()
+    }
+}
+
+impl Read for StdinLock<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.inner.read(buf)
+    }
+
+    fn read_vectored(
+        &mut self,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> io::Result<usize> {
+        self.inner.read_vectored(bufs)
+    }
+
+    // #[inline]
+    // fn is_read_vectored(&self) -> bool {
+    //     self.inner.is_read_vectored()
+    // }
+
+    // #[inline]
+    // unsafe fn initializer(&self) -> Initializer {
+    //     Initializer::nop()
+    // }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+        self.inner.read_to_end(buf)
+    }
+
+    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
+        self.inner.read_to_string(buf)
+    }
+
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.inner.read_exact(buf)
+    }
+}
+
+impl BufRead for StdinLock<'_> {
+    fn fill_buf(&mut self) -> io::Result<&[u8]> {
+        self.inner.fill_buf()
+    }
+
+    fn consume(&mut self, n: usize) {
+        self.inner.consume(n)
+    }
+
+    fn read_until(&mut self, byte: u8, buf: &mut Vec<u8>) -> io::Result<usize> {
+        self.inner.read_until(byte, buf)
+    }
+
+    fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
+        self.inner.read_line(buf)
+    }
+}
+
+pub struct Stdin {
+    inner: &'static Mutex<BufReader<io::Stdin>>,
+}
+
+impl fmt::Debug for Stdin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Stdin").finish_non_exhaustive()
+    }
+}
+
+impl Stdin {
+    pub fn lock(&self) -> StdinLock<'_> {
+        StdinLock {
+            inner: self.inner.lock().unwrap_or_else(|e| e.into_inner()),
+        }
+    }
+}
+
+impl Read for Stdin {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.lock().read(buf)
+    }
+    fn read_vectored(
+        &mut self,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> io::Result<usize> {
+        self.lock().read_vectored(bufs)
+    }
+    // #[inline]
+    // fn is_read_vectored(&self) -> bool {
+    //     self.lock().is_read_vectored()
+    // }
+    // #[inline]
+    // unsafe fn initializer(&self) -> Initializer {
+    //     Initializer::nop()
+    // }
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+        self.lock().read_to_end(buf)
+    }
+    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
+        self.lock().read_to_string(buf)
+    }
+    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
+        self.lock().read_exact(buf)
+    }
+}
+
+pub fn stdin() -> Stdin {
+    static INSTANCE: SyncOnceCell<Mutex<BufReader<io::Stdin>>> =
+        SyncOnceCell::new();
+    let inner =
+        INSTANCE.get_or_init(|| Mutex::new(BufReader::new(io::stdin())));
+    Stdin { inner }
+}
+
 // To know in advance if Read or Write.
 // Store Read/Write.
 #[derive(Debug, Clone)]
@@ -88,14 +214,14 @@ pub enum Stream {
     BoxedStream(BoxedStream),
     Cursor(Cursor),
     File(File),
-    Stdin(Rc<RefCell<BufReader<io::Stdin>>>),
+    Stdin,
     Stdout,
     Stderr,
 }
 
 impl Stream {
     pub fn stdin() -> Stream {
-        Stream::Stdin(Rc::new(RefCell::new(BufReader::new(io::stdin()))))
+        Stream::Stdin
     }
 
     pub fn mode(&self) -> Mode {
@@ -103,7 +229,7 @@ impl Stream {
             Stream::BoxedStream(boxed_stream) => boxed_stream.stream.mode(),
             Stream::Cursor(cursor) => cursor.mode,
             Stream::File(file) => file.mode,
-            Stream::Stdin(_) => Mode::Read,
+            Stream::Stdin => Mode::Read,
             Stream::Stdout => Mode::Write(true),
             Stream::Stderr => Mode::Write(true),
         }
@@ -114,7 +240,7 @@ impl Stream {
             Stream::BoxedStream(boxed_stream) => boxed_stream.ty,
             Stream::Cursor(cursor) => cursor.ty,
             Stream::File(file) => file.ty,
-            Stream::Stdin(_) => StreamTy::Text,
+            Stream::Stdin => StreamTy::Text,
             Stream::Stdout => StreamTy::Text,
             Stream::Stderr => StreamTy::Text,
         }
@@ -125,7 +251,7 @@ impl Stream {
             Stream::BoxedStream(boxed_stream) => boxed_stream.eof_action,
             Stream::Cursor(cursor) => cursor.eof_action,
             Stream::File(file) => file.eof_action,
-            Stream::Stdin(_) => EofAction::Reset,
+            Stream::Stdin => EofAction::Reset,
             Stream::Stdout => EofAction::Reset,
             Stream::Stderr => EofAction::Reset,
         }
@@ -222,7 +348,7 @@ impl Stream {
             Stream::BoxedStream(boxed_stream) => boxed_stream.stream.seek(pos),
             Stream::Cursor(cursor) => cursor.inner.borrow_mut().seek(pos),
             Stream::File(file) => file.inner.borrow_mut().seek(pos),
-            Stream::Stdin(_) => unreachable!(),
+            Stream::Stdin => unreachable!(),
             Stream::Stdout => unreachable!(),
             Stream::Stderr => unreachable!(),
         }
@@ -271,7 +397,7 @@ impl Read for Stream {
                 Mode::Read => file.inner.borrow_mut().read(buffer),
                 Mode::Write(_) => unreachable!(),
             },
-            Stream::Stdin(stdin) => stdin.borrow_mut().read(buffer),
+            Stream::Stdin => stdin().read(buffer),
             Stream::Stdout => unreachable!(),
             Stream::Stderr => unreachable!(),
         }
@@ -296,7 +422,7 @@ impl Write for Stream {
                 Mode::Write(_) => file.inner.borrow_mut().write(buffer),
                 Mode::Read => unreachable!(),
             },
-            Stream::Stdin(_) => unreachable!(),
+            Stream::Stdin => unreachable!(),
             Stream::Stdout => io::stdout().write(buffer),
             Stream::Stderr => io::stderr().write(buffer),
         }
@@ -318,7 +444,7 @@ impl Write for Stream {
                 Mode::Write(_) => file.inner.borrow_mut().flush(),
                 Mode::Read => unreachable!(),
             },
-            Stream::Stdin(_) => unreachable!(),
+            Stream::Stdin => unreachable!(),
             Stream::Stdout => io::stdout().flush(),
             Stream::Stderr => io::stderr().flush(),
         }
@@ -331,7 +457,7 @@ impl Seek for Stream {
             Stream::BoxedStream(boxed_stream) => boxed_stream.stream.seek(pos),
             Stream::Cursor(cursor) => cursor.inner.borrow_mut().seek(pos),
             Stream::File(file) => file.inner.borrow_mut().seek(pos),
-            Stream::Stdin(_) => unreachable!(),
+            Stream::Stdin => unreachable!(),
             Stream::Stdout => unreachable!(),
             Stream::Stderr => unreachable!(),
         }

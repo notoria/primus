@@ -402,13 +402,15 @@ impl Machine {
                 let mut codepoints = CodePoints::from(inner);
                 codepoints.next()
             }
-            Stream::Stdin(stdin) => {
+            Stream::Stdin => {
+                let stdin = stream::stdin();
+                let handle = stdin.lock();
                 #[cfg(not(any(
                     target_arch = "wasm32",
                     target_os = "android"
                 )))]
                 {
-                    let try_raw_mode = stdin.borrow_mut().buffer().is_empty();
+                    let try_raw_mode = handle.buffer().is_empty();
                     if try_raw_mode {
                         if terminal::enable_raw_mode().is_ok() {
                             let key;
