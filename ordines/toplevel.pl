@@ -98,7 +98,7 @@ end_block(Block, NewBlock) :-
     '$clean_block'(NewBlock),
     '$block'(Block). % Reset.
 end_block(Block, NewBlock) :-
-    '$block'(Block), % Reset.
+    '$block'(NewBlock), % Reset.
     false.
 
 unwind_stack :-
@@ -185,6 +185,7 @@ repeat :-
 % TODO: Fix code generation.
 % dup(A, A, [A, A]).
 dup(A, A, Bs) :-
+    !,
     Bs = [A, A].
 dup(_, A, [A]).
 
@@ -315,11 +316,16 @@ member(X, [_|Xs]) :-
     member(X, Xs).
 
 reverse(As0, As) :-
+    same_length(As0, As),
     reverse(As0, [], As).
 
 reverse([], As, As).
 reverse([A|As0], As1, As) :-
     reverse(As0, [A|As1], As).
+
+same_length([], []).
+same_length([_|As], [_|Bs]) :-
+    same_length(As, Bs).
 
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  * charsio.
@@ -512,6 +518,9 @@ decision(C) :-
     write('\n;  ...\n'),
     flush_output(user_output),
     false.
+decision(_) :-
+    get_single_char(C),
+    decision(C).
 
 terms_equations(VNs0, Terms, VNs) :-
     % Include new variables of interest, possibly some anonymous variables.
