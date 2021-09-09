@@ -1,4 +1,3 @@
-use lexical_core::parse_lossy;
 use prolog_number::{Number, PInteger};
 
 use crate::ast::{Atom, Constant, ParserError, ParsingStream, Var};
@@ -591,8 +590,7 @@ impl<'read, R: Read> Lexer<'read, R> {
     fn vacate_with_float(&mut self, mut token: String) -> Token {
         self.return_char(token.pop().unwrap());
 
-        let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-        let n = Number::from(f);
+        let n = Number::from(token.parse::<f64>().unwrap());
         Token::Constant(Constant::from(n))
     }
 
@@ -680,15 +678,13 @@ impl<'read, R: Read> Lexer<'read, R> {
                             token.push(self.skip_char()?);
                         }
 
-                        let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-                        let n = Number::from(f);
+                        let n = Number::from(token.parse::<f64>().unwrap());
                         Ok(Token::Constant(Constant::from(n)))
                     } else {
                         Ok(self.vacate_with_float(token))
                     }
                 } else {
-                    let f = parse_lossy::<f64>(token.as_bytes()).unwrap();
-                    let n = Number::from(f);
+                    let n = Number::from(token.parse::<f64>().unwrap());
                     Ok(Token::Constant(Constant::from(n)))
                 }
             } else {

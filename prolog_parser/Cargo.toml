@@ -13,7 +13,6 @@ license = "BSD-3-Clause"
 keywords = ["prolog", "prolog-parser", "prolog-implementation"]
 
 [dependencies]
-lexical-core = { version = "0.7.6", default-features = false, features = ["table", "correct"] }
 prolog_number = { path = "../prolog_number", default-features = false }
 unicode_reader = "1.0"
 

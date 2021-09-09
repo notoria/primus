@@ -20,4 +20,4 @@ prolog_parser = { path = "../prolog_parser", default-features = false }
 signal-hook = "0.3.9"
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
-crossterm = "0.19"
+crossterm = "0.21.0"

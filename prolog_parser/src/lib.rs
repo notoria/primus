@@ -1,5 +1,4 @@
 #![allow(clippy::all)]
-extern crate lexical_core;
 extern crate prolog_number;
 extern crate unicode_reader;
 
