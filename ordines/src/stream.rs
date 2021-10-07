@@ -220,10 +220,6 @@ pub enum Stream {
 }
 
 impl Stream {
-    pub fn stdin() -> Stream {
-        Stream::Stdin
-    }
-
     pub fn mode(&self) -> Mode {
         match self {
             Stream::BoxedStream(boxed_stream) => boxed_stream.stream.mode(),
