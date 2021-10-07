@@ -1200,17 +1200,73 @@ impl Machine {
                     }
                 }
                 // Stream.
-                ("$stream_mode", 2) => self.stream_mode(),
+                ("$stream_mode", 2) => {
+                    if let Err(cell) = self.stream_mode() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 // ("$stream_reposition", 2) => self.stream_reposition(),
                 // ("$stream_position", 2) => self.stream_position(),
-                ("$get_char", 2) => self.get_char(),
-                ("$get_single_char", 2) => self.get_single_char(),
-                ("$get_byte", 2) => self.get_byte(),
-                ("$open_options", 7) => self.open_options(),
-                ("$read_term_from_stream", 5) => self.read_term_from_stream(),
-                ("$put_char", 2) => self.put_char(),
-                ("$flush_stream", 1) => self.flush_stream(),
-                ("$write_atomic", 2) => self.write_atomic(),
+                ("$get_char", 2) => {
+                    if let Err(cell) = self.get_char() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$get_single_char", 2) => {
+                    if let Err(cell) = self.get_single_char() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$get_byte", 2) => {
+                    if let Err(cell) = self.get_byte() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$open_file_stream", 7) => {
+                    if let Err(cell) = self.open_file_stream() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$read_term_from_stream", 5) => {
+                    if let Err(cell) = self.read_term_from_stream() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                /* Redundant with `$write_atomic`.
+                ("$put_char", 2) => {
+                    if let Err(cell) = self.put_char() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                // */
+                ("$flush_stream", 1) => {
+                    if let Err(cell) = self.flush_stream() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$write_atomic", 2) => {
+                    if let Err(cell) = self.write_atomic() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 // Compiler.
                 ("$compile", 2) => self.compile(),
                 // Miscellaneous.

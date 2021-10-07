@@ -281,7 +281,11 @@ write_args_to_chars0([A|As], A0, Settings, Cs) :-
     append([Cs0, ",", Cs1], Cs).
 
 get_single_char(C) :-
-    '$get_single_char'(user_input, ok(C)).
+    nonvar(C),
+    \+ atom_length(C, 1),
+    throw(error(type_error(character, C), get_single_char/2)).
+get_single_char(C) :-
+    '$get_single_char'(user_input, C).
 
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
  * List.
@@ -386,12 +390,7 @@ cleanup(B, B, C) :-
 cleanup(_, _, _).
 
 read_term_from_stream(Stream, Term, Vs0, VNs, Ss) :-
-    '$read_term_from_stream'(Stream, Term0, Vs0, VNs, Ss),
-    read_result(Term0, Term).
-
-read_result(err(E), _) :-
-    throw(error(E)).
-read_result(ok(Term), Term).
+    '$read_term_from_stream'(Stream, Term, Vs0, VNs, Ss).
 
 execute_directive(?-(Goal)) :-
     call(Goal).
@@ -411,8 +410,11 @@ consult(Path) :-
     throw(error(instantiation_error, consult/1)).
 consult(Path) :-
     atom(Path),
-    '$open_options'(Path, read, text, false, eof_code, _, S),
-    S \= err(_), !,
+    catch(
+        '$open_file_stream'(Path, read, text, false, eof_code, _, S),
+        error(existence_error(source_sink, _), _),
+        false
+    ),
     consult_stream(S), !.
 consult(Path0) :-
     atom(Path0),
@@ -420,8 +422,11 @@ consult(Path0) :-
     \+ append(_, ".pl", PathCs0),
     append(PathCs0, ".pl", PathCs),
     atom_chars(Path, PathCs),
-    '$open_options'(Path, read, text, false, eof_code, _, S),
-    S \= err(_), !,
+    catch(
+        '$open_file_stream'(Path, read, text, false, eof_code, _, S),
+        error(E, _),
+        throw(error(E, consult/1))
+    ),
     consult_stream(S), !.
 
 read_execute :-
@@ -506,7 +511,7 @@ decision0(Last, Cs) :-
     ),
     flush_output(user_output).
 decision0(Last, Cs) :-
-    get_single_char(C),
+    catch(get_single_char(C), E, (nl, throw(E))),
     decision(C).
 
 decision(C) :-
@@ -519,7 +524,7 @@ decision(C) :-
     flush_output(user_output),
     false.
 decision(_) :-
-    get_single_char(C),
+    catch(get_single_char(C), E, (nl, throw(E))),
     decision(C).
 
 terms_equations(VNs0, Terms, VNs) :-
