@@ -206,15 +206,13 @@ impl Machine {
             match cell {
                 Cell::Str(a) => {
                     // UnifyVariable, Read mode.
-                    for i in 0..arity0 {
-                        self.registers[i] = self.heap[a + 1 + i].clone();
-                    }
+                    self.registers[..arity0]
+                        .clone_from_slice(&self.heap[a + 1..a + 1 + arity0]);
                 }
                 Cell::Lis(a) => {
                     // UnifyVariable, Read mode.
-                    for i in 0..arity0 {
-                        self.registers[i] = self.heap[a + i].clone();
-                    }
+                    self.registers[..arity0]
+                        .clone_from_slice(&self.heap[a..a + arity0]);
                 }
                 Cell::Con(Constant::Atom(_)) => (),
                 // This should be unreachable.
