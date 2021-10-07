@@ -19,140 +19,169 @@ impl Machine {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn interruption_error(&mut self, pi: clause::Pi) -> Cell {
         self.interrupt.store(false, AtomicOrdering::Relaxed);
-        let error_atom = Atom::from("error");
-        let interrupt_atom = Atom::from("$interrupt_thrown");
         let clause::Pi(atom, arity) = pi;
-        let div_atom = Atom::from("/");
-
-        let pi = clause::Pi(div_atom, 2);
-        let h0 = self.h;
-        self.heap.push(Cell::Str(h0 + 1));
-        self.heap.push(Cell::Fn(pi));
-        self.h += 2;
-        self.heap.push(Cell::Con(Constant::Atom(atom)));
-        self.heap
-            .push(Cell::Con(Constant::from(Number::from(arity))));
-        self.h += 2;
-        let pi = clause::Pi(error_atom, 2);
+        // error('$interrupt_thrown',A/N)
+        let c0 = Cell::Con(Constant::Atom(Atom::from("$interrupt_thrown")));
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let fn0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let fn1 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
-        self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Fn(pi));
+        let str0 = Cell::Str(h + 1);
+        // PutStructure
+        self.heap.push(str0.clone());
+        self.heap.push(fn0);
         self.h += 2;
-        self.heap.push(Cell::Con(Constant::Atom(interrupt_atom)));
-        self.heap.push(Cell::Str(h0 + 1));
+        // PutConstant
+        self.heap.push(c1);
+        self.heap.push(c2);
         self.h += 2;
 
-        Cell::Str(h + 1)
+        let h = self.h;
+        let cell = Cell::Str(h + 1);
+        // PutStructure
+        self.heap.push(cell.clone());
+        self.heap.push(fn1);
+        self.h += 2;
+        // PutConstant
+        self.heap.push(c0);
+        self.heap.push(str0);
+        self.h += 2;
+
+        cell
     }
 
-    pub(crate) fn instantiation_error(&mut self, pi: &clause::Pi) -> Cell {
-        let clause::Pi(ref atom, arity) = *pi;
-        let atom = atom.clone();
+    pub(crate) fn instantiation_error(&mut self, pi: clause::Pi) -> Cell {
+        let clause::Pi(atom, arity) = pi;
         // error(instantiation_error,A/N)
         let c0 = Cell::Con(Constant::Atom(Atom::from("instantiation_error")));
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let str0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-        let str1 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let fn1 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
+        let str0 = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 1)); // (/)/2
-        self.heap.push(str0);
+        self.heap.push(str0.clone()); // (/)/2
+        self.heap.push(fn0);
+        self.h += 2;
         // PutConstant
         self.heap.push(c1);
         self.heap.push(c2);
+        self.h += 2;
 
+        let h = self.h;
+        let cell = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 5)); // error/2
-        self.heap.push(str1);
+        self.heap.push(cell.clone()); // error/2
+        self.heap.push(fn1);
+        self.h += 2;
         // PutConstant
         self.heap.push(c0);
-        self.heap.push(Cell::Str(h + 1)); // (/)/2
-        self.h += 2 * 4;
+        self.heap.push(str0); // (/)/2
+        self.h += 2;
 
-        Cell::Str(h + 5)
+        cell
     }
 
     pub(crate) fn type_error(
         &mut self,
         category: Constant,
         term: Cell,
-        pi: &clause::Pi,
+        pi: clause::Pi,
     ) -> Cell {
-        let clause::Pi(ref atom, arity) = *pi;
-        let atom = atom.clone();
+        let clause::Pi(atom, arity) = pi;
         // error(type_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let str0 = Cell::Fn(clause::Pi(Atom::from("type_error"), 2));
-        let str1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-        let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(clause::Pi(Atom::from("type_error"), 2));
+        let fn1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let fn2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
+        let str0 = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 1)); // type_error/2
-        self.heap.push(str0);
+        self.heap.push(str0.clone()); // type_error/2
+        self.heap.push(fn0);
+        self.h += 2;
         // PutConstant
         self.heap.push(c0);
         self.heap.push(term);
+        self.h += 2;
 
+        let h = self.h;
+        let str1 = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 5)); // (/)/2
-        self.heap.push(str1);
+        self.heap.push(str1.clone()); // (/)/2
+        self.heap.push(fn1);
+        self.h += 2;
         // PutConstant
         self.heap.push(c1);
         self.heap.push(c2);
+        self.h += 2;
 
+        let h = self.h;
+        let cell = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 9)); // error/2
-        self.heap.push(str2);
+        self.heap.push(cell.clone()); // error/2
+        self.heap.push(fn2);
+        self.h += 2;
         // PutConstant
-        self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Str(h + 5)); // (/)/2
-        self.h += 2 * 6;
+        self.heap.push(str0);
+        self.heap.push(str1); // (/)/2
+        self.h += 2;
 
-        Cell::Str(h + 9)
+        cell
     }
 
     pub(crate) fn existence_error(
         &mut self,
         category: Constant,
         term: Cell,
-        pi: &clause::Pi,
+        pi: clause::Pi,
     ) -> Cell {
-        let clause::Pi(ref atom, arity) = *pi;
-        let atom = atom.clone();
+        let clause::Pi(atom, arity) = pi;
         // error(existence_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let str0 = Cell::Fn(clause::Pi(Atom::from("existence_error"), 2));
-        let str1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-        let str2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(clause::Pi(Atom::from("existence_error"), 2));
+        let fn1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let fn2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
+        let str0 = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 1)); // existence_error/2
-        self.heap.push(str0);
+        self.heap.push(str0.clone()); // existence_error/2
+        self.heap.push(fn0);
+        self.h += 2;
         // PutConstant
         self.heap.push(c0);
         self.heap.push(term);
+        self.h += 2;
 
+        let h = self.h;
+        let str1 = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 5)); // (/)/2
-        self.heap.push(str1);
+        self.heap.push(str1.clone()); // (/)/2
+        self.heap.push(fn1);
+        self.h += 2;
         // PutConstant
         self.heap.push(c1);
         self.heap.push(c2);
+        self.h += 2;
 
+        let h = self.h;
+        let cell = Cell::Str(h + 1);
         // PutStructure
-        self.heap.push(Cell::Str(h + 9)); // error/2
-        self.heap.push(str2);
+        self.heap.push(cell.clone()); // error/2
+        self.heap.push(fn2);
+        self.h += 2;
         // PutConstant
-        self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Str(h + 5)); // (/)/2
-        self.h += 2 * 6;
+        self.heap.push(str0);
+        self.heap.push(str1); // (/)/2
+        self.h += 2;
 
-        Cell::Str(h + 9)
+        cell
     }
 
     pub(crate) fn meta_call(
@@ -226,10 +255,10 @@ impl Machine {
     pub(crate) fn call(&mut self, mut pi: clause::Pi) {
         #[cfg(not(target_arch = "wasm32"))]
         if self.interrupt.load(AtomicOrdering::Relaxed) {
-            let atom = Atom::from("repl");
-            self.registers[0] = self.interruption_error(clause::Pi(atom, 0));
-            let atom = Atom::from("throw");
-            pi = clause::Pi(atom, 1);
+            let repl_pi = clause::Pi(Atom::from("repl"), 0);
+            let cell = self.interruption_error(repl_pi);
+            self.registers[0] = cell;
+            pi = clause::Pi(Atom::from("throw"), 1);
         }
         // Prematurely but OK.
         // Either the new P is useless because of CODE.
@@ -326,22 +355,21 @@ impl Machine {
                 // Control.
                 ("fail", 0) => self.fail = true,
                 ("call", arity) | ("$exec", arity) if arity > 0 => {
-                    match self.meta_call(pi.clone()) {
-                        Ok(pi0) => pi = pi0,
-                        Err((pi0, cell)) => {
+                    pi = match self.meta_call(pi) {
+                        Ok(pi) => pi,
+                        Err((pi, cell)) => {
                             let cell = match cell {
-                                Cell::Ref(_) => self.instantiation_error(&pi0),
+                                Cell::Ref(_) => self.instantiation_error(pi),
                                 cell => {
                                     let category = Atom::from("callable");
                                     let constant = Constant::Atom(category);
-                                    self.type_error(constant, cell, &pi0)
+                                    self.type_error(constant, cell, pi)
                                 }
                             };
                             self.registers[0] = cell;
-                            let atom = Atom::from("throw");
-                            pi = clause::Pi(atom, 1);
+                            clause::Pi(Atom::from("throw"), 1)
                         }
-                    }
+                    };
                     continue;
                 }
                 // Prolog term types.
@@ -1417,25 +1445,26 @@ impl Machine {
                     let term;
                     let c0 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
                     let c1 = Cell::Con(Constant::from(Number::from(arity)));
-                    let str0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+                    let fn0 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
 
                     let h = self.h;
                     term = Cell::Str(h + 1);
                     // PutStructure
                     self.heap.push(term.clone()); // (/)/2
-                    self.heap.push(str0);
+                    self.heap.push(fn0);
                     self.h += 2;
                     // PutConstant
                     self.heap.push(c0);
                     self.heap.push(c1);
                     self.h += 2;
 
-                    let cell = self.existence_error(category, term, &pi);
+                    let cell = self.existence_error(category, term, pi);
                     self.registers[0] = cell;
 
                     self.noa = 1;
+                    pi = clause::Pi(Atom::from("throw"), 1);
                     // self.b0 = self.b;
-                    match self.code(&clause::Pi(Atom::from("throw"), 1)) {
+                    match self.code(&pi) {
                         Some(p) => self.p = p,
                         None => {
                             panic!("throw/1 isn't defined. Found: {:?}", pi)
