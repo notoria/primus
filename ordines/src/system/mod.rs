@@ -1356,29 +1356,26 @@ impl Machine {
                 ("$ball", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
+                        let rshift = |h: usize, cell: &Cell| -> Cell {
+                            match *cell {
+                                Cell::Ref(Addr::Heap(a)) => {
+                                    Cell::Ref(Addr::Heap(a + h))
+                                }
+                                Cell::Lis(a) => Cell::Lis(a + h),
+                                Cell::Str(a) => Cell::Str(a + h),
+                                ref cell => cell.clone(),
+                            }
+                        };
                         if !self.ball.is_empty() {
                             let h = self.h;
                             let len = self.ball.len() - 1;
-                            for cell in self.ball[..len].iter() {
-                                let cell = match cell {
-                                    Cell::Ref(Addr::Heap(a)) => {
-                                        Cell::Ref(Addr::Heap(*a + h))
-                                    }
-                                    Cell::Lis(a) => Cell::Lis(*a + h),
-                                    Cell::Str(a) => Cell::Str(*a + h),
-                                    cell => cell.clone(),
-                                };
-                                self.heap.push(cell);
-                            }
+                            self.heap.extend(
+                                self.ball[..len]
+                                    .iter()
+                                    .map(|cell| rshift(h, cell)),
+                            );
                             self.h += len;
-                            let cell = match self.ball.last().unwrap() {
-                                Cell::Ref(Addr::Heap(a)) => {
-                                    Cell::Ref(Addr::Heap(*a + h))
-                                }
-                                Cell::Lis(a) => Cell::Lis(*a + h),
-                                Cell::Str(a) => Cell::Str(*a + h),
-                                cell => cell.clone(),
-                            };
+                            let cell = rshift(h, self.ball.last().unwrap());
                             self.registers[1] = cell;
 
                             self.unify(a0, Addr::Reg(1));
@@ -1386,30 +1383,26 @@ impl Machine {
                             self.fail = true;
                         }
                     } else {
-                        let h = self.h;
-                        let cell = self.duplicate_term(a0);
-                        let mut cells: Vec<_> = self
-                            .heap
-                            .drain(h..)
-                            .map(|cell| match cell {
+                        let lshift = |h: usize, cell: Cell| -> Cell {
+                            match cell {
                                 Cell::Ref(Addr::Heap(a)) => {
                                     Cell::Ref(Addr::Heap(a - h))
                                 }
                                 Cell::Lis(a) => Cell::Lis(a - h),
                                 Cell::Str(a) => Cell::Str(a - h),
                                 cell => cell,
-                            })
+                            }
+                        };
+                        let h = self.h;
+                        let cell = self.duplicate_term(a0);
+                        let mut cells: Vec<_> = self
+                            .heap
+                            .drain(h..)
+                            .map(|cell| lshift(h, cell))
                             .collect();
                         self.heap.truncate(h);
                         self.h = h;
-                        let cell = match cell {
-                            Cell::Ref(Addr::Heap(a)) => {
-                                Cell::Ref(Addr::Heap(a - h))
-                            }
-                            Cell::Lis(a) => Cell::Lis(a - h),
-                            Cell::Str(a) => Cell::Str(a - h),
-                            cell => cell,
-                        };
+                        let cell = lshift(h, cell);
                         cells.push(cell);
                         self.ball = cells;
                     }
