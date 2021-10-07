@@ -501,10 +501,6 @@ impl Machine {
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
                         let a2 = self.deref(Addr::Reg(2));
-                        let atom = match self.store(a1) {
-                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                            _ => unreachable!(),
-                        };
                         let arity = match self.store(a2) {
                             Cell::Con(Constant::Number(n)) => match &**n {
                                 Number::Int(n) => n.to_usize().unwrap(),
@@ -512,34 +508,42 @@ impl Machine {
                             },
                             _ => unreachable!(),
                         };
-                        let h = self.h;
-                        if arity == 0 {
-                            self.registers[3] = Cell::Con(Constant::Atom(atom));
-                        } else if &*atom == "." && arity == 2 {
-                            // SetValue
-                            self.heap.push(Cell::Ref(Addr::Heap(h)));
-                            self.heap.push(Cell::Ref(Addr::Heap(h + 1)));
-                            self.h += 2;
-                            // PutList
-                            self.registers[3] = Cell::Lis(h);
-                        } else {
-                            debug_assert!(arity > 0);
-                            // PutStructure
-                            self.heap.push(Cell::Str(h + 1));
-                            let pi0 = clause::Pi(atom, arity);
-                            self.heap.push(Cell::Fn(pi0));
-                            self.h += 2;
-                            // SetVoid
-                            {
-                                let h = self.h;
-                                for i in 0..arity {
-                                    let c = Cell::Ref(Addr::Heap(h + i));
-                                    self.heap.push(c);
-                                }
-                                self.h += arity;
+                        match self.store(a1) {
+                            Cell::Con(_) if arity == 0 => {
+                                self.registers[3] = Cell::Ref(a1)
                             }
+                            Cell::Con(Constant::Atom(atom)) => {
+                                if &**atom == "." && arity == 2 {
+                                    // SetValue
+                                    let h = self.h;
+                                    self.heap.push(Cell::Ref(Addr::Heap(h)));
+                                    self.heap
+                                        .push(Cell::Ref(Addr::Heap(h + 1)));
+                                    self.h += 2;
 
-                            self.registers[3] = Cell::Str(h + 1);
+                                    // PutList
+                                    self.registers[3] = Cell::Lis(h);
+                                } else {
+                                    // PutStructure
+                                    let h = self.h;
+                                    let pi0 = clause::Pi(atom.clone(), arity);
+                                    let cell = Cell::Str(h + 1);
+                                    self.heap.push(cell.clone());
+                                    self.heap.push(Cell::Fn(pi0));
+                                    self.h += 2;
+                                    // SetVoid
+                                    let h = self.h;
+                                    self.heap.extend(
+                                        (0..arity).map(|i| {
+                                            Cell::Ref(Addr::Heap(h + i))
+                                        }),
+                                    );
+                                    self.h += arity;
+
+                                    self.registers[3] = cell;
+                                }
+                            }
+                            _ => unreachable!(),
                         }
                         self.unify(a0, Addr::Reg(3));
                     } else if let Cell::Str(a) = *self.store(a0) {
@@ -587,15 +591,11 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
-                        let (atom, mut a) = match *self.store(a1) {
-                            Cell::Lis(a) => match self.heap[a] {
-                                Cell::Con(Constant::Atom(ref atom)) => {
-                                    (atom.clone(), a)
-                                }
-                                _ => unreachable!(),
-                            },
+                        let mut a = match *self.store(a1) {
+                            Cell::Lis(a) => a,
                             _ => unreachable!(),
                         };
+                        let addr = Addr::Heap(a);
                         let mut addrs = Vec::new();
                         loop {
                             match self.heap[a + 1] {
@@ -611,28 +611,35 @@ impl Machine {
                         }
                         let arity = addrs.len();
                         let h = self.h;
-                        if arity == 0 {
-                            self.registers[2] = Cell::Con(Constant::Atom(atom));
-                        } else if &*atom == "." && arity == 2 {
-                            self.heap.push(Cell::Ref(addrs[0])); // SetValue
-                            self.heap.push(Cell::Ref(addrs[1])); // SetValue
-                            self.h += 2;
-
-                            self.registers[2] = Cell::Lis(h);
-                        } else {
-                            debug_assert!(arity > 0);
-                            let pi0 = clause::Pi(atom, arity);
-                            // PutStructure
-                            self.heap.push(Cell::Str(h + 1));
-                            self.heap.push(Cell::Fn(pi0));
-                            self.h += 2;
-                            // PutValue
-                            for addr in addrs.into_iter() {
-                                self.heap.push(Cell::Ref(addr));
+                        match self.store(addr) {
+                            Cell::Con(_) if arity == 0 => {
+                                self.registers[2] = Cell::Ref(addr)
                             }
-                            self.h += arity;
+                            Cell::Con(Constant::Atom(atom)) => {
+                                if &**atom == "." && arity == 2 {
+                                    // SetValue
+                                    self.heap.push(Cell::Ref(addrs[0]));
+                                    // SetValue
+                                    self.heap.push(Cell::Ref(addrs[1]));
+                                    self.h += 2;
 
-                            self.registers[2] = Cell::Str(h + 1);
+                                    self.registers[2] = Cell::Lis(h);
+                                } else {
+                                    let pi0 = clause::Pi(atom.clone(), arity);
+                                    // PutStructure
+                                    self.heap.push(Cell::Str(h + 1));
+                                    self.heap.push(Cell::Fn(pi0));
+                                    self.h += 2;
+                                    // PutValue
+                                    self.heap.extend(
+                                        addrs.into_iter().map(Cell::Ref),
+                                    );
+                                    self.h += arity;
+
+                                    self.registers[2] = Cell::Str(h + 1);
+                                }
+                            }
+                            _ => unreachable!(),
                         }
                         self.unify(a0, Addr::Reg(2));
                     } else if let Cell::Str(a) = *self.store(a0) {
