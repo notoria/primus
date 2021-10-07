@@ -332,7 +332,6 @@ impl Machine {
             }
             ChoiceInstruction::RetryMeElse(l) => {
                 let b = self.b;
-                let e = self.e;
                 let n = self.stack[b].num().unwrap();
                 self.registers[..n]
                     .iter_mut()
@@ -347,10 +346,6 @@ impl Machine {
                 self.trail.truncate(tr);
                 self.h = self.stack[b + n + 6].num().unwrap();
                 self.hb = self.h;
-                if b < e {
-                    self.stack.truncate(e);
-                    assert!(self.stack.pop().unwrap() == stack::Cell::E);
-                }
                 self.heap.truncate(self.h);
                 // if self.heap.capacity() > self.heap.len() * 2 {
                 //     self.heap.shrink_to_fit()
@@ -424,6 +419,8 @@ impl Machine {
                 self.cp = self.stack[e + 1].num().unwrap();
                 self.e = self.stack[e].num().unwrap();
                 if self.b < e {
+                    // For low-level query, this is required.
+                    // TODO: Reset the stack and the heap at the end of `query`.
                     self.stack.truncate(e);
                     assert!(self.stack.pop().unwrap() == stack::Cell::E);
                 }
