@@ -985,216 +985,189 @@ impl Machine {
                 ("$ncompare", 3) => {
                     if let Err(cell) = self.compare_numbers() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$rational_numer_denom", 3) => {
                     if let Err(cell) = self.ratio_numer_denom() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$add", 3) => {
                     if let Err(cell) = self.add() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$sub", 3) => {
                     if let Err(cell) = self.sub() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$mul", 3) => {
                     if let Err(cell) = self.mul() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$div", 3) => {
                     if let Err(cell) = self.div() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$rem", 3) => {
                     if let Err(cell) = self.rem() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$div_rem_floor", 4) => {
                     if let Err(cell) = self.div_rem_floor() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$neg", 2) => {
                     if let Err(cell) = self.neg() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$sign", 2) => {
                     if let Err(cell) = self.sign() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$powi", 3) => {
                     if let Err(cell) = self.powi() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$powf", 3) => {
                     if let Err(cell) = self.powf() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$float", 2) => {
                     if let Err(cell) = self.float() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$log2", 2) => {
                     if let Err(cell) = self.log2() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$ceil", 2) => {
                     if let Err(cell) = self.ceil() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$floor", 2) => {
                     if let Err(cell) = self.floor() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$truncate", 2) => {
                     if let Err(cell) = self.truncate() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$cos", 2) => {
                     if let Err(cell) = self.cos() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$sin", 2) => {
                     if let Err(cell) = self.sin() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$atan", 2) => {
                     if let Err(cell) = self.atan() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$exp", 2) => {
                     if let Err(cell) = self.exp() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$sqrt", 2) => {
                     if let Err(cell) = self.sqrt() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$lshift", 3) => {
                     if let Err(cell) = self.lshift() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$rshift", 3) => {
                     if let Err(cell) = self.rshift() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$bit_and", 3) => {
                     if let Err(cell) = self.bit_and() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$bit_or", 3) => {
                     if let Err(cell) = self.bit_or() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
                 ("$bit_complement", 3) => {
                     if let Err(cell) = self.bit_complement() {
                         self.registers[0] = cell;
-                        let atom = Atom::from("throw");
-                        pi = clause::Pi(atom, 1);
+                        pi = clause::Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }

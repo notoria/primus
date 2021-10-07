@@ -19,18 +19,9 @@ impl Machine {
         };
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let fn0 = {
-            let atom = Atom::from("evaluation_error");
-            Cell::Fn(clause::Pi(atom, 1))
-        };
-        let fn1 = {
-            let atom = Atom::from("/");
-            Cell::Fn(clause::Pi(atom, 2))
-        };
-        let fn2 = {
-            let atom = Atom::from("error");
-            Cell::Fn(clause::Pi(atom, 2))
-        };
+        let fn0 = Cell::Fn(clause::Pi(Atom::from("evaluation_error"), 1));
+        let fn1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
+        let fn2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
         let h = self.h;
         // PutStructure
         self.heap.push(Cell::Str(h + 1)); // evaluation_error/1

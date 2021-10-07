@@ -44,10 +44,7 @@ impl Machine {
             Some(stream) => stream,
             None => {
                 let err_atom = Atom::from("err");
-                let constant = {
-                    let atom = Atom::from("existence");
-                    Constant::Atom(atom)
-                };
+                let constant = Constant::Atom(Atom::from("existence"));
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
                 self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
