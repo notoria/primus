@@ -486,15 +486,20 @@ impl Machine {
                 ("$arg", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
-                    let n: usize = match self.store(a0) {
+                    let n = match self.store(a0) {
                         Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Int(n) => {
-                                let n = n.to_usize().unwrap();
-                                if n == 0 {
+                                let _ = n.signum().to_usize().unwrap();
+                                if let Some(n) = n.to_usize() {
+                                    if n == 0 {
+                                        self.fail = true;
+                                        break;
+                                    }
+                                    n
+                                } else {
                                     self.fail = true;
                                     break;
                                 }
-                                n
                             }
                             _ => unreachable!(),
                         },
