@@ -624,10 +624,8 @@ impl Machine {
             }
             QueryInstruction::SetVoid(n) => {
                 let h = self.h;
-                for i in 0..n {
-                    let c = Cell::Ref(Addr::Heap(h + i));
-                    self.heap.push(c);
-                }
+                self.heap
+                    .extend((0..n).map(|i| Cell::Ref(Addr::Heap(h + i))));
                 self.h += n;
             }
             QueryInstruction::PutUnsafeValue(n, i) => {
@@ -840,10 +838,8 @@ impl Machine {
                 Mode::Read => self.s += n,
                 Mode::Write => {
                     let h = self.h;
-                    for i in 0..n {
-                        let c = Cell::Ref(Addr::Heap(h + i));
-                        self.heap.push(c);
-                    }
+                    self.heap
+                        .extend((0..n).map(|i| Cell::Ref(Addr::Heap(h + i))));
                     self.h += n
                 }
             },
