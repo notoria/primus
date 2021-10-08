@@ -428,15 +428,18 @@ impl Machine {
                             }
                         } else {
                             eprintln!("failed to enable raw mode");
-                            CodePoints::from(&mut stream).next()
+                            CodePoints::from(handle).next()
                         }
                     } else {
-                        CodePoints::from(&mut stream).next()
+                        CodePoints::from(handle).next()
                     }
                 }
                 // FIXME: Alternative?
                 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-                CodePoints::from(&mut stream).next()
+                {
+                    let tmp = CodePoints::from(handle).next();
+                    tmp
+                }
             }
             _ => unreachable!(),
         };
@@ -828,8 +831,7 @@ impl Machine {
         let term = match term {
             Ok(term) => term,
             Err(ast::ParserError::UnexpectedEof) => {
-                let constant =
-                    Constant::Atom(Atom::from("end_of_file"));
+                let constant = Constant::Atom(Atom::from("end_of_file"));
                 self.registers[5] = Cell::Con(constant);
                 self.unify(Addr::Reg(1), Addr::Reg(5));
                 return Ok(());
