@@ -218,8 +218,7 @@ impl fmt::Debug for QueryInstruction {
 impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
-        // Atom/Char could be implemented as an enum like `Number`.
-        // TODO: Implement a code pointer.
+        // TODO: Implement a code pointer. (Code index, Instruction index)
         // Use one bit to distinguish query from normal code.
         let cp = self.codes.len();
         // eprintln!("instr: {:?}", instructions);
@@ -265,15 +264,6 @@ impl Machine {
                 }
             };
             let instr = instr.clone();
-            /* TODO: Investigate this.
-            let instr = match instr {
-                Instr::Fact(instr) => Instr::Fact(instr.clone()),
-                Instr::Query(instr) => Instr::Query(instr.clone()),
-                Instr::Choice(instr) => Instr::Choice(*instr),
-                Instr::Control(instr) => Instr::Control(*instr),
-                Instr::Cut(instr) => Instr::Cut(*instr),
-            };
-            // */
             // eprintln!("Instr: {:?} {:?}", self.p, instr);
             match instr {
                 Instr::Choice(instr) => self.execute_choice(instr),
