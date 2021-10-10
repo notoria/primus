@@ -389,8 +389,26 @@ cleanup(B, B, C) :-
     call(C), !.
 cleanup(_, _, _).
 
-read_term_from_stream(Stream, Term, Vs0, VNs, Ss) :-
-    '$read_term_from_stream'(Stream, Term, Vs0, VNs, Ss).
+in_(Ls, L) :- member(L, Ls).
+
+list_lasts([], []).
+list_lasts([L|Ls0], [L|Ls]) :-
+    functor(L, A, N),
+    functor(F, A, N),
+    \+ member(F, Ls0), !,
+    list_lasts(Ls0, Ls).
+list_lasts([_|Ls0], Ls) :-
+    list_lasts(Ls0, Ls).
+
+read_term_from_stream(Stream, Term, Options0) :-
+    catch(
+        list_lasts(Options0, Options),
+        error(E, _),
+        throw(error(E, read_term_from_stream/4))
+    ),
+    maplist(in_([variables(Vs), variable_names(VNs), singleton(Ss)]), Options),
+    !,
+    '$read_term_from_stream'(Stream, Term, Vs, VNs, Ss).
 
 execute_directive(?-(Goal)) :-
     call(Goal).
@@ -404,6 +422,32 @@ consult_stream(Stream) :-
     '$compile'(Stream, ok(Term)),
     \+ execute_directive(Term),
     !.
+
+open(Path, Mode, Stream) :-
+    open(Path, Mode, Stream, []).
+
+open(Path, Mode, Stream, Options0) :-
+    catch(list_lasts(Options0, Options), error(E, _), throw(error(E, open/4))),
+    % member(Mode, [read, write, append]),
+    /*
+    maplist(
+        in_([
+            type(text), type(_),
+            reposition(false), reposition(_),
+            eof_action(eof_code), eof_action(_)
+        ]),
+        Options
+    ),
+    % */
+    maplist(
+        in_([type(T), reposition(R), eof_action(EoS), alias(A)|_]),
+        Options
+    ), !,
+    catch(
+        '$open_file_stream'(Path, Mode, T, R, EoS, A, Stream),
+        error(E, _),
+        throw(error(E, open/4))
+    ).
 
 consult(Path) :-
     var(Path),
@@ -432,8 +476,12 @@ consult(Path0) :-
 read_execute :-
     write('?- '),
     flush_output(user_output),
-    read_term_from_stream(user_input, Term, Vs0, VNs, _),
-    execute_query(Term, Vs0, VNs).
+    read_term_from_stream(
+        user_input,
+        Term,
+        [variables(Vs), variable_names(VNs)]
+    ),
+    execute_query(Term, Vs, VNs).
 
 execute_query(Term, _, _) :-
     var(Term), !,
