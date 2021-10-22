@@ -4,12 +4,14 @@ use crate::clause;
 #[allow(unused_imports)]
 use crate::codegen;
 use crate::codegen::{TermCompilation, TermIr};
-use crate::instructions::{ControlInstruction, Instr, QueryInstruction, Reg};
+use crate::instructions::{Instr, Put, Reg, Set};
 
 use std::mem;
 use std::vec;
 
-impl TermCompilation for QueryInstruction {
+pub enum Query {}
+
+impl TermCompilation for Query {
     // type Iterator = vec::IntoIter<TermIr<'a>>;
     type Iterator = QueryIterator;
 
@@ -31,39 +33,39 @@ impl TermCompilation for QueryInstruction {
                 panic!("Unexpected register {:?} for structure {:?}", reg, pi)
             }
         };
-        Instr::Query(QueryInstruction::PutStructure(pi, i))
+        Instr::Put(Put::Structure(pi, i))
     }
 
     fn variable(i: Reg) -> Instr {
-        Instr::Query(QueryInstruction::SetVariable(i))
+        Instr::Set(Set::Variable(i))
     }
 
     fn value(i: Reg) -> Instr {
-        Instr::Query(QueryInstruction::SetValue(i))
+        Instr::Set(Set::Value(i))
     }
 
     fn unsafe_value(i: Reg) -> Instr {
-        Instr::Query(QueryInstruction::SetLocalValue(i))
+        Instr::Set(Set::LocalValue(i))
     }
 
     fn constant(c: Constant) -> Instr {
-        Instr::Query(QueryInstruction::SetConstant(c))
+        Instr::Set(Set::Constant(c))
     }
 
     fn void(n: usize) -> Instr {
-        Instr::Query(QueryInstruction::SetVoid(n))
+        Instr::Set(Set::Void(n))
     }
 
     fn list(i: usize) -> Instr {
-        Instr::Query(QueryInstruction::PutList(i))
+        Instr::Put(Put::List(i))
     }
 
     fn arg_variable(n: Reg, i: usize) -> Instr {
-        Instr::Query(QueryInstruction::PutVariable(n, i))
+        Instr::Put(Put::Variable(n, i))
     }
 
     fn arg_value(n: Reg, i: usize) -> Instr {
-        Instr::Query(QueryInstruction::PutValue(n, i))
+        Instr::Put(Put::Value(n, i))
     }
 
     fn arg_unsafe_value(n: Reg, i: usize) -> Instr {
@@ -73,11 +75,11 @@ impl TermCompilation for QueryInstruction {
             }
             Reg::Y(n) => n,
         };
-        Instr::Query(QueryInstruction::PutUnsafeValue(n, i))
+        Instr::Put(Put::UnsafeValue(n, i))
     }
 
     fn arg_constant(c: Constant, i: usize) -> Instr {
-        Instr::Query(QueryInstruction::PutConstant(c, i))
+        Instr::Put(Put::Constant(c, i))
     }
 
     fn is_query() -> bool {

@@ -2,16 +2,17 @@
 #![allow(unused_imports)]
 use prolog_parser::{Atom, Constant, Term, Var};
 
-mod fact_instruction;
-mod query_instruction;
+pub mod fact;
+pub mod query;
 
 use crate::clause;
 use crate::clause::Clause;
 use crate::instructions::{
-    ChoiceInstruction, ControlInstruction, CutInstruction, FactInstruction,
-    Instr, QueryInstruction, Reg,
+    Choice, Control, Cut, Get, Instr, Put, Reg, Set, Unify,
 };
 use crate::machine::Code;
+use fact::Fact;
+use query::Query;
 
 use std::cmp;
 use std::collections::{HashMap, HashSet};
@@ -461,6 +462,7 @@ where
             //     code.push(T::structure((*atom, 0), i));
             // }
             TermIr::Compound(_, r, atom, ref args) => {
+                assert!(args.len() > 0);
                 match bindings.iter_mut().find(|binding| binding.0 == r) {
                     Some(ref mut binding) => {
                         binding.2 = true; // Seen
@@ -500,20 +502,14 @@ where
                     let instr =
                         argument_to_instr::<T>(arg, singletons, bindings);
                     let is_void = match instr {
-                        Instr::Fact(FactInstruction::UnifyVoid(_))
-                        | Instr::Query(QueryInstruction::SetVoid(_)) => true,
+                        Instr::Unify(Unify::Void(_))
+                        | Instr::Set(Set::Void(_)) => true,
                         _ => false,
                     };
                     if is_void && !code.is_empty() {
                         match code.last_mut().unwrap() {
-                            Instr::Fact(FactInstruction::UnifyVoid(
-                                ref mut n,
-                            ))
-                            | Instr::Query(QueryInstruction::SetVoid(
-                                ref mut n,
-                            )) => {
-                                *n += 1;
-                            }
+                            Instr::Unify(Unify::Void(ref mut n))
+                            | Instr::Set(Set::Void(ref mut n)) => *n += 1,
                             _ => code.push(instr),
                         }
                     } else {
@@ -567,9 +563,9 @@ where
                             }
                         }
                     }
-                    code.push(argument_to_instr::<T>(
-                        arg, singletons, bindings,
-                    ));
+                    let instr =
+                        argument_to_instr::<T>(arg, singletons, bindings);
+                    code.push(instr);
                 }
             }
             // TODO: Compile singleton variables with `unify_void`/`set_void`.
@@ -587,10 +583,8 @@ where
                 /*
                 if let Some(instr) = code.last_mut() {
                     match instr {
-                        Instr::Fact(FactInstruction::UnifyVoid(ref mut n))
-                        | Instr::Query(QueryInstruction::SetVoid(ref mut n)) => {
-                            *n += 1;
-                        }
+                        Instr::Unify(Unify::Void(ref mut n))
+                        | Instr::Set(Set::Void(ref mut n)) => *n += 1,
                         _ => code.push(T::void(1)),
                     }
                 } else {
@@ -603,14 +597,8 @@ where
                 if singletons.contains(&atom) {
                     if let Some(instr) = code.last_mut() {
                         match instr {
-                            Instr::Fact(FactInstruction::UnifyVoid(
-                                ref mut n,
-                            ))
-                            | Instr::Query(QueryInstruction::SetVoid(
-                                ref mut n,
-                            )) => {
-                                *n += 1;
-                            }
+                            Instr::Unify(Unify::Void(ref mut n))
+                            | Instr::Set(Set::Void(ref mut n)) => *n += 1,
                             _ => code.push(T::void(1)),
                         }
                     } else {
@@ -679,10 +667,10 @@ where
                 .unwrap();
             match code.last().unwrap() {
                 // NeckCut
-                Instr::Control(ControlInstruction::Allocate(_)) => (),
+                Instr::Control(Control::Allocate(_)) => (),
                 // NeckCut or GetLevel(_)
                 Instr::Cut(_) => (),
-                _ => code.push(Instr::Cut(CutInstruction::Cut(Reg::Y(n)))),
+                _ => code.push(Instr::Cut(Cut::Cut(Reg::Y(n)))),
             }
         }
         _ => (),
@@ -813,7 +801,7 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
         };
         if is_neck_cut {
             if terms.len() > 2 {
-                code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
+                code.push(Instr::from(Control::Allocate(ys.len())));
                 if vs_num["!"] > 1 {
                     let n = match bindings.iter().find(|&b| match b.1 {
                         Some(ref a) if &**a == "!" => true,
@@ -828,11 +816,11 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
                         }
                         None => unreachable!(),
                     };
-                    code.push(Instr::from(CutInstruction::GetLevel(Reg::Y(n))));
+                    code.push(Instr::from(Cut::GetLevel(Reg::Y(n))));
                 }
             }
         } else if terms.len() > 1 {
-            code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
+            code.push(Instr::from(Control::Allocate(ys.len())));
             if vs_num.get("!").is_some() {
                 let n = match bindings.iter().find(|b| match &b.1 {
                     Some(a) if &**a == "!" => true,
@@ -847,10 +835,10 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
                     }
                     None => unreachable!(),
                 };
-                code.push(Instr::from(CutInstruction::GetLevel(Reg::Y(n))));
+                code.push(Instr::from(Cut::GetLevel(Reg::Y(n))));
             }
         }
-        // code.push(Instr::from(ControlInstruction::Allocate(ys.len())));
+        // code.push(Instr::from(Control::Allocate(ys.len())));
     }
     let mut shift = 0;
     if let Some(term) = head {
@@ -859,7 +847,7 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
             body.as_ref().map(|terms| terms[0].arity()).unwrap_or(0),
         );
         // eprintln!("shift-in: {}", shift);
-        shift = compile_term::<FactInstruction>(
+        shift = compile_term::<Fact>(
             code,
             shift,
             &singletons,
@@ -869,8 +857,7 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
         );
         // eprintln!("shift-out: {}", shift);
         if body.is_none() {
-            // code.push(FactInstruction::control(term).unwrap());
-            code.push(Instr::from(ControlInstruction::Proceed));
+            code.push(Instr::from(Control::Proceed));
         }
     }
     // eprintln!("bindings: {:?}", bindings);
@@ -878,7 +865,7 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
         let len = terms.len();
         let has_neck_cut = match terms.get(0).unwrap() {
             Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
-                code.push(Instr::from(CutInstruction::NeckCut));
+                code.push(Instr::from(Cut::NeckCut));
                 true
             }
             _ => false,
@@ -889,7 +876,7 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
                 skip_once = false;
                 continue;
             }
-            compile_term::<QueryInstruction>(
+            compile_term::<Query>(
                 code,
                 shift,
                 &singletons,
@@ -903,17 +890,17 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
                 Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => (),
                 Term::Atomic(Constant::Atom(atom)) => {
                     let pi = clause::Pi(atom.clone(), 0);
-                    code.push(Instr::from(ControlInstruction::Call(pi)));
+                    code.push(Instr::from(Control::Call(pi)));
                 }
                 Term::Compound(atom, args) => {
                     let pi = clause::Pi(atom.clone(), args.len());
-                    code.push(Instr::from(ControlInstruction::Call(pi)));
+                    code.push(Instr::from(Control::Call(pi)));
                 }
                 term => panic!("Unexpected term: {:?}", term),
             }
         }
         let term = terms.last().unwrap();
-        compile_term::<QueryInstruction>(
+        compile_term::<Query>(
             code,
             shift,
             &singletons,
@@ -926,21 +913,21 @@ pub fn compile_clause(code: &mut Code, clause: &Clause) {
         let pi = clause::Pi(term.name().unwrap().clone(), term.arity());
         if has_neck_cut {
             if len > 2 {
-                code.push(Instr::from(ControlInstruction::Deallocate));
+                code.push(Instr::from(Control::Deallocate));
             }
         } else if len > 1 {
-            code.push(Instr::from(ControlInstruction::Deallocate));
+            code.push(Instr::from(Control::Deallocate));
         }
-        // code.push(Instr::from(ControlInstruction::Call(pi)));
+        // code.push(Instr::from(Control::Call(pi)));
         match term {
             Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
-                code.push(Instr::from(ControlInstruction::Proceed))
+                code.push(Instr::from(Control::Proceed))
             }
-            _ => code.push(Instr::from(ControlInstruction::Execute(pi))),
+            _ => code.push(Instr::from(Control::Execute(pi))),
         }
     }
     // if body.is_some() {
-    //     code.push(Instr::from(ControlInstruction::Deallocate));
+    //     code.push(Instr::from(Control::Deallocate));
     // }
 }
 
@@ -955,33 +942,27 @@ pub fn compile_predicates(clauses: &[Clause]) -> (Vec<clause::Pi>, Vec<Code>) {
         let mut code = Code::new();
         // FIXME: The instruction `BlockCut` should be added only to predicate
         // that contains a cut.
-        code.push(Instr::from(CutInstruction::BlockCut));
+        code.push(Instr::from(Cut::BlockCut));
         if predicate.len() == 1 {
             compile_clause(&mut code, clause);
         } else {
             let mut choice = code.len();
-            code.push(Instr::from(ChoiceInstruction::TryMeElse(0)));
+            code.push(Instr::from(Choice::TryMeElse(0)));
             let len = predicate.len();
             for clause in predicate[..len - 1].iter() {
                 // let len = code.len();
                 compile_clause(&mut code, clause);
                 let jump = code.len() - choice;
                 match &mut code[choice] {
-                    Instr::Choice(ChoiceInstruction::RetryMeElse(
-                        ref mut i,
-                    ))
-                    | Instr::Choice(ChoiceInstruction::TryMeElse(ref mut i)) => {
-                        *i = jump;
-                    }
+                    Instr::Choice(Choice::RetryMeElse(ref mut i))
+                    | Instr::Choice(Choice::TryMeElse(ref mut i)) => *i = jump,
                     _ => unreachable!(),
                 }
                 choice = code.len();
-                code.push(Instr::from(ChoiceInstruction::RetryMeElse(0)));
+                code.push(Instr::from(Choice::RetryMeElse(0)));
             }
             match code.last_mut().unwrap() {
-                Instr::Choice(ref mut choice) => {
-                    *choice = ChoiceInstruction::TrustMe
-                }
+                Instr::Choice(ref mut choice) => *choice = Choice::TrustMe,
                 _ => unreachable!(),
             }
             compile_clause(&mut code, predicate.last().unwrap());

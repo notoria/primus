@@ -1273,7 +1273,15 @@ impl Machine {
                     }
                 }
                 // Compiler.
-                ("$compile", 2) => self.compile(),
+                ("$assemble", 2) => self.assemble(),
+                ("$disassemble", 2) => self.disassemble(),
+                ("$compile", 2) => {
+                    if let Err(cell) = self.compile() {
+                        self.registers[0] = cell;
+                        pi = clause::Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 // Miscellaneous.
                 ("$nvariable", 3) => {
                     let a0 = self.deref(Addr::Reg(0));

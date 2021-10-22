@@ -2,12 +2,14 @@ use prolog_parser::{Atom, Constant, Term};
 
 use crate::clause;
 use crate::codegen::{Reg, TermCompilation, TermIr};
-use crate::instructions::{ControlInstruction, FactInstruction, Instr};
+use crate::instructions::{Get, Instr, Unify};
 
 use std::mem;
 use std::vec;
 
-impl TermCompilation for FactInstruction {
+pub enum Fact {}
+
+impl TermCompilation for Fact {
     type Iterator = FactIterator;
 
     fn into_iter(term_ir: TermIr) -> Self::Iterator {
@@ -23,43 +25,43 @@ impl TermCompilation for FactInstruction {
                 panic!("Unexpected register {:?} for structure {:?}", reg, pi)
             }
         };
-        Instr::Fact(FactInstruction::GetStructure(pi, i))
+        Instr::Get(Get::Structure(pi, i))
     }
 
     fn variable(i: Reg) -> Instr {
-        Instr::Fact(FactInstruction::UnifyVariable(i))
+        Instr::Unify(Unify::Variable(i))
     }
 
     fn value(i: Reg) -> Instr {
-        Instr::Fact(FactInstruction::UnifyValue(i))
+        Instr::Unify(Unify::Value(i))
     }
 
     fn unsafe_value(i: Reg) -> Instr {
-        Instr::Fact(FactInstruction::UnifyLocalValue(i))
+        Instr::Unify(Unify::LocalValue(i))
     }
 
     fn constant(c: Constant) -> Instr {
-        Instr::Fact(FactInstruction::UnifyConstant(c))
+        Instr::Unify(Unify::Constant(c))
     }
 
     fn void(n: usize) -> Instr {
-        Instr::Fact(FactInstruction::UnifyVoid(n))
+        Instr::Unify(Unify::Void(n))
     }
 
     fn list(i: usize) -> Instr {
-        Instr::Fact(FactInstruction::GetList(i))
+        Instr::Get(Get::List(i))
     }
 
     fn arg_variable(n: Reg, i: usize) -> Instr {
-        Instr::Fact(FactInstruction::GetVariable(n, i))
+        Instr::Get(Get::Variable(n, i))
     }
 
     fn arg_value(n: Reg, i: usize) -> Instr {
-        Instr::Fact(FactInstruction::GetValue(n, i))
+        Instr::Get(Get::Value(n, i))
     }
 
     fn arg_constant(c: Constant, i: usize) -> Instr {
-        Instr::Fact(FactInstruction::GetConstant(c, i))
+        Instr::Get(Get::Constant(c, i))
     }
 
     fn is_fact() -> bool {
