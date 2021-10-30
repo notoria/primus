@@ -211,10 +211,7 @@ impl Machine {
                     }
                 }
                 Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
-                Cell::Lis(_) => {
-                    let atom = Atom::from(".");
-                    (atom, 2)
-                }
+                Cell::Lis(_) => (Atom::from("."), 2),
                 cell => return Err((pi, cell)),
             };
             if arity0 == 0 {
@@ -1001,12 +998,13 @@ impl Machine {
                         let mut list =
                             Cell::Con(Constant::Atom(Atom::from("[]")));
                         for c in s.chars().rev() {
-                            let h = self.h;
                             let c_atom = Atom::from(String::from(c));
                             let constant = Constant::Atom(c_atom);
+                            let h = self.h;
                             self.heap.push(Cell::Con(constant));
                             self.heap.push(list);
                             self.h += 2;
+
                             list = Cell::Lis(h);
                         }
 
@@ -1527,6 +1525,7 @@ impl Machine {
                     self.heap.push(c1);
                     self.h += 2;
 
+                    let old_pi = pi.clone();
                     let cell = self.existence_error(category, term, pi);
                     self.registers[0] = cell;
 
@@ -1536,7 +1535,7 @@ impl Machine {
                     match self.code(&pi) {
                         Some(p) => self.p = p,
                         None => {
-                            panic!("throw/1 isn't defined. Found: {:?}", pi)
+                            panic!("throw/1 isn't defined. Found: {:?}", old_pi)
                         }
                     }
                 }

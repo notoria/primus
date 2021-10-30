@@ -34,9 +34,9 @@ pub enum Addr {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Cell {
+    Ref(Addr),
     Con(Constant),
     Lis(usize), // Always pointing to the heap.
-    Ref(Addr),
     Str(usize), // Always pointing to the heap.
     Fn(clause::Pi),
 }
@@ -188,8 +188,8 @@ impl Machine {
     // This is supposed to be used in `bind`.
     pub(crate) fn is_unbound(&self, a0: Addr) -> bool {
         let cell = match a0 {
-            Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
+            Addr::Heap(h) => &self.heap[h],
             Addr::Stack(i) => self.stack[i].cell().unwrap(),
         };
         if let Cell::Ref(a) = *cell {
@@ -209,8 +209,8 @@ impl Machine {
         }
         debug_assert!(self.is_unbound(a0));
         match a0 {
-            Addr::Heap(h) => self.heap[h] = c1.clone(),
             Addr::Reg(i) => self.registers[i] = c1.clone(),
+            Addr::Heap(h) => self.heap[h] = c1.clone(),
             Addr::Stack(i) => *self.stack[i].cell_mut().unwrap() = c1.clone(),
         }
         self.trail(a0);
@@ -219,8 +219,8 @@ impl Machine {
     // Page 16 of the wambook.
     pub(crate) fn store(&self, a0: Addr) -> &Cell {
         match a0 {
-            Addr::Heap(h) => &self.heap[h],
             Addr::Reg(i) => &self.registers[i],
+            Addr::Heap(h) => &self.heap[h],
             Addr::Stack(i) => self.stack[i].cell().unwrap(),
         }
     }
@@ -228,8 +228,8 @@ impl Machine {
     // Page 16 of the wambook.
     pub(crate) fn store_mut(&mut self, a0: Addr) -> &mut Cell {
         match a0 {
-            Addr::Heap(h) => &mut self.heap[h],
             Addr::Reg(i) => &mut self.registers[i],
+            Addr::Heap(h) => &mut self.heap[h],
             Addr::Stack(i) => self.stack[i].cell_mut().unwrap(),
         }
     }
@@ -317,8 +317,8 @@ impl Machine {
     pub(crate) fn unwind_trail(&mut self, tr0: usize, tr1: usize) {
         for &tr in self.trail[tr0..tr1].iter() {
             match tr {
-                Addr::Heap(h) => self.heap[h] = Cell::Ref(tr),
                 Addr::Reg(i) => self.registers[i] = Cell::Ref(tr),
+                Addr::Heap(h) => self.heap[h] = Cell::Ref(tr),
                 Addr::Stack(i) => {
                     *self.stack[i].cell_mut().unwrap() = Cell::Ref(tr);
                 }

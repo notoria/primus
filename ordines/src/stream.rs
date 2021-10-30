@@ -66,6 +66,7 @@ pub struct Cursor {
 
 #[derive(Debug, Clone)]
 pub struct File {
+    // pub inner: fs::File,
     pub inner: Rc<RefCell<fs::File>>,
     pub name: String,
     pub mode: Mode,
@@ -77,6 +78,7 @@ pub struct File {
 
 #[derive(Debug, Clone)]
 pub struct BoxedStream {
+    // inner: Rc<RefCell<Stream>>
     pub stream: Box<Stream>,
     pub ty: StreamTy,
     pub reposition: bool,      // Questionable.
