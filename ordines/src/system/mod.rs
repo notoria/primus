@@ -12,11 +12,11 @@ use crate::machine::{Addr, Machine};
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl Machine {
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
     pub fn interruption_error(&mut self, pi: clause::Pi) -> Cell {
         self.interrupt.store(false, AtomicOrdering::Relaxed);
         let clause::Pi(atom, arity) = pi;
@@ -250,7 +250,7 @@ impl Machine {
     }
 
     pub(crate) fn call(&mut self, mut pi: clause::Pi) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
         if self.interrupt.load(AtomicOrdering::Relaxed) {
             let repl_pi = clause::Pi(Atom::from("repl"), 0);
             let cell = self.interruption_error(repl_pi);

@@ -416,11 +416,17 @@ impl Machine {
                                 modifiers: KeyModifiers::CONTROL,
                             };
                             if key == ctrl_c {
-                                #[cfg(not(target_arch = "wasm32"))]
+                                #[cfg(all(
+                                    not(target_arch = "wasm32"),
+                                    feature = "interrupt"
+                                ))]
                                 {
                                     return Err(self.interruption_error(pi));
                                 }
-                                #[cfg(target_arch = "wasm32")]
+                                #[cfg(any(
+                                    target_arch = "wasm32",
+                                    not(feature = "interrupt")
+                                ))]
                                 None
                             } else {
                                 match key.code {

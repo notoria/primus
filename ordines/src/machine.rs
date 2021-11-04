@@ -9,11 +9,10 @@ use crate::stack;
 use crate::stream::Stream;
 
 use std::collections::HashMap;
-// use std::fmt;
 use std::mem;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::AtomicBool;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -102,7 +101,7 @@ pub struct Machine {
     pub stack: Stack, // Page 28 of wambook.
     pub trail: Trail, // Page 36 of wambook.
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
     pub interrupt: Arc<AtomicBool>,
 }
 
@@ -157,8 +156,16 @@ impl Machine {
             stack: Stack::with_capacity(32),
             trail: Trail::with_capacity(32),
 
-            #[cfg(not(target_arch = "wasm32"))]
-            interrupt: Arc::new(AtomicBool::new(false)),
+            #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
+            interrupt: {
+                let interrupt = Arc::new(AtomicBool::new(false));
+                signal_hook::flag::register(
+                    signal_hook::consts::SIGINT,
+                    interrupt.clone(),
+                )
+                .unwrap();
+                interrupt
+            },
         }
     }
 

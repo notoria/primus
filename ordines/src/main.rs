@@ -4,7 +4,7 @@ extern crate crossterm;
 extern crate prolog_number;
 // #[macro_use]
 extern crate prolog_parser;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 extern crate signal_hook;
 
 mod clause;
@@ -30,12 +30,6 @@ use std::io::{Cursor, Read};
 fn main() {
     let args: Vec<_> = env::args().collect();
     let mut m = Machine::new();
-    #[cfg(not(target_arch = "wasm32"))]
-    signal_hook::flag::register(
-        signal_hook::consts::SIGINT,
-        m.interrupt.clone(),
-    )
-    .unwrap();
     let read: Box<dyn Read> = if let Some(text) = args.get(1) {
         Box::new(Cursor::new(text))
     } else {
