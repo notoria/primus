@@ -158,13 +158,9 @@ impl Number {
             Number::Ratio(r) => {
                 let r0 = PRational::from(0);
                 match r.cmp(&r0) {
-                    Ordering::Less => {
-                        Number::Ratio(PRational::from(-1))
-                    }
+                    Ordering::Less => Number::Ratio(PRational::from(-1)),
                     Ordering::Equal => Number::Ratio(r0),
-                    Ordering::Greater => {
-                        Number::Ratio(PRational::from(1))
-                    }
+                    Ordering::Greater => Number::Ratio(PRational::from(1)),
                 }
             }
             Number::Float(f) => {
@@ -180,9 +176,7 @@ impl Number {
                 match n.cmp(&n0) {
                     Ordering::Less => Number::Int(PInteger::from(-1)),
                     Ordering::Equal => Number::Int(n0),
-                    Ordering::Greater => {
-                        Number::Int(PInteger::from(1))
-                    }
+                    Ordering::Greater => Number::Int(PInteger::from(1)),
                 }
             }
         }
@@ -258,7 +252,7 @@ impl Number {
             }
             (Number::Float(f0), Number::Float(f1)) => {
                 let q = (**f0 / **f1).floor();
-                    let r = **f0 - q * **f1;
+                let r = **f0 - q * **f1;
                 if r.is_finite() {
                     Ok((Number::from(q), Number::from(r)))
                 } else {

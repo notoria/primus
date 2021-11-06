@@ -6,8 +6,7 @@ use crate::ops::Ops;
 use crate::term::Term;
 
 use std::io::Read;
-use std::mem::swap;
-use std::rc::Rc;
+use std::mem;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum TokenType {
@@ -372,7 +371,7 @@ impl<'read, R: Read> Parser<'read, R> {
         if let Some(mut arg1) = self.terms.pop() {
             if let Some(mut name) = self.terms.pop() {
                 if assoc.is_postfix() {
-                    swap(&mut arg1, &mut name);
+                    mem::swap(&mut arg1, &mut name);
                 }
 
                 if let Term::Atomic(Constant::Atom(name)) = name {
@@ -1145,8 +1144,7 @@ impl<'read, R: Read> Parser<'read, R> {
         }
     }
 
-    fn negate_number(&mut self, n: Rc<Number>)
-    {
+    fn negate_number(&mut self, n: Num) {
         // eprintln!("negate_number: {:?}", n);
         if let Some(desc) = self.stack.last().cloned() {
             // eprintln!("desc: {:?}", desc);
@@ -1180,9 +1178,7 @@ impl<'read, R: Read> Parser<'read, R> {
 
     fn shift_token(&mut self, token: Token) -> Result<(), ParserError> {
         match token {
-            Token::Constant(Constant::Number(n)) => {
-                self.negate_number(n)
-            }
+            Token::Constant(Constant::Number(n)) => self.negate_number(n),
             Token::Constant(c) => {
                 if let Some(atom) = self.atomize_constant(&c) {
                     if !self.shift_op(atom)? {

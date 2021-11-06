@@ -1,15 +1,15 @@
 use prolog_number::Number;
+use unicode_reader::CodePoints;
 
 use crate::put_back_n::*;
 
-// use std::fmt;
 use std::hash::Hash;
 use std::io::{Bytes, Error as IOError, Read};
 use std::rc::Rc;
 
-use unicode_reader::CodePoints;
-
 pub type Atom = Rc<str>;
+
+pub type Num = Rc<Number>;
 
 pub type Var = Rc<str>;
 
@@ -289,19 +289,19 @@ pub enum Fixity {
 // The default implementation of `Ord` is correct.
 #[derive(Debug, Clone, PartialOrd, Ord, PartialEq, Eq, Hash)]
 pub enum Constant {
-    Number(Rc<Number>),
-    Atom(Rc<str>),
+    Number(Num),
+    Atom(Atom),
 }
 
 impl From<String> for Constant {
     fn from(atom: String) -> Self {
-        Constant::Atom(Rc::from(atom))
+        Constant::Atom(Atom::from(atom))
     }
 }
 
 impl From<Number> for Constant {
     fn from(n: Number) -> Self {
-        Constant::Number(Rc::new(n))
+        Constant::Number(Num::from(n))
     }
 }
 
