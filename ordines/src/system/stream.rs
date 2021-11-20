@@ -6,8 +6,8 @@ use prolog_number::Number;
 use prolog_parser::{ast, Parser, Term};
 use prolog_parser::{Atom, CodePoints, Constant};
 
-use crate::clause;
 use crate::machine::{Addr, Cell, Machine};
+use crate::predicate::Pi;
 use crate::stream;
 use crate::stream::{EndOfStream, EofAction, Mode, Stream, StreamTy};
 
@@ -26,15 +26,15 @@ impl Machine {
         operation: Constant,
         ty: Constant,
         term: Cell,
-        pi: clause::Pi,
+        pi: Pi,
     ) -> Cell {
-        let clause::Pi(atom, arity) = pi;
+        let Pi(atom, arity) = pi;
         // error(permission_error(Operation, Type, Term),A/N))
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let fn0 = Cell::Fn(clause::Pi(Atom::from("permission_error"), 3));
-        let fn1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(Pi(Atom::from("permission_error"), 3));
+        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
+        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
 
         let h = self.h;
         let cell0 = Cell::Str(h + 1);
@@ -110,12 +110,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("$stream_mode"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("$stream_mode"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -209,7 +208,7 @@ impl Machine {
             Mode::Write(true) => file.append(true),
             Mode::Write(false) => file.write(true),
         };
-        let pi = clause::Pi(Atom::from("$open_file_stream"), 7);
+        let pi = Pi(Atom::from("$open_file_stream"), 7);
         match fs::metadata(&*path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
@@ -276,7 +275,7 @@ impl Machine {
                 let stream_atom = Atom::from("stream");
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(stream_atom, 1)));
+                self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -341,12 +340,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("get_single_char"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("get_single_char"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let mut stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -505,12 +503,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("get_char"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("get_char"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let mut stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -546,7 +543,7 @@ impl Machine {
                         // PutStructure
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
+                        self.heap.push(Cell::Fn(Pi(err_atom, 1)));
                         self.h += 2;
                         // SetValue
                         self.heap.push(Cell::Con(constant));
@@ -624,12 +621,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("get_byte"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("get_byte"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -665,7 +661,7 @@ impl Machine {
                         // PutStructure
                         let h = self.h;
                         self.heap.push(Cell::Str(h + 1));
-                        self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
+                        self.heap.push(Cell::Fn(Pi(err_atom, 1)));
                         self.h += 2;
                         // SetValue
                         self.heap.push(Cell::Con(constant));
@@ -743,13 +739,12 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("$read_term_from_stream"), 5);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
-        let stream = match stream_id {
+        let pi = Pi(Atom::from("$read_term_from_stream"), 5);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
+        let mut stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
                 None => return Err(existence_err(self, term, pi)),
@@ -781,7 +776,7 @@ impl Machine {
                 let constant = Constant::Atom(Atom::from(e.as_str()));
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(clause::Pi(err_atom, 1)));
+                self.heap.push(Cell::Fn(Pi(err_atom, 1)));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -818,7 +813,7 @@ impl Machine {
         }
 
         let mut list = Cell::Con(emptylist.clone());
-        let pi = Cell::Fn(clause::Pi(Atom::from("="), 2));
+        let pi = Cell::Fn(Pi(Atom::from("="), 2));
         for v in vs.iter().rev() {
             let (atom, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
                 Some((atom, v)) => (atom.clone(), v),
@@ -849,7 +844,7 @@ impl Machine {
         }
 
         let mut list = Cell::Con(emptylist);
-        // let pi = Cell::Fn(clause::Pi(Atom::from("="), 2));
+        // let pi = Cell::Fn(Pi(Atom::from("="), 2));
         for v in vs.iter().rev() {
             let (atom, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
                 Some((atom, v)) => ((*atom).clone(), (*v).clone()),
@@ -919,9 +914,9 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("$put_char"), 2);
+        let pi = Pi(Atom::from("$put_char"), 2);
         let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
+            |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
                 let category = Constant::Atom(Atom::from("stream"));
                 m.existence_error(category, cell, pi)
             };
@@ -982,12 +977,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("$flush_stream"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("$flush_stream"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -1045,12 +1039,11 @@ impl Machine {
             }
             _ => unreachable!(),
         };
-        let pi = clause::Pi(Atom::from("$write_atomic"), 2);
-        let existence_err =
-            |m: &mut Machine, cell: Cell, pi: clause::Pi| -> Cell {
-                let category = Constant::Atom(Atom::from("stream"));
-                m.existence_error(category, cell, pi)
-            };
+        let pi = Pi(Atom::from("$write_atomic"), 2);
+        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+            let category = Constant::Atom(Atom::from("stream"));
+            m.existence_error(category, cell, pi)
+        };
         let stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
@@ -1080,7 +1073,8 @@ impl Machine {
         &mut self,
         term: Term,
     ) -> (Cell, Vec<Cell>, HashMap<Cell, usize>, HashMap<Atom, Cell>) {
-        // TODO: Convert all `AnonVar` to `Var("_{}")` where {} is an integer.
+        // TODO: Convert all `AnonVar` to `Variable("_{}")` where {} is an
+        // integer.
         // Store the references first.
         let mut vns: HashMap<_, Cell> = HashMap::new();
         let mut vs = Vec::new();
@@ -1088,83 +1082,40 @@ impl Machine {
         let mut terms_cells = Vec::new();
         for term in term.post_order_iter() {
             match term {
-                term @ Term::AnonVar => terms_cells.push((Some(term), None)),
-                term @ Term::Var(_) => terms_cells.push((Some(term), None)),
+                term @ Term::Variable(_) => {
+                    terms_cells.push((Some(term), None))
+                }
                 Term::Atomic(constant) => {
                     terms_cells.push((None, Some(Cell::Con(constant.clone()))))
                 }
-                Term::Cons(..) => {
-                    let h = self.h;
-                    let len = terms_cells.len();
-                    for term_cell in terms_cells.drain(len - 2..) {
-                        match term_cell {
-                            (Some(Term::AnonVar), None) => {
-                                let h = self.h;
-                                let cell = Cell::Ref(Addr::Heap(h));
-                                let n = vs0.entry(cell.clone()).or_insert(0);
-                                if *n == 0 {
-                                    vs.push(cell.clone());
-                                }
-                                *n += 1;
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            (Some(Term::Var(var)), None) => {
-                                let cell = match vns.get(var) {
-                                    Some(cell) => cell.clone(),
-                                    None => {
-                                        let h = self.h;
-                                        let cell = Cell::Ref(Addr::Heap(h));
-                                        vns.insert(var.clone(), cell.clone());
-                                        cell
-                                    }
-                                };
-                                let n = vs0.entry(cell.clone()).or_insert(0);
-                                if *n == 0 {
-                                    vs.push(cell.clone());
-                                }
-                                *n += 1;
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            (None, Some(cell)) => {
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            _ => unreachable!(),
-                        }
-                    }
-                    terms_cells.push((None, Some(Cell::Lis(h))));
-                }
                 Term::Compound(atom, args) => {
-                    assert!(!args.is_empty());
                     let arity = args.len();
-                    let pi = clause::Pi(atom.clone(), arity);
-                    let len = terms_cells.len();
                     let h = self.h;
-                    self.heap.push(Cell::Str(h + 1));
-                    self.heap.push(Cell::Fn(pi));
-                    self.h += 2;
+                    let cell = if arity == 2 && &**atom == "." {
+                        Cell::Lis(h)
+                    } else {
+                        let pi = Pi(atom.clone(), arity);
+                        let cell = Cell::Str(h + 1);
+                        self.heap.push(cell.clone());
+                        self.heap.push(Cell::Fn(pi));
+                        self.h += 2;
+                        cell
+                    };
+                    let len = terms_cells.len();
                     for term_cell in terms_cells.drain(len - arity..) {
                         match term_cell {
-                            (Some(Term::AnonVar), None) => {
-                                let h = self.h;
-                                let cell = Cell::Ref(Addr::Heap(h));
-                                let n = vs0.entry(cell.clone()).or_insert(0);
-                                if *n == 0 {
-                                    vs.push(cell.clone());
-                                }
-                                *n += 1;
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            (Some(Term::Var(var)), None) => {
+                            (Some(Term::Variable(var)), None) => {
                                 let cell = match vns.get(var) {
                                     Some(cell) => cell.clone(),
                                     None => {
                                         let h = self.h;
                                         let cell = Cell::Ref(Addr::Heap(h));
-                                        vns.insert(var.clone(), cell.clone());
+                                        if &**var != "_" {
+                                            vns.insert(
+                                                var.clone(),
+                                                cell.clone(),
+                                            );
+                                        }
                                         cell
                                     }
                                 };
@@ -1184,31 +1135,21 @@ impl Machine {
                         }
                     }
                     // self.h += arity;
-                    terms_cells.push((None, Some(Cell::Str(h + 1))));
+                    terms_cells.push((None, Some(cell)));
                 }
             }
         }
         assert!(terms_cells.len() == 1);
         let cell = match terms_cells.pop().unwrap() {
-            (Some(Term::AnonVar), None) => {
-                let h = self.h;
-                let cell = Cell::Ref(Addr::Heap(h));
-                let n = vs0.entry(cell.clone()).or_insert(0);
-                if *n == 0 {
-                    vs.push(cell.clone());
-                }
-                *n += 1;
-                self.heap.push(cell.clone());
-                self.h += 1;
-                cell
-            }
-            (Some(Term::Var(var)), None) => {
+            (Some(Term::Variable(var)), None) => {
                 let cell = match vns.get(var) {
                     Some(cell) => cell.clone(),
                     None => {
                         let h = self.h;
                         let cell = Cell::Ref(Addr::Heap(h));
-                        vns.insert(var.clone(), cell.clone());
+                        if &**var != "_" {
+                            vns.insert(var.clone(), cell.clone());
+                        }
                         cell
                     }
                 };

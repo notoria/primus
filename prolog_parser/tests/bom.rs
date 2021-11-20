@@ -1,9 +1,11 @@
+extern crate prolog_number;
 extern crate prolog_parser;
 
+use prolog_number::Number;
 use prolog_parser::ast;
 use prolog_parser::ast::ParserError;
 use prolog_parser::lexer::{Lexer, LexerFlags, Token};
-use prolog_parser::{Constant, Interner};
+use prolog_parser::Constant;
 
 #[test]
 fn valid_token() {
@@ -19,13 +21,13 @@ fn empty_stream() {
 
 #[test]
 fn skip_utf8_bom() {
-    let mut interner = Interner::new();
     let flags = LexerFlags::default();
     let bytes: &[u8] = &[0xEF, 0xBB, 0xBF, '4' as u8, '\n' as u8];
     let mut stream = ast::parsing_stream(bytes).expect("valid stream");
-    let mut lexer = Lexer::new(&mut interner, flags, &mut stream);
+    let mut lexer = Lexer::new(flags, &mut stream);
     let token = lexer.next_token().unwrap();
-    assert!(token == Token::Constant(Constant::from(4)));
+    let constant = Constant::from(Number::from(4u8));
+    assert!(token == Token::Constant(constant));
 }
 
 #[test]

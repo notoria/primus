@@ -1,19 +1,24 @@
-use crate::clause;
-use crate::machine::{Addr, Cell, Machine, Mode};
-use crate::stack;
 use prolog_number::Number;
 use prolog_parser::Constant;
 
+use crate::machine::{Addr, Cell, Machine, Mode};
+use crate::predicate::Pi;
+use crate::stack;
+
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt;
+use std::rc::Rc;
+
+pub type Table<T, U> = Rc<HashMap<T, U>>;
 
 // This data structure resembles `Addr`.
-// An alternatives data structure `pub struct Reg(usize);` and use one bit
+// An alternatives data structure `pub struct Rg(usize);` and use one bit
 // for heap or stack.
 // Page 27 of wambook.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Reg {
-    X(usize), // Temporary variables: variables on the registers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Rg {
+    X(usize), // Temporary variables: variables on the heap.
     Y(usize), // Permanent variables: local variables on the stack.
 }
 
@@ -30,7 +35,7 @@ pub enum Instr {
     Unify(Unify),
     Control(Control),
     Choice(Choice),
-    // Indexing(Indexing),
+    Indexing(Indexing),
     Cut(Cut),
 }
 
@@ -70,11 +75,11 @@ impl From<Choice> for Instr {
     }
 }
 
-// impl From<Indexing> for Instr {
-//     fn from(instr: Indexing) -> Instr {
-//         Instr::Indexing(instr)
-//     }
-// }
+impl From<Indexing> for Instr {
+    fn from(instr: Indexing) -> Instr {
+        Instr::Indexing(instr)
+    }
+}
 
 impl From<Cut> for Instr {
     fn from(instr: Cut) -> Instr {
@@ -84,10 +89,10 @@ impl From<Cut> for Instr {
 
 #[derive(Clone)]
 pub enum Put {
-    Variable(Reg, usize),
-    Value(Reg, usize),
+    Variable(Rg, usize),
+    Value(Rg, usize),
     UnsafeValue(usize, usize),
-    Structure(clause::Pi, usize),
+    Structure(Pi, usize),
     List(usize),
     Constant(Constant, usize),
 }
@@ -98,28 +103,26 @@ impl fmt::Debug for Put {
             Put::Variable(reg, i) => f
                 .debug_tuple("Variable")
                 .field(reg)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
-            Put::Value(reg, i) => f
-                .debug_tuple("Value")
-                .field(reg)
-                .field(&Reg::X(*i))
-                .finish(),
+            Put::Value(reg, i) => {
+                f.debug_tuple("Value").field(reg).field(&Rg::X(*i)).finish()
+            }
             Put::UnsafeValue(n, i) => f
                 .debug_tuple("UnsafeValue")
-                .field(&Reg::Y(*n))
-                .field(&Reg::X(*i))
+                .field(&Rg::Y(*n))
+                .field(&Rg::X(*i))
                 .finish(),
             Put::Structure(pi, i) => f
                 .debug_tuple("Structure")
                 .field(pi)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
-            Put::List(i) => f.debug_tuple("List").field(&Reg::X(*i)).finish(),
+            Put::List(i) => f.debug_tuple("List").field(&Rg::X(*i)).finish(),
             Put::Constant(c, i) => f
                 .debug_tuple("Constant")
                 .field(c)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
         }
     }
@@ -127,9 +130,9 @@ impl fmt::Debug for Put {
 
 #[derive(Clone)]
 pub enum Get {
-    Variable(Reg, usize),
-    Value(Reg, usize),
-    Structure(clause::Pi, usize),
+    Variable(Rg, usize),
+    Value(Rg, usize),
+    Structure(Pi, usize),
     List(usize),
     Constant(Constant, usize),
 }
@@ -140,23 +143,21 @@ impl fmt::Debug for Get {
             Get::Variable(reg, i) => f
                 .debug_tuple("Variable")
                 .field(reg)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
-            Get::Value(reg, i) => f
-                .debug_tuple("Value")
-                .field(reg)
-                .field(&Reg::X(*i))
-                .finish(),
+            Get::Value(reg, i) => {
+                f.debug_tuple("Value").field(reg).field(&Rg::X(*i)).finish()
+            }
             Get::Structure(pi, i) => f
                 .debug_tuple("Structure")
                 .field(pi)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
-            Get::List(i) => f.debug_tuple("List").field(&Reg::X(*i)).finish(),
+            Get::List(i) => f.debug_tuple("List").field(&Rg::X(*i)).finish(),
             Get::Constant(c, i) => f
                 .debug_tuple("Constant")
                 .field(c)
-                .field(&Reg::X(*i))
+                .field(&Rg::X(*i))
                 .finish(),
         }
     }
@@ -164,18 +165,18 @@ impl fmt::Debug for Get {
 
 #[derive(Debug, Clone)]
 pub enum Set {
-    Variable(Reg),
-    Value(Reg),
-    LocalValue(Reg),
+    Variable(Rg),
+    Value(Rg),
+    LocalValue(Rg),
     Constant(Constant),
     Void(usize),
 }
 
 #[derive(Debug, Clone)]
 pub enum Unify {
-    Variable(Reg),
-    Value(Reg),
-    LocalValue(Reg),
+    Variable(Rg),
+    Value(Rg),
+    LocalValue(Rg),
     Constant(Constant),
     Void(usize),
 }
@@ -184,8 +185,8 @@ pub enum Unify {
 pub enum Control {
     Allocate(usize),
     Deallocate,
-    Call(clause::Pi),
-    Execute(clause::Pi),
+    Call(Pi),
+    Execute(Pi),
     Proceed,
 }
 
@@ -194,25 +195,25 @@ pub enum Choice {
     TryMeElse(usize),
     RetryMeElse(usize),
     TrustMe,
-    // Try(usize),
-    // Retry(usize),
-    // Trust(usize),
+    Try(usize),
+    Retry(usize),
+    Trust(usize),
 }
 
-// #[derive(Debug, Clone)]
-// pub enum Indexing {
-//     SwitchOnTerm(usize, usize, usize, usize, usize), // n, V, C, L, S
-//     SwitchOnConstant(usize, HashMap<Constant, usize>), // n, T
-//     SwitchOnStructure(usize, HashMap<clause::Pi, usize>), // n, T
-// }
+#[derive(Debug, Clone)]
+pub enum Indexing {
+    SwitchOnTerm(u8, usize, usize, usize, usize), // n, V, C, L, S
+    SwitchOnConstant(usize, Table<Constant, usize>), // n, T
+    SwitchOnStructure(usize, Table<Pi, usize>),   // n, T
+}
 
 #[derive(Debug, Clone, Copy)]
 pub enum Cut {
-    BlockCut,
-    NeckCut,
-    GetLevel(Reg),
-    SetLevel(Reg),
-    Cut(Reg),
+    Block,
+    Neck,
+    GetLevel(Rg),
+    SetLevel(Rg),
+    Cut(Rg),
 }
 
 /*
@@ -277,7 +278,7 @@ impl Machine {
                 Instr::Unify(instr) => self.execute_unify(instr),
                 Instr::Control(instr) => self.execute_control(instr),
                 Instr::Choice(instr) => self.execute_choice(instr),
-                // Instr::Indexing(instr) => self.execute_indexing(instr),
+                Instr::Indexing(instr) => self.execute_indexing(instr),
                 Instr::Cut(instr) => self.execute_cut(instr),
             }
             // Backtracking is moved here. This could slow down the machine.
@@ -296,14 +297,14 @@ impl Machine {
         match instr {
             Put::Variable(n, i) => match n {
                 // Appendix B of wambook.
-                Reg::X(n) => {
+                Rg::X(n) => {
                     let h = self.h;
                     self.heap.push(Cell::Ref(Addr::Heap(h)));
                     self.registers[n] = self.heap[h].clone();
                     self.registers[i] = self.heap[h].clone();
                     self.h += 1;
                 }
-                Reg::Y(n) => {
+                Rg::Y(n) => {
                     let e = self.e;
                     let idx = e + 3 + n;
                     let cell = Cell::Ref(Addr::Stack(idx));
@@ -312,8 +313,8 @@ impl Machine {
                 }
             },
             Put::Value(n, i) => match n {
-                Reg::X(n) => self.registers[i] = self.registers[n].clone(),
-                Reg::Y(n) => {
+                Rg::X(n) => self.registers[i] = self.registers[n].clone(),
+                Rg::Y(n) => {
                     let e = self.e;
                     let idx = e + 3 + n;
                     self.registers[i] = self.stack[idx].cell().unwrap().clone();
@@ -352,8 +353,8 @@ impl Machine {
     pub fn execute_get(&mut self, instr: Get) {
         match instr {
             Get::Variable(v, i) => match v {
-                Reg::X(n) => self.registers[n] = self.registers[i].clone(),
-                Reg::Y(n) => {
+                Rg::X(n) => self.registers[n] = self.registers[i].clone(),
+                Rg::Y(n) => {
                     let e = self.e;
                     let idx = e + 3 + n;
                     *self.stack[idx].cell_mut().unwrap() =
@@ -362,8 +363,8 @@ impl Machine {
             },
             Get::Value(v, i) => {
                 let v_n = match v {
-                    Reg::X(n) => Addr::Reg(n),
-                    Reg::Y(n) => {
+                    Rg::X(n) => Addr::Reg(n),
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         Addr::Stack(idx)
@@ -436,8 +437,8 @@ impl Machine {
                 let h = self.h;
                 self.heap.push(Cell::Ref(Addr::Heap(h)));
                 match v {
-                    Reg::X(i) => self.registers[i] = self.heap[h].clone(),
-                    Reg::Y(n) => {
+                    Rg::X(n) => self.registers[n] = self.heap[h].clone(),
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         *self.stack[idx].cell_mut().unwrap() =
@@ -448,8 +449,8 @@ impl Machine {
             }
             Set::Value(v) => {
                 let cell = match v {
-                    Reg::X(i) => &self.registers[i],
-                    Reg::Y(n) => {
+                    Rg::X(n) => &self.registers[n],
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         self.stack[idx].cell().unwrap()
@@ -458,16 +459,16 @@ impl Machine {
                 self.heap.push(cell.clone());
                 self.h += 1;
             }
-            Set::LocalValue(n) => {
-                let v = match n {
-                    Reg::X(i) => Addr::Reg(i),
-                    Reg::Y(n) => {
+            Set::LocalValue(v) => {
+                let v_n = match v {
+                    Rg::X(n) => Addr::Reg(n),
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         Addr::Stack(idx)
                     }
                 };
-                let addr = self.deref(v);
+                let addr = self.deref(v_n);
                 let h = self.h;
                 if addr < Addr::Heap(h) {
                     match addr {
@@ -506,10 +507,10 @@ impl Machine {
                     Mode::Read => {
                         let s = self.s;
                         match v {
-                            Reg::X(i) => {
-                                self.registers[i] = self.heap[s].clone()
+                            Rg::X(n) => {
+                                self.registers[n] = self.heap[s].clone()
                             }
-                            Reg::Y(n) => {
+                            Rg::Y(n) => {
                                 let e = self.e;
                                 let idx = e + 3 + n;
                                 let cell = self.heap[s].clone();
@@ -521,10 +522,10 @@ impl Machine {
                         let h = self.h;
                         self.heap.push(Cell::Ref(Addr::Heap(h)));
                         match v {
-                            Reg::X(i) => {
-                                self.registers[i] = self.heap[h].clone()
+                            Rg::X(n) => {
+                                self.registers[n] = self.heap[h].clone()
                             }
-                            Reg::Y(n) => {
+                            Rg::Y(n) => {
                                 let e = self.e;
                                 let idx = e + 3 + n;
                                 let cell = self.heap[h].clone();
@@ -541,10 +542,8 @@ impl Machine {
                     Mode::Read => {
                         let s = self.s;
                         match v {
-                            Reg::X(i) => {
-                                self.unify(Addr::Reg(i), Addr::Heap(s))
-                            }
-                            Reg::Y(n) => {
+                            Rg::X(n) => self.unify(Addr::Reg(n), Addr::Heap(s)),
+                            Rg::Y(n) => {
                                 let e = self.e;
                                 let idx = e + 3 + n;
                                 self.unify(Addr::Stack(idx), Addr::Heap(s))
@@ -553,8 +552,8 @@ impl Machine {
                     }
                     Mode::Write => {
                         let cell = match v {
-                            Reg::X(i) => &self.registers[i],
-                            Reg::Y(n) => {
+                            Rg::X(n) => &self.registers[n],
+                            Rg::Y(n) => {
                                 let e = self.e;
                                 let idx = e + 3 + n;
                                 self.stack[idx].cell().unwrap()
@@ -566,10 +565,10 @@ impl Machine {
                 }
                 self.s += 1;
             }
-            Unify::LocalValue(n) => {
-                let v_n = match n {
-                    Reg::X(i) => Addr::Reg(i),
-                    Reg::Y(n) => {
+            Unify::LocalValue(v) => {
+                let v_n = match v {
+                    Rg::X(n) => Addr::Reg(n),
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         Addr::Stack(idx)
@@ -725,10 +724,14 @@ impl Machine {
                 ]);
                 self.b = b;
                 self.hb = self.h;
+                self.p += 1;
             }
             Choice::RetryMeElse(l) => {
                 let b = self.b;
                 let n = self.stack[b].num().unwrap();
+                // This is required to allow nested Choice, especially in
+                // instructions for subsequences.
+                self.noa = n;
                 self.registers[..n]
                     // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
                     .iter_mut()
@@ -744,10 +747,12 @@ impl Machine {
                 self.h = self.stack[b + n + 6].num().unwrap();
                 self.hb = self.h;
                 self.heap.truncate(self.h);
+                self.p += 1;
             }
             Choice::TrustMe => {
                 let b = self.b;
                 let n = self.stack[b].num().unwrap();
+                self.noa = n;
                 self.registers[..n]
                     // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
                     .iter_mut()
@@ -765,19 +770,138 @@ impl Machine {
                 self.stack.truncate(b);
                 assert!(self.stack.pop().unwrap() == stack::Cell::B);
                 self.heap.truncate(self.h);
+                self.p += 1;
+            }
+            Choice::Try(l) => {
+                // Using `push`, so no arithmetic.
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let e = self.e;
+                        let n = self.stack[e + 2].num().unwrap();
+                        self.stack.truncate(e + 3 + n);
+                    }
+                    Ordering::Greater => {
+                        let b = self.b;
+                        let n = self.stack[b].num().unwrap();
+                        self.stack.truncate(b + n + 8);
+                    }
+                    Ordering::Equal => (),
+                }
+                self.stack.push(stack::Cell::B);
+                let b = self.stack.len();
+                self.stack.push(stack::Cell::Num(self.noa));
+                let n = self.noa;
+                self.stack.extend(
+                    self.registers[..n].iter().cloned().map(stack::Cell::Cell),
+                );
+                self.stack.extend_from_slice(&[
+                    stack::Cell::Num(self.e),
+                    stack::Cell::Num(self.cp),
+                    stack::Cell::Num(self.b),
+                    stack::Cell::Num(self.p + 1),
+                    stack::Cell::Num(self.tr),
+                    stack::Cell::Num(self.h),
+                    stack::Cell::Num(self.b0),
+                ]);
+                self.b = b;
+                self.hb = self.h;
+                self.p += l;
+            }
+            Choice::Retry(l) => {
+                let b = self.b;
+                let n = self.stack[b].num().unwrap();
+                self.noa = n;
+                self.registers[..n]
+                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    .iter_mut()
+                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
+                self.e = self.stack[b + n + 1].num().unwrap();
+                self.cp = self.stack[b + n + 2].num().unwrap();
+                *self.stack[b + n + 4].num_mut().unwrap() = self.p + 1;
+                let tr = self.stack[b + n + 5].num().unwrap();
+                self.unwind_trail(tr, self.tr);
+                self.tr = tr;
+                self.trail.truncate(tr);
+                self.h = self.stack[b + n + 6].num().unwrap();
+                self.hb = self.h;
+                self.heap.truncate(self.h);
+                self.p += l;
+            }
+            Choice::Trust(l) => {
+                let b = self.b;
+                let n = self.stack[b].num().unwrap();
+                self.noa = n;
+                self.registers[..n]
+                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    .iter_mut()
+                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
+                self.e = self.stack[b + n + 1].num().unwrap();
+                self.cp = self.stack[b + n + 2].num().unwrap();
+                let tr = self.stack[b + n + 5].num().unwrap();
+                self.unwind_trail(tr, self.tr);
+                self.tr = tr;
+                self.trail.truncate(tr);
+                self.h = self.stack[b + n + 6].num().unwrap();
+                self.b = self.stack[b + n + 3].num().unwrap();
+                self.hb = self.h;
+                self.stack.truncate(b);
+                assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                self.heap.truncate(self.h);
+                self.p += l;
             }
         }
-        self.p += 1;
     }
 
     // Based on page 111 of wambook.
-    // pub fn execute_indexing(&mut self, instr: Indexing) {}
+    pub fn execute_indexing(&mut self, instr: Indexing) {
+        match instr {
+            Indexing::SwitchOnTerm(n, v, c, l, s) => {
+                let an = self.deref(Addr::Reg(n as _));
+                let m = match self.store(an) {
+                    Cell::Ref(_) => v,
+                    Cell::Con(_) => c,
+                    Cell::Lis(_) => l,
+                    Cell::Str(_) => s,
+                    _ => unreachable!(),
+                };
+                self.p += m;
+                self.fail = m == 0;
+            }
+            Indexing::SwitchOnConstant(n, table) => {
+                let an = self.deref(Addr::Reg(n));
+                let constant = match self.store(an) {
+                    Cell::Con(ref c) => c,
+                    _ => unreachable!(),
+                };
+                match table.get(constant) {
+                    Some(l) => self.p += *l,
+                    None => self.fail = true,
+                }
+            }
+            Indexing::SwitchOnStructure(n, table) => {
+                let an = self.deref(Addr::Reg(n));
+                let pi = match *self.store(an) {
+                    Cell::Str(a) => match self.heap[a] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    },
+                    _ => unreachable!(),
+                };
+                match table.get(pi) {
+                    Some(l) => self.p += *l,
+                    None => self.fail = true,
+                }
+            }
+        }
+    }
 
     // Based on page 111 of wambook.
     pub fn execute_cut(&mut self, instr: Cut) {
         match instr {
-            Cut::BlockCut => self.b0 = self.b,
-            Cut::NeckCut => {
+            Cut::Block => self.b0 = self.b,
+            Cut::Neck => {
                 if self.b > self.b0 {
                     let mut b = self.b;
                     self.b = self.b0;
@@ -815,8 +939,8 @@ impl Machine {
                 let constant = Constant::from(number);
                 let cell = Cell::Con(constant);
                 match v {
-                    Reg::X(i) => self.registers[i] = cell,
-                    Reg::Y(n) => {
+                    Rg::X(n) => self.registers[n] = cell,
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         *self.stack[idx].cell_mut().unwrap() = cell;
@@ -825,8 +949,8 @@ impl Machine {
             }
             Cut::SetLevel(v) => {
                 let cell = match v {
-                    Reg::X(i) => &self.registers[i],
-                    Reg::Y(n) => {
+                    Rg::X(n) => &self.registers[n],
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         self.stack[idx].cell().unwrap()
@@ -843,8 +967,8 @@ impl Machine {
             }
             Cut::Cut(v) => {
                 let cell = match v {
-                    Reg::X(i) => &self.registers[i],
-                    Reg::Y(n) => {
+                    Rg::X(n) => &self.registers[n],
+                    Rg::Y(n) => {
                         let e = self.e;
                         let idx = e + 3 + n;
                         self.stack[idx].cell().unwrap()

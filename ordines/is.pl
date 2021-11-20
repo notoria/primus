@@ -123,75 +123,57 @@ validate(Context, err(E), _) :-
 validate(_, A, A) :-
     number(A).
 
-=:=(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (=:=)/2)).
-=:=(A, _) :-
-    \+ ground(A), !,
+=:=(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (=:=)/2)).
 =:=(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(=, A, B).
+    '$ncompare'(=, A, B, _, _).
 
-=\=(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (=\=)/2)).
-=\=(A, _) :-
-    \+ ground(A), !,
+=\=(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (=\=)/2)).
 =\=(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(=, A, B), !,
+    '$ncompare'(=, A, B, _, _), !,
     false.
 =\=(_, _).
 
-<(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (<)/2)).
-<(A, _) :-
-    \+ ground(A), !,
+<(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (<)/2)).
 <(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(<, A, B).
+    '$ncompare'(<, A, B, _, _).
 
-=<(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (=<)/2)).
-=<(A, _) :-
-    \+ ground(A), !,
+=<(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (=<)/2)).
 =<(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(>, A, B), !,
+    '$ncompare'(>, A, B, _, _), !,
     false.
 =<(_, _).
 
->(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (>)/2)).
->(A, _) :-
-    \+ ground(A), !,
+>(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (>)/2)).
 >(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(>, A, B).
+    '$ncompare'(>, A, B, _, _).
 
->=(_, A) :-
-    \+ ground(A), !,
-    throw(error(instantiation_error, (>=)/2)).
->=(A, _) :-
-    \+ ground(A), !,
+>=(A, B) :-
+    \+ ground(A-B), !,
     throw(error(instantiation_error, (>=)/2)).
 >=(A0, B0) :-
     is(A, A0),
     is(B, B0),
-    '$ncompare'(<, A, B), !,
+    '$ncompare'(<, A, B, _, _), !,
     false.
 >=(_, _).
 

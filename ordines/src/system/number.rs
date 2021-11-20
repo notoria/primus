@@ -2,9 +2,9 @@ use prolog_number::number;
 use prolog_number::{Number, PInteger};
 use prolog_parser::{Atom, Constant};
 
-use crate::clause;
 use crate::machine::Machine;
 use crate::machine::{Addr, Cell};
+use crate::predicate::Pi;
 
 use std::cmp::Ordering;
 
@@ -19,9 +19,9 @@ impl Machine {
         };
         let c1 = Cell::Con(Constant::Atom(atom));
         let c2 = Cell::Con(Constant::from(Number::from(arity)));
-        let fn0 = Cell::Fn(clause::Pi(Atom::from("evaluation_error"), 1));
-        let fn1 = Cell::Fn(clause::Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(clause::Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(Pi(Atom::from("evaluation_error"), 1));
+        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
+        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
         let h = self.h;
         // PutStructure
         self.heap.push(Cell::Str(h + 1)); // evaluation_error/1
@@ -65,14 +65,24 @@ impl Machine {
         };
         match Number::compare(&n1, &n2) {
             Ok(ordering) => {
-                let atom = match ordering {
-                    Ordering::Less => Atom::from("<"),
-                    Ordering::Equal => Atom::from("="),
-                    Ordering::Greater => Atom::from(">"),
+                let (atom, min, max) = match ordering {
+                    Ordering::Less => (Atom::from("<"), a1, a2),
+                    Ordering::Equal => (Atom::from("="), a1, a2),
+                    Ordering::Greater => (Atom::from(">"), a2, a1),
                 };
                 let constant = Constant::Atom(atom);
-                self.registers[3] = Cell::Con(constant);
-                self.unify(Addr::Reg(0), Addr::Reg(3));
+                let data = [
+                    (Addr::Reg(0), Cell::Con(constant)),
+                    (Addr::Reg(3), self.store(min).clone()),
+                    (Addr::Reg(4), self.store(max).clone()),
+                ];
+                for (addr, cell) in data {
+                    self.registers[5] = cell;
+                    self.unify(addr, Addr::Reg(5));
+                    if self.fail {
+                        break;
+                    }
+                }
                 Ok(())
             }
             Err(e) => Err(self.number_error(e)),

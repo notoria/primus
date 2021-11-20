@@ -7,20 +7,20 @@ extern crate prolog_parser;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 extern crate signal_hook;
 
-mod clause;
 mod codegen;
 mod instructions;
 mod machine;
+mod predicate;
 mod stack;
 mod stream;
 mod system;
 
-use crate::clause::Clause;
-use crate::instructions::Instr;
-use crate::machine::{Code, Machine};
-
 use prolog_parser::ast;
 use prolog_parser::{Parser, Term};
+
+use crate::instructions::Instr;
+use crate::machine::Machine;
+use crate::predicate::Clause;
 
 use std::convert::TryFrom;
 use std::env;
@@ -50,11 +50,18 @@ fn main() {
                 }
             };
             // println!("Term: {:?}", term);
-            // Clause::from(term)
             match Clause::try_from(term) {
                 Ok(clause) => clause,
-                Err(Term::Compound(atom, ..)) if &*atom == ":-" => {
+                Err(Term::Compound(atom, args))
+                    if &*atom == ":-" && args.len() == 2 =>
+                {
                     eprintln!("Error: Inadmissible rule.");
+                    continue;
+                }
+                Err(Term::Compound(atom, args))
+                    if &*atom == "?-" && args.len() == 1 =>
+                {
+                    eprintln!("Error: Inadmissible query.");
                     continue;
                 }
                 _ => {
@@ -70,22 +77,22 @@ fn main() {
             Clause::Fact(Term::Compound(ref atom, ref args))
                 if &**atom == "?-" && args.len() == 1 =>
             {
-                // eprintln!("{:?}", clause::gather_predicates(&clauses));
-                let (pis, codes) = codegen::compile_predicates(&clauses);
-                // eprintln!("{:?}", &clauses);
-                // eprintln!("{:?}", &pis);
-                // codes.iter().for_each(|code| eprintln!("{:?}", code));
-                codes
+                let pi_code = codegen::compile_predicates_from_clauses(clauses);
+                pi_code
                     .into_iter()
-                    .zip(pis.into_iter())
-                    // .inspect(|p| eprintln!("{:?}", (&p.1, &p.0)))
-                    .for_each(|(mut code, pi)| {
+                    // .inspect(|pair| {
+                    //     eprintln!("{:?}", pair.0);
+                    //     pair.1
+                    //         .iter()
+                    //         .for_each(|instr| eprintln!("{:?}", instr));
+                    // })
+                    .for_each(|(pi, code)| {
                         let code_addr = m.codes.len();
                         let has_cut = code[1..].iter().any(|i| match i {
                             Instr::Cut(_) => true,
                             _ => false,
                         });
-                        m.codes.append(&mut code);
+                        m.codes.extend(code);
                         if has_cut {
                             m.pi_code.insert(pi, code_addr);
                         } else {
@@ -93,24 +100,13 @@ fn main() {
                         }
                         m.p = m.codes.len();
                     });
-                clauses.clear();
-                let mut code = Code::new();
+                clauses = Vec::new();
 
-                codegen::compile_clause(&mut code, &clause);
-
-                // code.iter().for_each(|i| eprintln!("{:?}", i));
-                // eprintln!("");
+                // eprintln!("clause: {:?}", clause);
+                let code = codegen::compile_clause(clause);
+                // eprintln!("code: {:?}", code);
                 m.query(&code);
-                // eprintln!("{:?}", m);
-                // eprintln!("Stack: {:?}", m.stack);
-                // eprintln!("Heap:");
-                // m.heap
-                //     .iter()
-                //     .enumerate()
-                //     .for_each(|(i, h)| eprintln!("{} -> {:?}", i, h));
-                // eprintln!("Registers:");
-                // m.registers.iter().for_each(|r| eprintln!("{:?}", r));
-                // eprintln!("");
+
                 if m.fail {
                     println!("false.");
                 } else {

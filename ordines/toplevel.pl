@@ -182,21 +182,23 @@ repeat :-
  * Temporary.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
-% TODO: Fix code generation.
-% dup(A, A, [A, A]).
-dup(A, A, Bs) :-
-    !,
-    Bs = [A, A].
+dup(A, A, [A, A]) :- !.
 dup(_, A, [A]).
 
+quoted(Cs0, Cs) :-
+    member(C, Cs0),
+    \+ char_type(C, prolog), !,
+    maplist('$char_chars', Cs0, Cs1),
+    append(Cs1, Cs2),
+    append(["'", Cs2, "'"], Cs).
 quoted([C], [C]) :-
     member(C, [!, ;]), !.
 % TODO: Fix code generation.
 % quoted(['[', ']'], ['[', ']']).
 quoted(Cs, Cs) :-
-    Cs = ['[', ']'].
+    Cs = "[]".
 quoted(Cs, Cs) :-
-    Cs = ['{', '}'].
+    Cs = "{}".
 quoted(Cs0, Cs) :-
     Cs0 = [/, *|_], !,
     append(["'", Cs0, "'"], Cs).
@@ -218,12 +220,6 @@ quoted(Cs0, Cs) :-
     member(C, ['', ',', '"', '%', '`', .]),
     member(C, Cs0), !,
     append(["'", Cs0, "'"], Cs).
-quoted(Cs0, Cs) :-
-    member(C, Cs0),
-    \+ char_type(C, prolog), !,
-    maplist('$char_chars', Cs0, Cs1),
-    append(Cs1, Cs2),
-    append(["'", Cs2, "'"], Cs).
 quoted([C|Cs0], Cs) :-
     member(T, [upper, numeric]),
     char_type(C, T), !,
@@ -259,7 +255,7 @@ write_term_to_chars0(Term, Settings, Cs) :-
 write_term_to_chars0(Term, _Settings, Cs) :-
     atom(Term), !,
     atom_chars(Term, Cs0),
-    quoted(Cs0, Cs).
+    once(quoted(Cs0, Cs)).
 write_term_to_chars0(Term, _Settings, Cs) :-
     number(Term), !,
     number_chars(Term, Cs).
@@ -424,7 +420,7 @@ execute_directive(end_of_file) :- !,
 
 consult_stream(Stream) :-
     repeat,
-    '$compile'(Stream, Term),
+    '$compile_from_stream'(Stream, Term),
     \+ execute_directive(Term),
     !.
 
@@ -574,8 +570,12 @@ decision0(Last, Cs) :-
     write('.\n'),
     flush_output(user_output).
 decision0(Last, Cs) :-
-    catch(get_single_char(C), E, (nl, throw(E))),
+    catch(get_single_char(C), E, nl_throw(E)),
     decision(C).
+
+nl_throw(E) :-
+    nl,
+    throw(E).
 
 decision1(Cs) :-
     list_last(Cs, C),
@@ -593,7 +593,7 @@ decision(C) :-
     flush_output(user_output),
     false.
 decision(_) :-
-    catch(get_single_char(C), E, (nl, throw(E))),
+    catch(get_single_char(C), E, nl_throw(E)),
     decision(C).
 
 terms_equations(VNs0, Terms, VNs) :-
@@ -755,130 +755,126 @@ repl :-
 
 
 start :-
-    Is = [
+    /*
+    Is = [control(allocate(2))|Is8],
+    Is8 = [cut(get_level(y(1)))|Is7],
+
+    Is7 = [get(variable(y(0)), x(1))|Is6],
+
+    Is6 = [control(call('$exec'/1))|Is5],
+    Is5 = [cut(set_level(y(1)))|Is4],
+
+    Is4 = [put(value(y(0)), x(0))|Is3],
+    Is3 = [control(call('$exec'/1))|Is2],
+    Is2 = [cut(set_level(y(1)))|Is1],
+
+    Is1 = [control(deallocate)|Is0],
+    Is0 = [control(proceed)],
+    '$assemble'((',')/2, Is),
+    % */
+
+    % /*
+    '$assemble'((',')/2, [
         control(allocate(2)),
         cut(get_level(y(1))),
 
         get(variable(y(0)), x(1)),
 
         control(call('$exec'/1)),
-        cut(set_level(y(1)))
-    |Is0],
+        cut(set_level(y(1))),
 
-    Is0 = [
         put(value(y(0)), x(0)),
         control(call('$exec'/1)),
-        cut(set_level(y(1))),
+        cut(set_level(y(1))), % Is this right?
 
         control(deallocate),
         control(proceed)
-    ],
-    '$assemble'((',')/2, Is),
-    % '$assemble'((',')/2, [
-    %     control(allocate(2)),
-    %     cut(get_level(y(2))),
-
-    %     get(variable(y(0)), x(1)),
-
-    %     control(call('$exec'/1)),
-    %     cut(set_level(y(1))),
-
-    %     put(value(y(0)), x(0)),
-    %     control(call('$exec'/1)),
-    %     cut(set_level(y(1))), % Is this right?
-
-    %     control(deallocate),
-    %     control(proceed)
-    % ]),
+    ]),
+    % */
 
     '$assemble'(!/0, [cut(neck), control(proceed)]),
 
-    Js = [
+    /*
+    Js = [control(allocate(2))|Js6],
+    Js6 = [cut(get_level(y(1)))|Js5],
+    Js5 = [get(variable(y(0)), x(1))|Js4],
+    Js4 = [control(call(once/1))|Js3],
+    Js3 = [put(value(y(0)), x(0))|Js2],
+    Js2 = [cut(set_level(y(1)))|Js1],
+    Js1 = [control(deallocate)|Js0],
+    Js0 = [control(execute('$exec'/1))],
+    '$assemble'((->)/2, Js),
+    % */
+
+    % /*
+    '$assemble'((->)/2, [
         control(allocate(2)),
         cut(get_level(y(1))),
-
         get(variable(y(0)), x(1)),
         control(call(once/1)),
-        put(value(y(0)), x(0))
-    |Js0],
-    Js0 = [
+        put(value(y(0)), x(0)),
         cut(set_level(y(1))),
         control(deallocate),
         control(execute('$exec'/1))
-    ],
-    '$assemble'((->)/2, Js),
+    ]),
+    % */
 
-    % '$assemble'((->)/2, [
-    %     control(allocate(2)),
-    %     cut(get_level(y(1))),
-    %     get(variable(y(0)), x(1)),
-    %     control(call(once/1)),
-    %     put(value(y(0)), x(0)),
-    %     cut(set_level(y(1))),
-    %     control(deallocate),
-    %     control(execute('$exec'/1))
-    % ]),
+    /*
+    Ks = [choice(try_me_else(14))|Ks19],
+    Ks19 = [control(allocate(3))|Ks18],
+    Ks18 = [cut(get_level(y(2)))|Ks17],
+    Ks17 = [get(structure((->)/2), x(0))|Ks16],
+    Ks16 = [unify(variable(x(0)))|Ks15],
+    Ks15 = [unify(variable(y(0)))|Ks14],
+    Ks14 = [get(variable(y(1)), x(2))|Ks13],
+    Ks13 = [control(call(once/1))|Ks12],
+    Ks12 = [cut(cut(y(2)))|Ks11],
+    Ks11 = [cut(set_level(y(1)))|Ks10],
+    Ks10 = [put(value(y(0)), x(0))|Ks9],
+    Ks9 = [control(call('$exec'/1))|Ks8],
+    Ks8 = [control(deallocate)|Ks7],
+    Ks7 = [control(proceed)|Ks6],
 
-    Ks = [
+    Ks6 = [choice(retry_me_else(3))|Ks5],
+    Ks5 = [cut(set_level(x(2)))|Ks4],
+    Ks4 = [control(execute('$exec'/1))|Ks3],
+
+    Ks3 = [choice(trust_me)|Ks2],
+    Ks2 = [cut(set_level(x(2)))|Ks1],
+    Ks1 = [put(value(x(1)), x(0))|Ks0],
+    Ks0 = [control(execute('$exec'/1))],
+    '$assemble'((;)/2, Ks),
+    % */
+
+    % /*
+    '$assemble'((;)/2, [
         choice(try_me_else(14)),
         control(allocate(3)),
         cut(get_level(y(2))),
-        get(structure((->)/2), x(0))
-    |Ks0],
-    Ks0 = [
+        get(structure((->)/2), x(0)),
         unify(variable(x(0))),
         unify(variable(y(0))),
-        get(variable(y(1)), x(2)),
+        get(variable(y(1)), x(2)), % Store B0.
         control(call(once/1)),
-        cut(cut(y(2)))
-    |Ks1],
-    Ks1 = [
+        cut(cut(y(2))),
         cut(set_level(y(1))),
         put(value(y(0)), x(0)),
         control(call('$exec'/1)),
-        control(deallocate)
-    |Ks2],
-    Ks2 = [
+        control(deallocate),
         control(proceed),
 
         choice(retry_me_else(3)),
         cut(set_level(x(2))),
-        control(execute('$exec'/1))
-    |Ks3],
-    Ks3 = [
+        control(execute('$exec'/1)),
+
         choice(trust_me),
         cut(set_level(x(2))),
         put(value(x(1)), x(0)),
         control(execute('$exec'/1))
-    ],
-    '$assemble'((;)/2, Ks),
+    ]),
+    % */
 
-    % '$assemble'((;)/2, [
-    %     choice(try_me_else(14)),
-    %     control(allocate(3)),
-    %     cut(get_level(y(2))),
-    %     get(structure((->)/2), x(0)),
-    %     unify(variable(x(0))),
-    %     unify(variable(y(0))),
-    %     get(variable(y(1)), x(2)),
-    %     control(call(once/1)),
-    %     cut(cut(y(2))),
-    %     cut(set_level(y(1))),
-    %     put(value(y(0)), x(0)),
-    %     control(call('$exec'/1)),
-    %     control(deallocate),
-    %     control(proceed),
-
-    %     choice(retry_me_else(3)),
-    %     cut(set_level(x(2))),
-    %     control(execute('$exec'/1)),
-
-    %     choice(trust_me),
-    %     cut(set_level(x(2))),
-    %     put(value(x(1)), x(0)),
-    %     control(execute('$exec'/1))
-    % ]),
-
+    % _ = "The quick brown fox jumps over the lazy dog. ",
     repl.
 
 ?- start.

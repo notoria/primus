@@ -414,30 +414,29 @@ impl<'read, R: Read> Parser<'read, R> {
                     TokenType::Term
                 }
                 DoubleQuotes::Chars => {
+                    let dot = Atom::from(".");
                     let atom = Atom::from("[]");
                     let mut list = Term::Atomic(Constant::Atom(atom));
 
                     for c in s.chars().rev() {
                         let atom = Atom::from(String::from(c));
-                        list = Term::Cons(
-                            Box::new(Term::Atomic(Constant::Atom(atom))),
-                            Box::new(list),
-                        );
+                        let args =
+                            vec![Term::Atomic(Constant::Atom(atom)), list];
+                        list = Term::Compound(dot.clone(), args);
                     }
 
                     self.terms.push(list);
                     TokenType::Term
                 }
                 DoubleQuotes::Codes => {
+                    let dot = Atom::from(".");
                     let atom = Atom::from("[]");
                     let mut list = Term::Atomic(Constant::Atom(atom));
 
                     for c in s.chars().rev() {
                         let n = Number::from(c as isize);
-                        list = Term::Cons(
-                            Box::new(Term::Atomic(Constant::from(n))),
-                            Box::new(list),
-                        );
+                        let args = vec![Term::Atomic(Constant::from(n)), list];
+                        list = Term::Compound(dot.clone(), args);
                     }
 
                     self.terms.push(list);
@@ -448,13 +447,8 @@ impl<'read, R: Read> Parser<'read, R> {
                 self.terms.push(Term::Atomic(c));
                 TokenType::Term
             }
-            Token::Var(var) => {
-                if &*var == "_" {
-                    self.terms.push(Term::AnonVar);
-                } else {
-                    self.terms.push(Term::Var(var));
-                }
-
+            Token::Variable(v) => {
+                self.terms.push(Term::Variable(v));
                 TokenType::Term
             }
             Token::Comma => TokenType::Comma,
@@ -614,11 +608,12 @@ impl<'read, R: Read> Parser<'read, R> {
             if self.atomize_term(&self.terms[idx - 1]).is_some() {
                 self.stack.truncate(stack_len + 1);
 
-                let mut subterms: Vec<_> = self.terms.drain(idx..).collect();
+                let subterms: Vec<_> = self.terms.drain(idx..).collect();
 
                 if let Some(atom) =
                     self.terms.pop().and_then(|t| self.atomize_term(&t))
                 {
+                    /*
                     // reduce the '.' functor to a cons cell if it applies.
                     if &*atom == "." && subterms.len() == 2 {
                         let tail = subterms.pop().unwrap();
@@ -627,11 +622,12 @@ impl<'read, R: Read> Parser<'read, R> {
                         self.terms
                             .push(Term::Cons(Box::new(head), Box::new(tail)));
                     } else {
-                        // TODO: Inspect this.
-                        let _spec =
-                            get_clause_spec(&atom, subterms.len(), self.ops);
-                        self.terms.push(Term::Compound(atom, subterms));
                     }
+                    // */
+                    // TODO: Inspect this.
+                    let _spec =
+                        get_clause_spec(&atom, subterms.len(), self.ops);
+                    self.terms.push(Term::Compound(atom, subterms));
 
                     if let Some(&mut TokenDesc {
                         ref mut priority,
@@ -773,10 +769,11 @@ impl<'read, R: Read> Parser<'read, R> {
 
         let idx = self.terms.len() - arity;
 
-        let list =
-            self.terms.drain(idx..).rev().fold(end_term, |acc, t| {
-                Term::Cons(Box::new(t), Box::new(acc))
-            });
+        let dot = Atom::from(".");
+        let list = self.terms.drain(idx..).rev().fold(end_term, |acc, t| {
+            // Term::Cons(Box::new(t), Box::new(acc))
+            Term::Compound(dot.clone(), vec![t, acc])
+        });
 
         self.stack.truncate(list_len);
 
@@ -1191,7 +1188,9 @@ impl<'read, R: Read> Parser<'read, R> {
             token @ Token::String(..) => {
                 self.shift(token, 0, ExSpecifier::term())
             }
-            Token::Var(v) => self.shift(Token::Var(v), 0, ExSpecifier::term()),
+            Token::Variable(v) => {
+                self.shift(Token::Variable(v), 0, ExSpecifier::term())
+            }
             Token::Open => {
                 self.shift(Token::Open, 1300, ExSpecifier::delimiter())
             }

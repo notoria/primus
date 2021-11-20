@@ -1,8 +1,8 @@
 use prolog_parser::{Atom, Constant};
 
-use crate::clause;
 use crate::machine::Cell;
 use crate::machine::{Addr, Machine};
+use crate::predicate::Pi;
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -34,7 +34,7 @@ impl Machine {
                 } else {
                     unreachable!()
                 };
-                let clause::Pi(atom, arity) = pi0;
+                let Pi(atom, arity) = pi0;
                 let h = self.h;
                 self.heap.push(Addr::Heap(h));
                 self.heap.push(Addr::Heap(h + 1));
@@ -302,8 +302,8 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let clause::Pi(atom0, arity0) = pi0;
-                        let clause::Pi(atom1, arity1) = pi1;
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
@@ -326,10 +326,10 @@ impl Machine {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = &clause::Pi(Atom::from("."), 2);
+                    let pi1 = &Pi(Atom::from("."), 2);
                     if pi0 != pi1 {
-                        let clause::Pi(atom0, arity0) = pi0;
-                        let clause::Pi(atom1, arity1) = pi1;
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
@@ -345,14 +345,14 @@ impl Machine {
                     // }
                 }
                 (Cell::Lis(_), Cell::Str(h1)) => {
-                    let pi0 = &clause::Pi(Atom::from("."), 2);
+                    let pi0 = &Pi(Atom::from("."), 2);
                     let pi1 = match self.heap[*h1] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let clause::Pi(atom0, arity0) = pi0;
-                        let clause::Pi(atom1, arity1) = pi1;
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
                         ordering = arity0.cmp(arity1);
                         if ordering != Ordering::Equal {
                             break;
@@ -387,9 +387,7 @@ impl Machine {
                 Cell::Ref(_) => return false,
                 Cell::Con(_) => (),
                 Cell::Lis(a) => {
-                    for i in (0..2).rev() {
-                        pdl.push(Addr::Heap(a + i));
-                    }
+                    pdl.extend((0..2).rev().map(|i| Addr::Heap(a + i)))
                 }
                 Cell::Str(a) => {
                     let pi = match self.heap[a] {
@@ -397,9 +395,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     let n = pi.arity();
-                    for i in (1..n + 1).rev() {
-                        pdl.push(Addr::Heap(a + i));
-                    }
+                    pdl.extend((1..n + 1).rev().map(|i| Addr::Heap(a + i)));
                 }
                 _ => unreachable!(),
             }
@@ -438,9 +434,7 @@ impl Machine {
                 }
                 Cell::Con(_) => (),
                 Cell::Lis(a) => {
-                    for i in (0..2).rev() {
-                        pdl.push(Addr::Heap(a + i));
-                    }
+                    pdl.extend((0..2).rev().map(|i| Addr::Heap(a + i)))
                 }
                 Cell::Str(a) => {
                     let pi = match self.heap[a] {
@@ -448,9 +442,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     let n = pi.arity();
-                    for i in (1..n + 1).rev() {
-                        pdl.push(Addr::Heap(a + i));
-                    }
+                    pdl.extend((1..n + 1).rev().map(|i| Addr::Heap(a + i)));
                 }
                 _ => unreachable!(),
             }

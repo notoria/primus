@@ -33,7 +33,7 @@ macro_rules! consume_chars_with {
 pub enum Token {
     Constant(Constant),
     String(String),
-    Var(Var),
+    Variable(Var),
     Open,              // '('
     OpenCT,            // '('
     Close,             // ')'
@@ -532,7 +532,7 @@ impl<'read, R: Read> Lexer<'read, R> {
             s.push(self.skip_char()?);
         }
 
-        Ok(Token::Var(Var::from(s.trim())))
+        Ok(Token::Variable(Var::from(s.trim())))
     }
 
     fn name_token(&mut self, ch: char) -> Result<Token, ParserError> {

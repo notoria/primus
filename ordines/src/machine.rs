@@ -3,8 +3,8 @@ use prolog_parser::Constant;
 use prolog_parser::{LexerFlags, Ops};
 // use prolog_parser::{Fixity, Specifier};
 
-use crate::clause;
 use crate::instructions::Instr;
+use crate::predicate::Pi;
 use crate::stack;
 use crate::stream::Stream;
 
@@ -37,7 +37,7 @@ pub enum Cell {
     Con(Constant),
     Lis(usize), // Always pointing to the heap.
     Str(usize), // Always pointing to the heap.
-    Fn(clause::Pi),
+    Fn(Pi),
 }
 
 impl Cell {
@@ -66,7 +66,7 @@ pub struct Machine {
     pub flags: Flags,
     pub ops: Ops,
     pub codes: Vec<Instr>,
-    pub pi_code: HashMap<clause::Pi, usize>,
+    pub pi_code: HashMap<Pi, usize>,
 
     pub h: usize, // Page 13 of wambook.
     /// A global register that contains at all times the heap address of the
@@ -305,7 +305,7 @@ impl Machine {
     }
 
     // Page 21 of the wambook.
-    pub(crate) fn code(&self, pi: &clause::Pi) -> Option<usize> {
+    pub(crate) fn code(&self, pi: &Pi) -> Option<usize> {
         self.pi_code.get(pi).cloned()
     }
 
