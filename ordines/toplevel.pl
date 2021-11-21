@@ -193,8 +193,7 @@ quoted(Cs0, Cs) :-
     append(["'", Cs2, "'"], Cs).
 quoted([C], [C]) :-
     member(C, [!, ;]), !.
-% TODO: Fix code generation.
-% quoted(['[', ']'], ['[', ']']).
+quoted(".", "'.'") :- !.
 quoted(Cs, Cs) :-
     Cs = "[]".
 quoted(Cs, Cs) :-
@@ -217,7 +216,7 @@ quoted("\t", Cs) :-
 quoted("\v", Cs) :-
     Cs = "'\\v'", !.
 quoted(Cs0, Cs) :-
-    member(C, ['', ',', '"', '%', '`', .]),
+    member(C, ['', ',', '"', '%', '`']),
     member(C, Cs0), !,
     append(["'", Cs0, "'"], Cs).
 quoted([C|Cs0], Cs) :-

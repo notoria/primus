@@ -3,7 +3,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use crossterm::terminal;
 use prolog_number::Number;
-use prolog_parser::{ast, Parser, Term};
+use prolog_parser::{ast, Parser};
 use prolog_parser::{Atom, CodePoints, Constant};
 
 use crate::machine::{Addr, Cell, Machine};
@@ -12,7 +12,6 @@ use crate::stream;
 use crate::stream::{EndOfStream, EofAction, Mode, Stream, StreamTy};
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::convert::TryInto;
 use std::fs;
 use std::fs::OpenOptions;
@@ -760,9 +759,28 @@ impl Machine {
             }
         }
         let term = {
-            let mut stream = ast::parsing_stream(stream).unwrap();
-            Parser::new(&mut stream, self.flags.lexer, &self.ops).read_term()
+            let eos = stream.end_of_stream();
+            match eos {
+                EndOfStream::Past => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EndOfStream::Not | EndOfStream::At => (),
+            }
+            let term = {
+                let mut stream = ast::parsing_stream(&mut stream).unwrap();
+                Parser::new(&mut stream, self.flags.lexer, &self.ops)
+                    .read_term()
+            };
+            match eos {
+                EndOfStream::Not => stream.update_end_of_stream(),
+                EndOfStream::At => stream.set_end_of_stream(EndOfStream::Past),
+                EndOfStream::Past => unreachable!(),
+            }
+            term
         };
+
         let term = match term {
             Ok(term) => term,
             Err(ast::ParserError::UnexpectedEof) => {
@@ -1003,7 +1021,8 @@ impl Machine {
 
     pub(super) fn write_atomic(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
-        let cell = self.store(Addr::Reg(1)).clone();
+        let a1 = self.deref(Addr::Reg(1));
+        let cell = self.store(a1).clone();
         let (term, stream_id) = match *self.store(a0) {
             Cell::Str(a) => {
                 let pi = match &self.heap[a] {
@@ -1067,104 +1086,5 @@ impl Machine {
             _ => unreachable!(),
         }
         Ok(())
-    }
-
-    pub(super) fn term_to_heap(
-        &mut self,
-        term: Term,
-    ) -> (Cell, Vec<Cell>, HashMap<Cell, usize>, HashMap<Atom, Cell>) {
-        // TODO: Convert all `AnonVar` to `Variable("_{}")` where {} is an
-        // integer.
-        // Store the references first.
-        let mut vns: HashMap<_, Cell> = HashMap::new();
-        let mut vs = Vec::new();
-        let mut vs0 = HashMap::new();
-        let mut terms_cells = Vec::new();
-        for term in term.post_order_iter() {
-            match term {
-                term @ Term::Variable(_) => {
-                    terms_cells.push((Some(term), None))
-                }
-                Term::Atomic(constant) => {
-                    terms_cells.push((None, Some(Cell::Con(constant.clone()))))
-                }
-                Term::Compound(atom, args) => {
-                    let arity = args.len();
-                    let h = self.h;
-                    let cell = if arity == 2 && &**atom == "." {
-                        Cell::Lis(h)
-                    } else {
-                        let pi = Pi(atom.clone(), arity);
-                        let cell = Cell::Str(h + 1);
-                        self.heap.push(cell.clone());
-                        self.heap.push(Cell::Fn(pi));
-                        self.h += 2;
-                        cell
-                    };
-                    let len = terms_cells.len();
-                    for term_cell in terms_cells.drain(len - arity..) {
-                        match term_cell {
-                            (Some(Term::Variable(var)), None) => {
-                                let cell = match vns.get(var) {
-                                    Some(cell) => cell.clone(),
-                                    None => {
-                                        let h = self.h;
-                                        let cell = Cell::Ref(Addr::Heap(h));
-                                        if &**var != "_" {
-                                            vns.insert(
-                                                var.clone(),
-                                                cell.clone(),
-                                            );
-                                        }
-                                        cell
-                                    }
-                                };
-                                let n = vs0.entry(cell.clone()).or_insert(0);
-                                if *n == 0 {
-                                    vs.push(cell.clone());
-                                }
-                                *n += 1;
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            (None, Some(cell)) => {
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            _ => unreachable!(),
-                        }
-                    }
-                    // self.h += arity;
-                    terms_cells.push((None, Some(cell)));
-                }
-            }
-        }
-        assert!(terms_cells.len() == 1);
-        let cell = match terms_cells.pop().unwrap() {
-            (Some(Term::Variable(var)), None) => {
-                let cell = match vns.get(var) {
-                    Some(cell) => cell.clone(),
-                    None => {
-                        let h = self.h;
-                        let cell = Cell::Ref(Addr::Heap(h));
-                        if &**var != "_" {
-                            vns.insert(var.clone(), cell.clone());
-                        }
-                        cell
-                    }
-                };
-                let n = vs0.entry(cell.clone()).or_insert(0);
-                if *n == 0 {
-                    vs.push(cell.clone());
-                }
-                *n += 1;
-                self.heap.push(cell.clone());
-                self.h += 1;
-                cell
-            }
-            (None, Some(cell)) => cell,
-            _ => unreachable!(),
-        };
-        (cell, vs, vs0, vns)
     }
 }

@@ -268,6 +268,7 @@ impl Machine {
                     eprintln!("size of `Addr`: {}", mem::size_of::<Addr>());
                     eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
                     eprintln!("size of `Instr`: {}", mem::size_of::<Instr>());
+                    eprintln!("size of `Pi`: {}", mem::size_of::<Pi>());
                 }
                 ("$mem", 0) => {
                     eprintln!(
@@ -347,7 +348,7 @@ impl Machine {
                     }
                 }
                 // Control.
-                ("fail", 0) => self.fail = true,
+                ("fail" | "false", 0) => self.fail = true,
                 ("call", arity) | ("$exec", arity) if arity > 0 => {
                     pi = match self.meta_call(pi) {
                         Ok(pi) => pi,
@@ -1304,6 +1305,9 @@ impl Machine {
                         pi = Pi(Atom::from("throw"), 1);
                         continue;
                     }
+                }
+                ("$compile_predicates_from_clauses", 1) => {
+                    self.compile_predicates_from_clauses(Addr::Reg(0))
                 }
                 // Miscellaneous.
                 ("$nvariable", 3) => {

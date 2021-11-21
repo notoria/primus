@@ -65,7 +65,7 @@ pub struct Flags {
 pub struct Machine {
     pub flags: Flags,
     pub ops: Ops,
-    pub codes: Vec<Instr>,
+    pub codes: Code,
     pub pi_code: HashMap<Pi, usize>,
 
     pub h: usize, // Page 13 of wambook.
@@ -108,7 +108,6 @@ pub struct Machine {
 impl Machine {
     pub fn new() -> Machine {
         let ops = ops::default_ops();
-        // ops.insert((String::from("?-"), Fixity::Pre), (1200, Specifier::FX));
 
         let registers =
             (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
@@ -127,7 +126,7 @@ impl Machine {
         Machine {
             flags: Flags::default(),
             ops,
-            codes: Vec::new(),
+            codes: Code::new(),
             pi_code: HashMap::new(),
 
             h: 0,

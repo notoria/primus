@@ -584,6 +584,7 @@ impl Machine {
         }
         // code.iter().for_each(|instr| eprintln!("{:?}", instr));
         let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+        let mut cells = Vec::with_capacity(code.len() * 2);
         for instr in code.into_iter().rev() {
             let cell = match instr {
                 Instr::Put(instr) => {
@@ -900,10 +901,15 @@ impl Machine {
                 }
             };
 
+            cells.push(cell);
+        }
+
+        for cell in cells {
             let h = self.h;
             self.heap.push(cell);
             self.heap.push(list);
             self.h += 2;
+
             list = Cell::Lis(h);
         }
 
@@ -1047,5 +1053,52 @@ impl Machine {
         self.registers[2] = cell;
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
+    }
+
+    pub(super) fn compile_predicates_from_clauses(&mut self, a0: Addr) {
+        let a = self.deref(a0);
+        let mut a = match *self.store(a) {
+            Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => return,
+            Cell::Lis(a) => a,
+            _ => unreachable!(),
+        };
+        let mut addrs = Vec::new();
+        loop {
+            addrs.push(self.deref(Addr::Heap(a)));
+            let addr = self.deref(Addr::Heap(a + 1));
+            a = match *self.store(addr) {
+                Cell::Lis(a) => a,
+                Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => break,
+                _ => unreachable!(),
+            };
+        }
+        let mut terms = Vec::with_capacity(addrs.len());
+        for addr in addrs {
+            terms.push(self.term_from_heap(addr));
+        }
+
+        let clauses = terms
+            .into_iter()
+            .map(|term| Clause::try_from(term).unwrap())
+            .collect();
+        {
+            let pi_code = codegen::compile_predicates_from_clauses(clauses);
+            pi_code
+                .into_iter()
+                // .inspect(|pair| eprintln!("{:?}", pair))
+                .for_each(|(pi, code)| {
+                    let code_addr = self.codes.len();
+                    let has_cut = code[1..].iter().any(|i| match i {
+                        Instr::Cut(_) => true,
+                        _ => false,
+                    });
+                    self.codes.extend(code);
+                    if has_cut {
+                        self.pi_code.insert(pi, code_addr);
+                    } else {
+                        self.pi_code.insert(pi, code_addr + 1);
+                    }
+                });
+        }
     }
 }

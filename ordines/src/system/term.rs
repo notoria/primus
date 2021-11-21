@@ -1,4 +1,4 @@
-use prolog_parser::{Atom, Constant};
+use prolog_parser::{Atom, Constant, Term, Var};
 
 use crate::machine::Cell;
 use crate::machine::{Addr, Machine};
@@ -460,5 +460,148 @@ impl Machine {
 
         self.registers[2] = list;
         self.unify(Addr::Reg(1), Addr::Reg(2));
+    }
+
+    pub(super) fn term_to_heap(
+        &mut self,
+        term: Term,
+    ) -> (Cell, Vec<Cell>, HashMap<Cell, usize>, HashMap<Var, Cell>) {
+        // Store the references first in depth-first order.
+        let mut vns: HashMap<_, Cell> = HashMap::new();
+        let mut vs = Vec::new();
+        let mut vs0 = HashMap::new();
+        let mut terms_cells = Vec::new();
+        for term in term.post_order_iter() {
+            match term {
+                term @ Term::Variable(_) => {
+                    terms_cells.push((Some(term), None))
+                }
+                Term::Atomic(constant) => {
+                    terms_cells.push((None, Some(Cell::Con(constant.clone()))))
+                }
+                Term::Compound(atom, args) => {
+                    let arity = args.len();
+                    let h = self.h;
+                    let cell = if arity == 2 && &**atom == "." {
+                        Cell::Lis(h)
+                    } else {
+                        let pi = Pi(atom.clone(), arity);
+                        let cell = Cell::Str(h + 1);
+                        self.heap.push(cell.clone());
+                        self.heap.push(Cell::Fn(pi));
+                        self.h += 2;
+                        cell
+                    };
+                    let len = terms_cells.len();
+                    for term_cell in terms_cells.drain(len - arity..) {
+                        match term_cell {
+                            (Some(Term::Variable(var)), None) => {
+                                let cell = match vns.get(var) {
+                                    Some(cell) => cell.clone(),
+                                    None => {
+                                        let h = self.h;
+                                        let cell = Cell::Ref(Addr::Heap(h));
+                                        if &**var != "_" {
+                                            vns.insert(
+                                                var.clone(),
+                                                cell.clone(),
+                                            );
+                                        }
+                                        cell
+                                    }
+                                };
+                                let n = vs0.entry(cell.clone()).or_insert(0);
+                                if *n == 0 {
+                                    vs.push(cell.clone());
+                                }
+                                *n += 1;
+                                self.heap.push(cell);
+                                self.h += 1;
+                            }
+                            (None, Some(cell)) => {
+                                self.heap.push(cell);
+                                self.h += 1;
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    // self.h += arity;
+                    terms_cells.push((None, Some(cell)));
+                }
+            }
+        }
+        assert!(terms_cells.len() == 1);
+        let cell = match terms_cells.pop().unwrap() {
+            (Some(Term::Variable(var)), None) => {
+                let cell = match vns.get(var) {
+                    Some(cell) => cell.clone(),
+                    None => {
+                        let h = self.h;
+                        let cell = Cell::Ref(Addr::Heap(h));
+                        if &**var != "_" {
+                            vns.insert(var.clone(), cell.clone());
+                        }
+                        cell
+                    }
+                };
+                let n = vs0.entry(cell.clone()).or_insert(0);
+                if *n == 0 {
+                    vs.push(cell.clone());
+                }
+                *n += 1;
+                self.heap.push(cell.clone());
+                self.h += 1;
+                cell
+            }
+            (None, Some(cell)) => cell,
+            _ => unreachable!(),
+        };
+        (cell, vs, vs0, vns)
+    }
+
+    pub(super) fn term_from_heap(&mut self, a0: Addr) -> Term {
+        self._term_from_heap(&mut HashMap::new(), &mut 0, a0)
+    }
+
+    // Warning: Calling this with cyclic term will exhaust the memory and
+    // crash the machine.
+    fn _term_from_heap(
+        &mut self,
+        visited: &mut HashMap<Addr, Var>,
+        id: &mut usize,
+        a0: Addr,
+    ) -> Term {
+        let a = self.deref(a0);
+        match *self.store(a) {
+            Cell::Ref(a) => match visited.get(&a).cloned() {
+                Some(v) => Term::Variable(v),
+                None => {
+                    let v = Var::from(format!("_{}", *id));
+                    *id += 1;
+                    visited.insert(a, v.clone());
+                    Term::Variable(v)
+                }
+            },
+            Cell::Con(ref constant) => Term::Atomic(constant.clone()),
+            Cell::Lis(h) => {
+                let mut args = Vec::with_capacity(2);
+                for a in (0..2).map(|i| Addr::Heap(h + i)) {
+                    args.push(self._term_from_heap(visited, id, a));
+                }
+                Term::Compound(Atom::from("."), args)
+            }
+            Cell::Str(h) => {
+                let Pi(atom, arity) = match self.heap[h] {
+                    Cell::Fn(ref pi) => pi.clone(),
+                    _ => unreachable!(),
+                };
+                let mut args = Vec::with_capacity(arity);
+                for a in (1..arity + 1).map(|i| Addr::Heap(h + i)) {
+                    args.push(self._term_from_heap(visited, id, a));
+                }
+                Term::Compound(atom, args)
+            }
+            _ => unreachable!(),
+        }
     }
 }
