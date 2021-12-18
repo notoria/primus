@@ -37,57 +37,15 @@ impl TermIr {
         id: &mut usize,
         term: Term,
     ) -> TermIr {
-        /*
-        let _id = match visited.get(&term).cloned() {
-            Some(id) => id,
-            None => {
-                let _id = *id;
-                visited.insert(term.clone(), _id);
-                *id += 1;
-                _id
-            }
-        };
-        // */
-        /*
-        match term {
-            Term::Variable(name) => match visited.get(&name).cloned() {
-                Some(id) => TermIr::Variable(id, name),
-                None => {
-                    let term = TermIr::Variable(*id, name.clone());
-                    visited.insert(name, *id);
-                    *id += 1;
-                    term
-                }
-            },
-            Term::Atomic(constant) => {
-                let term = TermIr::Atomic(*id, constant);
-                *id += 1;
-                term
-            }
-            Term::Compound(atom, args) => {
-                let args = args
-                    .into_iter()
-                    .map(|term| TermIr::from_(visited, id, term))
-                    .collect();
-                let term = TermIr::Compound(*id, atom, args);
-                *id += 1;
-                term
-            }
-        }
-        // */
-        let mut pairs = Vec::new();
-        let mut indices = Vec::new();
+        let mut stack = Vec::new();
         let mut input = vec![term];
         let mut output = Vec::new();
         loop {
-            match (pairs.last(), indices.last()) {
-                (Some((_, arity)), Some(i)) => {
-                    let arity = *arity;
-                    let i = *i;
+            match stack.last() {
+                Some(&(_, arity, i)) => {
                     let len = output[i..].len();
                     if len == arity {
-                        let _ = indices.pop();
-                        let (atom, _) = pairs.pop().unwrap();
+                        let (atom, _, _) = stack.pop().unwrap();
                         let args = output.split_off(i);
                         let term = TermIr::Compound(*id, atom, args);
                         *id += 1;
@@ -97,8 +55,7 @@ impl TermIr {
                         unreachable!()
                     }
                 }
-                (None, None) => (),
-                _ => unreachable!(),
+                None => (),
             }
             let term = match input.pop() {
                 Some(term) => term,
@@ -120,8 +77,7 @@ impl TermIr {
                     output.push(term)
                 }
                 Term::Compound(atom, args) => {
-                    pairs.push((atom, args.len()));
-                    indices.push(output.len());
+                    stack.push((atom, args.len(), output.len()));
                     input.extend(args.into_iter().rev());
                 }
             }
@@ -655,7 +611,7 @@ pub fn compile_clause(clause: Clause) -> Code {
 
     let mut ys = Vec::new();
     let mut vs_num: HashMap<Var, usize> = HashMap::new();
-    if body_vss.len() > 0 {
+    if !body_vss.is_empty() {
         let mut vs0 = head_vs.clone();
         vs0.extend_from_slice(&body_vss[0]);
         let mut yss = vec![&vs0];
@@ -1850,10 +1806,10 @@ fn _label(
     {
         let v = &graph[ku];
         'color: for color in 0..n {
-            for ku0 in v.iter() {
+            for &ku0 in v.iter() {
                 match ku0 {
                     Ku::Known(Rg::X(i)) => {
-                        if *i == color {
+                        if i == color {
                             continue 'color;
                         }
                     }
