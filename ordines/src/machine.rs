@@ -257,12 +257,16 @@ impl Machine {
 
     // Page 20 and 116 of the wambook.
     pub(crate) fn unify(&mut self, a0: Addr, a1: Addr) {
-        let mut pdl = vec![a0, a1];
+        use std::collections::HashSet;
+
+        let mut visited = HashSet::new();
+        let mut pdl = vec![(a0, a1)];
         self.fail = false;
         while !(pdl.is_empty() || self.fail) {
-            let d0 = self.deref(pdl.pop().unwrap());
-            let d1 = self.deref(pdl.pop().unwrap());
-            if d0 == d1 {
+            let (d0, d1) = pdl.pop().unwrap();
+            let d0 = self.deref(d0);
+            let d1 = self.deref(d1);
+            if d0 == d1 || !visited.insert((d0, d1)) {
                 continue;
             }
             let cell0 = self.store(d0);
@@ -271,10 +275,10 @@ impl Machine {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
                 (Cell::Con(c0), Cell::Con(c1)) => self.fail = c0 != c1,
                 (Cell::Lis(h0), Cell::Lis(h1)) => {
-                    for i in 0..2 {
-                        pdl.push(Addr::Heap(h0 + i));
-                        pdl.push(Addr::Heap(h1 + i));
-                    }
+                    pdl.extend(
+                        (0..2)
+                            .map(|i| (Addr::Heap(h0 + i), Addr::Heap(h1 + i))),
+                    );
                 }
                 (Cell::Str(h0), Cell::Str(h1)) => {
                     let pi0 = match self.heap[*h0] {
@@ -290,10 +294,10 @@ impl Machine {
                         break;
                     }
                     let n = pi0.arity();
-                    for i in 1..n + 1 {
-                        pdl.push(Addr::Heap(h0 + i));
-                        pdl.push(Addr::Heap(h1 + i));
-                    }
+                    pdl.extend(
+                        (1..n + 1)
+                            .map(|i| (Addr::Heap(h0 + i), Addr::Heap(h1 + i))),
+                    );
                 }
                 _ => {
                     self.fail = true;
