@@ -1132,20 +1132,21 @@ where
     I: Iterator<Item = Wir>,
 {
     iter.map(|instr| match instr {
-        Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => {
-            locality.insert(r.clone(), Storage::Heap);
-            match r {
-                Ku::Known(v @ Rg::Y(_)) => {
-                    let i = match a {
-                        Ku::Known(Rg::X(i)) => i,
-                        _ => unreachable!(),
-                    };
-                    let instr = Instr::from(Put::Variable(v, i));
-                    Wir::Instr(instr)
-                }
-                _ => Wir::Put(Ha::Variable(r), a),
+        Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => match r {
+            Ku::Known(v @ Rg::Y(_)) => {
+                let i = match a {
+                    Ku::Known(Rg::X(i)) => i,
+                    _ => unreachable!(),
+                };
+                let instr = Instr::from(Put::Variable(v, i));
+                locality.insert(r.clone(), Storage::Stack);
+                Wir::Instr(instr)
             }
-        }
+            _ => {
+                locality.insert(r.clone(), Storage::Heap);
+                Wir::Put(Ha::Variable(r), a)
+            }
+        },
         Wir::Put(
             Ha::Variable(r @ Ku::Known(Rg::Y(n))),
             Ku::Known(Rg::X(i)),
