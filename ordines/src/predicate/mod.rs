@@ -1,4 +1,4 @@
-use prolog_parser::Atom;
+use prolog::Atom;
 
 mod clause;
 

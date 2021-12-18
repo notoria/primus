@@ -1,5 +1,4 @@
-use prolog_number::Number;
-use prolog_parser::Constant;
+use prolog::{Constant, Num, Number};
 
 use crate::machine::{Addr, Cell, Machine, Mode};
 use crate::predicate::Pi;
@@ -864,7 +863,7 @@ impl Machine {
                     Cell::Con(_) => c,
                     Cell::Lis(_) => l,
                     Cell::Str(_) => s,
-                    _ => unreachable!(),
+                    Cell::Fn(_) => unreachable!(),
                 };
                 self.p += m;
                 self.fail = m == 0;
@@ -936,7 +935,7 @@ impl Machine {
             Cut::GetLevel(v) => {
                 let b0 = self.b0;
                 let number = Number::from(b0);
-                let constant = Constant::from(number);
+                let constant = Constant::Number(Num::from(number));
                 let cell = Cell::Con(constant);
                 match v {
                     Rg::X(n) => self.registers[n] = cell,

@@ -1,4 +1,4 @@
-use prolog_parser::{Atom, Constant, Term, Var};
+use prolog::{Atom, Constant, Term, Var};
 
 use crate::machine::Cell;
 use crate::machine::{Addr, Machine};

@@ -1,6 +1,4 @@
-use prolog_number::number;
-use prolog_number::{Number, PInteger};
-use prolog_parser::{Atom, Constant};
+use prolog::{number, Atom, Constant, Num, Number, PInteger};
 
 use crate::machine::Machine;
 use crate::machine::{Addr, Cell};
@@ -18,7 +16,8 @@ impl Machine {
             Cell::Con(Constant::Atom(atom))
         };
         let c1 = Cell::Con(Constant::Atom(atom));
-        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
         let fn0 = Cell::Fn(Pi(Atom::from("evaluation_error"), 1));
         let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
         let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
@@ -90,7 +89,7 @@ impl Machine {
     }
 
     pub(super) fn ratio_numer_denom(&mut self) -> Result<(), Cell> {
-        use prolog_number::PRational;
+        use prolog::number::PRational;
 
         let a0 = self.deref(Addr::Reg(0));
         if self.is_unbound(a0) {
@@ -111,7 +110,8 @@ impl Machine {
                 _ => unreachable!(),
             };
             let n = Number::from(PRational::from((n1, n2)));
-            self.registers[3] = Cell::Con(Constant::from(n));
+            let num = Num::from(n);
+            self.registers[3] = Cell::Con(Constant::Number(num));
             self.unify(Addr::Reg(0), Addr::Reg(3));
         } else {
             let n0 = match self.store(a0) {
@@ -122,12 +122,14 @@ impl Machine {
                 _ => unreachable!(),
             };
             let (n, d) = n0.into();
-            self.registers[3] = Cell::Con(Constant::from(Number::from(n)));
+            let num = Num::from(Number::from(n));
+            self.registers[3] = Cell::Con(Constant::Number(num));
             self.unify(Addr::Reg(1), Addr::Reg(3));
             if self.fail {
                 return Ok(());
             }
-            self.registers[3] = Cell::Con(Constant::from(Number::from(d)));
+            let num = Num::from(Number::from(d));
+            self.registers[3] = Cell::Con(Constant::Number(num));
             self.unify(Addr::Reg(2), Addr::Reg(3));
         }
         Ok(())
@@ -146,7 +148,8 @@ impl Machine {
         };
         match (*n0).clone() + &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -167,7 +170,8 @@ impl Machine {
         };
         match (*n0).clone() - &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -188,7 +192,8 @@ impl Machine {
         };
         match (*n0).clone() * &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -209,12 +214,14 @@ impl Machine {
         };
         match n0.div_rem_floor(&n1) {
             Ok((q, r)) => {
-                self.registers[4] = Cell::Con(Constant::from(q));
+                let num = Num::from(q);
+                self.registers[4] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(4));
                 if self.fail {
                     return Ok(());
                 }
-                self.registers[4] = Cell::Con(Constant::from(r));
+                let num = Num::from(r);
+                self.registers[4] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(3), Addr::Reg(4));
                 Ok(())
             }
@@ -235,7 +242,8 @@ impl Machine {
         };
         match (*n0).clone() / &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -256,7 +264,8 @@ impl Machine {
         };
         match (*n0).clone() % &*n1 {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -272,7 +281,8 @@ impl Machine {
         };
         match -(*n0).clone() {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -287,7 +297,8 @@ impl Machine {
             _ => unreachable!(),
         };
         let n = n0.sign();
-        self.registers[2] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[2] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
@@ -305,7 +316,8 @@ impl Machine {
         };
         match n0.power((*n1).clone()) {
             Ok(n) => {
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -335,7 +347,8 @@ impl Machine {
         match f0.powf(f1) {
             f if f.is_finite() => {
                 let n = Number::from(f);
-                self.registers[3] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[3] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(2), Addr::Reg(3));
                 Ok(())
             }
@@ -356,7 +369,8 @@ impl Machine {
         };
         match f0 {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -365,7 +379,7 @@ impl Machine {
     }
 
     pub(super) fn log2(&mut self) -> Result<(), Cell> {
-        use prolog_number::PRational;
+        use prolog::number::PRational;
 
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
@@ -404,7 +418,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -429,7 +444,8 @@ impl Machine {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[2] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
@@ -451,7 +467,8 @@ impl Machine {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[2] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
@@ -473,7 +490,8 @@ impl Machine {
             }
             n @ Number::Int(_) => n,
         };
-        self.registers[2] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[2] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
@@ -490,7 +508,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -510,7 +529,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -530,7 +550,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -550,7 +571,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -576,7 +598,8 @@ impl Machine {
         };
         match n {
             Ok(n) => {
-                self.registers[2] = Cell::Con(Constant::from(n));
+                let num = Num::from(n);
+                self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
@@ -627,7 +650,8 @@ impl Machine {
             }
             Number::from(n)
         };
-        self.registers[3] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[3] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
@@ -671,7 +695,8 @@ impl Machine {
             }
             Number::from(n)
         };
-        self.registers[3] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[3] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
@@ -694,7 +719,8 @@ impl Machine {
             _ => unreachable!(),
         };
         let n = Number::from(n0 & n1);
-        self.registers[3] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[3] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
@@ -717,7 +743,8 @@ impl Machine {
             _ => unreachable!(),
         };
         let n = Number::from(n0 | n1);
-        self.registers[3] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[3] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(2), Addr::Reg(3));
         Ok(())
     }
@@ -732,7 +759,8 @@ impl Machine {
             _ => unreachable!(),
         };
         let n = Number::from(!n0);
-        self.registers[2] = Cell::Con(Constant::from(n));
+        let num = Num::from(n);
+        self.registers[2] = Cell::Con(Constant::Number(num));
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }

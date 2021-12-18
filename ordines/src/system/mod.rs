@@ -1,5 +1,4 @@
-use prolog_number::{Number, PInteger};
-use prolog_parser::{Atom, Constant};
+use prolog::{Atom, Constant, Num, Number, PInteger};
 
 mod compiler;
 mod number;
@@ -23,7 +22,8 @@ impl Machine {
         // error('$interrupt_thrown',A/N)
         let c0 = Cell::Con(Constant::Atom(Atom::from("$interrupt_thrown")));
         let c1 = Cell::Con(Constant::Atom(atom));
-        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
         let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
         let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
         let h = self.h;
@@ -56,7 +56,8 @@ impl Machine {
         // error(instantiation_error,A/N)
         let c0 = Cell::Con(Constant::Atom(Atom::from("instantiation_error")));
         let c1 = Cell::Con(Constant::Atom(atom));
-        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
         let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
         let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
         let h = self.h;
@@ -94,7 +95,8 @@ impl Machine {
         // error(type_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
         let c1 = Cell::Con(Constant::Atom(atom));
-        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
         let fn0 = Cell::Fn(Pi(Atom::from("type_error"), 2));
         let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
         let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
@@ -144,7 +146,8 @@ impl Machine {
         // error(existence_error(Category,Term),A/N))
         let c0 = Cell::Con(category);
         let c1 = Cell::Con(Constant::Atom(atom));
-        let c2 = Cell::Con(Constant::from(Number::from(arity)));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
         let fn0 = Cell::Fn(Pi(Atom::from("existence_error"), 2));
         let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
         let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
@@ -313,7 +316,8 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let b = self.b;
-                        let constant = Constant::from(Number::from(b));
+                        let num = Num::from(Number::from(b));
+                        let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
@@ -332,7 +336,8 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let b0 = self.b0;
-                        let constant = Constant::from(Number::from(b0));
+                        let num = Num::from(Number::from(b0));
+                        let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
@@ -597,7 +602,8 @@ impl Machine {
                             if self.fail {
                                 break;
                             }
-                            let constant = Constant::from(Number::from(arity));
+                            let num = Num::from(Number::from(arity));
+                            let constant = Constant::Number(num);
                             self.registers[3] = Cell::Con(constant);
                             self.unify(Addr::Reg(2), Addr::Reg(3));
                         } else {
@@ -613,7 +619,8 @@ impl Machine {
                         if self.fail {
                             break;
                         }
-                        let constant = Constant::from(Number::from(arity));
+                        let num = Num::from(Number::from(arity));
+                        let constant = Constant::Number(num);
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
                     } else if let Cell::Con(_) = self.store(a0) {
@@ -621,7 +628,8 @@ impl Machine {
                         if self.fail {
                             break;
                         }
-                        let constant = Constant::from(Number::from(0));
+                        let num = Num::from(Number::from(0));
+                        let constant = Constant::Number(num);
                         self.registers[3] = Cell::Con(constant);
                         self.unify(Addr::Reg(2), Addr::Reg(3));
                     } else {
@@ -827,17 +835,13 @@ impl Machine {
                         Cell::Con(Constant::Atom(atom)) => atom.chars().count(),
                         _ => unreachable!(),
                     };
-                    let constant = Constant::from(Number::from(len));
+                    let num = Num::from(Number::from(len));
+                    let constant = Constant::Number(num);
 
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 ("$char_chars", 2) => {
-                    use prolog_parser::{
-                        alpha_char, alpha_numeric_char, char_class,
-                        decimal_digit_char, graphic_char, layout_char,
-                        meta_char, solo_char,
-                    };
                     let a0 = self.deref(Addr::Reg(0));
                     let atom = match self.store(a0) {
                         Cell::Con(Constant::Atom(atom)) => atom.clone(),
@@ -849,7 +853,7 @@ impl Machine {
                     }
                     let c = atom.chars().next().unwrap();
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
-                    if prolog_parser::prolog_char!(c) {
+                    if prolog::lexer::prolog_char(c) {
                         let h = self.h;
                         self.heap.push(self.store(a0).clone());
                         self.heap.push(list);
@@ -873,13 +877,13 @@ impl Machine {
                 }
                 // Char type.
                 ("$char_type", 2) => {
-                    use prolog_parser::{
-                        alpha_char, alpha_numeric_char, backslash_char,
-                        binary_digit_char, char_class, decimal_digit_char,
-                        exponent_char, graphic_char, graphic_token_char,
-                        hexadecimal_digit_char, layout_char, meta_char,
-                        octal_digit_char, prolog_char, sign_char, solo_char,
-                        symbolic_control_char, symbolic_hexadecimal_char,
+                    use prolog::lexer::{
+                        alpha_char, alphanumeric_char, binary_digit_char,
+                        decimal_digit_char, exponent_char, graphic_char,
+                        graphic_token_char, hexadecimal_digit_char,
+                        layout_char, meta_char, octal_digit_char, prolog_char,
+                        sign_char, solo_char, symbolic_control_char,
+                        symbolic_hexadecimal_char,
                     };
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
@@ -894,6 +898,15 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     self.fail = true; // This predicate fails by default.
+                    macro_rules! function_check {
+                        ($id:ident, $name:tt) => {
+                            if $id(c) && &*ty_atom == $name {
+                                self.fail = false;
+                                break;
+                            }
+                        };
+                    }
+                    /*
                     macro_rules! macro_check {
                         ($id:ident, $name:tt) => {
                             if $id!(c) && &*ty_atom == $name {
@@ -902,6 +915,7 @@ impl Machine {
                             }
                         };
                     }
+                    // */
                     macro_rules! method_check {
                         ($id:ident, $name:tt) => {
                             if c.$id() && &*ty_atom == $name {
@@ -910,53 +924,57 @@ impl Machine {
                             }
                         };
                     }
-                    macro_check!(alpha_char, "alpha");
+                    function_check!(alpha_char, "alpha");
                     method_check!(is_alphabetic, "alphabetic");
                     method_check!(is_alphanumeric, "alphanumeric");
-                    macro_check!(alpha_numeric_char, "alnum");
+                    function_check!(alphanumeric_char, "alnum");
                     method_check!(is_ascii, "ascii");
                     method_check!(is_ascii_graphic, "ascii_graphic");
                     method_check!(is_ascii_punctuation, "ascii_ponctuaction");
-                    // macro_check!(back_quote_char, "back_quote");
-                    // macro_check!(backslash_char, "backslash");
-                    macro_check!(binary_digit_char, "binary_digit");
-                    // macro_check!(comment_1_char, "comment_1");
-                    // macro_check!(comment_2_char, "comment_2");
+                    // function_check!(back_quote_char, "back_quote");
+                    // function_check!(backslash_char, "backslash");
+                    function_check!(binary_digit_char, "binary_digit");
+                    // function_check!(comment_1_char, "comment_1");
+                    // function_check!(comment_2_char, "comment_2");
                     method_check!(is_control, "control");
-                    // macro_check!(cut_char, "cut");
-                    macro_check!(decimal_digit_char, "decimal_digit");
-                    // macro_check!(decimal_point_char, "decimal_point");
-                    // macro_check!(double_quote_char, "double_quote");
-                    macro_check!(exponent_char, "exponent");
-                    macro_check!(graphic_char, "graphic");
-                    macro_check!(graphic_token_char, "graphic_token");
-                    macro_check!(hexadecimal_digit_char, "hexadecimal_digit");
-                    macro_check!(layout_char, "layout");
+                    // function_check!(cut_char, "cut");
+                    function_check!(decimal_digit_char, "decimal_digit");
+                    // function_check!(decimal_point_char, "decimal_point");
+                    // function_check!(double_quote_char, "double_quote");
+                    function_check!(exponent_char, "exponent");
+                    function_check!(graphic_char, "graphic");
+                    function_check!(graphic_token_char, "graphic_token");
+                    function_check!(
+                        hexadecimal_digit_char,
+                        "hexadecimal_digit"
+                    );
+                    function_check!(layout_char, "layout");
                     method_check!(is_lowercase, "lower");
-                    // macro_check!(small_letter_char, "lower");
-                    macro_check!(meta_char, "meta");
-                    // macro_check!(new_line_char, "new_line");
+                    // function_check!(small_letter_char, "lower");
+                    function_check!(meta_char, "meta");
+                    // function_check!(new_line_char, "new_line");
                     method_check!(is_numeric, "numeric");
-                    macro_check!(octal_digit_char, "octal_digit");
-                    macro_check!(prolog_char, "prolog");
-                    // macro_check!(semicolon_char, "semicolon");
-                    macro_check!(sign_char, "sign");
-                    // macro_check!(single_quote_char, "single_quote");
-                    macro_check!(solo_char, "solo");
-                    // macro_check!(space_char, "space");
-                    macro_check!(symbolic_control_char, "symbolic_control");
-                    macro_check!(
+                    function_check!(octal_digit_char, "octal_digit");
+                    function_check!(prolog_char, "prolog");
+                    // function_check!(semicolon_char, "semicolon");
+                    function_check!(sign_char, "sign");
+                    // function_check!(single_quote_char, "single_quote");
+                    function_check!(solo_char, "solo");
+                    // function_check!(space_char, "space");
+                    function_check!(symbolic_control_char, "symbolic_control");
+                    function_check!(
                         symbolic_hexadecimal_char,
                         "symbolic_hexadecimal"
                     );
-                    // macro_check!(capital_letter_char, "upper");
+                    // function_check!(capital_letter_char, "upper");
                     method_check!(is_uppercase, "upper");
-                    // macro_check!(variable_indicator_char, "variable_indicator");
+                    // function_check!(variable_indicator_char, "variable_indicator");
                     method_check!(is_whitespace, "whitespace");
                 }
                 // Number chars.
                 ("$number_chars", 2) => {
-                    use prolog_parser::{ast, Parser, Term};
+                    use prolog::{Stream, Term};
+
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
@@ -997,14 +1015,12 @@ impl Machine {
                         }
                         number.push('.');
                         let constant = {
-                            let mut stream =
-                                ast::parsing_stream(number.as_bytes()).unwrap();
-                            let term = Parser::new(
+                            let mut stream = Stream::read_from_string(number);
+                            let term = prolog::read_term(
                                 &mut stream,
-                                self.flags.lexer,
                                 &self.ops,
-                            )
-                            .read_term();
+                                self.flags.parser,
+                            );
                             // TODO: Return error.
                             match term.unwrap() {
                                 Term::Atomic(n @ Constant::Number(_)) => n,
@@ -1360,22 +1376,23 @@ impl Machine {
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 ("$op", 3) => {
-                    use prolog_parser::ast::{Priority, Specifier};
+                    use prolog::ops::{OpAs, Priority, Specifier};
+
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
                     let a2 = self.deref(Addr::Reg(2));
                     let priority = match self.store(a0) {
                         Cell::Con(Constant::Number(n)) => match &**n {
-                            Number::Int(n) => n.to_usize().unwrap(),
+                            Number::Int(n) => {
+                                Priority::from(n.to_u16().unwrap())
+                            }
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
                     };
-                    let priority = if priority <= 1200 {
-                        priority as Priority
-                    } else {
+                    if priority > 1200 {
                         unreachable!()
-                    };
+                    }
                     let specifier = match self.store(a1) {
                         Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
@@ -1391,33 +1408,19 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     let operator = match self.store(a2) {
-                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
+                        Cell::Con(Constant::Atom(atom)) if &**atom != "," => {
+                            atom.clone()
+                        }
                         _ => unreachable!(),
                     };
                     if priority != 0 {
                         let ops =
-                            self.ops.entry(operator).or_insert_with(Vec::new);
-                        match ops.iter().position(|op| {
-                            op.1.to_fixity() == specifier.to_fixity()
-                        }) {
-                            Some(i) => {
-                                let _ = ops.swap_remove(i);
-                            }
-                            None => (),
-                        }
-                        ops.push((priority, specifier));
+                            self.ops.entry(operator).or_insert_with(OpAs::new);
+                        let _ = ops.insert((specifier, priority));
                     } else {
                         let len = match self.ops.get_mut(&*operator) {
                             Some(ops) => {
-                                match ops
-                                    .iter()
-                                    .position(|op| *op == (priority, specifier))
-                                {
-                                    Some(i) => {
-                                        let _ = ops.swap_remove(i);
-                                    }
-                                    None => (),
-                                }
+                                let _ = ops.remove(&(specifier, priority));
                                 Some(ops.len())
                             }
                             None => None,
@@ -1435,7 +1438,8 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let block = self.block;
-                        let constant = Constant::from(Number::from(block));
+                        let num = Num::from(Number::from(block));
+                        let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
 
                         self.unify(a0, Addr::Reg(1));
@@ -1527,8 +1531,8 @@ impl Machine {
                     let b0 = self.b0;
                     // Increase the number of argument to store B0.
                     self.noa = 3;
-                    self.registers[2] =
-                        Cell::Con(Constant::from(Number::from(b0)));
+                    let num = Num::from(Number::from(b0));
+                    self.registers[2] = Cell::Con(Constant::Number(num));
                     // Block
                     self.b0 = self.b;
                     self.p = self.code(&pi).unwrap();
@@ -1540,7 +1544,8 @@ impl Machine {
                     let category = Constant::Atom(Atom::from("procedure"));
                     let term;
                     let c0 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
-                    let c1 = Cell::Con(Constant::from(Number::from(arity)));
+                    let num = Num::from(Number::from(arity));
+                    let c1 = Cell::Con(Constant::Number(num));
                     let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
 
                     let h = self.h;

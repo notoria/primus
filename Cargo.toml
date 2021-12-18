@@ -1,8 +1,9 @@
 [workspace]
 members = [
     "ordines",
-    "prolog_parser",
-    "prolog_number"
+    "prolog",
+    "prolog_number",
+    "prolog_stream",
 ]
 # exclude = ["prolog_integer"]
 

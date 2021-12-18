@@ -1,9 +1,7 @@
 #![feature(once_cell)]
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 extern crate crossterm;
-extern crate prolog_number;
-// #[macro_use]
-extern crate prolog_parser;
+extern crate prolog;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 extern crate signal_hook;
 
@@ -12,11 +10,9 @@ mod instructions;
 mod machine;
 mod predicate;
 mod stack;
-mod stream;
 mod system;
 
-use prolog_parser::ast;
-use prolog_parser::{Parser, Term};
+use prolog::{lexer, Stream, Term};
 
 use crate::instructions::Instr;
 use crate::machine::Machine;
@@ -24,31 +20,30 @@ use crate::predicate::Clause;
 
 use std::convert::TryFrom;
 use std::env;
-use std::io;
-use std::io::{Cursor, Read};
 
 fn main() {
     let args: Vec<_> = env::args().collect();
     let mut m = Machine::new();
-    let read: Box<dyn Read> = if let Some(text) = args.get(1) {
-        Box::new(Cursor::new(text))
+    let mut stream = if let Some(text) = args.get(1) {
+        Stream::read_from_string(text.to_owned())
     } else {
-        Box::new(io::stdin())
+        Stream::stdin()
     };
-    let mut stream = ast::parsing_stream(read).unwrap();
     let mut clauses = Vec::new();
 
     loop {
         let clause = {
-            let mut parser = Parser::new(&mut stream, m.flags.lexer, &m.ops);
-            let term = match parser.read_term() {
-                Ok(term) => term,
-                Err(ast::ParserError::UnexpectedEof) => break,
-                Err(e) => {
-                    eprintln!("Error: {:?}", e);
-                    continue;
-                }
-            };
+            let term =
+                match prolog::read_term(&mut stream, &m.ops, m.flags.parser) {
+                    Ok(term) => term,
+                    Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
+                        break
+                    }
+                    Err(e) => {
+                        eprintln!("Error: {:?}", e);
+                        continue;
+                    }
+                };
             // println!("Term: {:?}", term);
             match Clause::try_from(term) {
                 Ok(clause) => clause,

@@ -1,12 +1,9 @@
-use prolog_parser::ops;
-use prolog_parser::Constant;
-use prolog_parser::{LexerFlags, Ops};
-// use prolog_parser::{Fixity, Specifier};
+use prolog::ops::{self, Ops};
+use prolog::{Constant, DoubleQuotes, Stream};
 
 use crate::instructions::Instr;
 use crate::predicate::Pi;
 use crate::stack;
-use crate::stream::Stream;
 
 use std::collections::HashMap;
 use std::mem;
@@ -58,7 +55,7 @@ pub type Trail = Vec<Addr>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
-    pub lexer: LexerFlags,
+    pub parser: DoubleQuotes,
 }
 
 #[derive(Debug, Clone)]
@@ -107,7 +104,7 @@ pub struct Machine {
 
 impl Machine {
     pub fn new() -> Machine {
-        let ops = ops::default_ops();
+        let ops = ops::default();
 
         let registers =
             (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
@@ -116,9 +113,9 @@ impl Machine {
         // stack.push(stack::Cell::Num(0));
 
         let mut streams = HashMap::new();
-        streams.insert(0, Stream::Stdin);
-        streams.insert(1, Stream::Stdout);
-        streams.insert(2, Stream::Stderr);
+        streams.insert(0, Stream::stdin());
+        streams.insert(1, Stream::stdout());
+        streams.insert(2, Stream::stderr());
         let mut alias_stream = HashMap::new();
         alias_stream.insert(String::from("user_input"), 0);
         alias_stream.insert(String::from("user_output"), 1);
@@ -372,15 +369,3 @@ impl Machine {
         }
     }
 }
-
-/*
-use prolog_parser::ast::ParsingStream;
-use prolog_parser::Parser;
-use std::io::Read;
-pub fn parser<'read, R: Read>(
-    m: &'read Machine,
-    stream: &'read mut ParsingStream<R>,
-) -> Parser<'read, R> {
-    Parser::new(stream, m.flags.lexer, &m.ops)
-}
-// */

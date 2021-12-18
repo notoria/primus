@@ -1,6 +1,6 @@
 // TODO: Rewrite this once more.
 // This isn't fast enough, it's inefficient.
-use prolog_parser::{Atom, Constant, Term, Var};
+use prolog::{Atom, Constant, Term, Var};
 
 use crate::instructions::{
     Choice, Control, Cut, Get, Indexing, Instr, Put, Rg, Set, Table, Unify,

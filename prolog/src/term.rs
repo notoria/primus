@@ -1,6 +1,29 @@
-use crate::ast::{Atom, Constant, Var};
+use prolog_number::Number;
 
 use std::mem;
+use std::rc::Rc;
+
+pub type Var = Rc<str>;
+pub type Num = Rc<Number>;
+pub type Atom = Rc<str>;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Constant {
+    Number(Num),
+    Atom(Atom),
+}
+
+impl From<Num> for Constant {
+    fn from(num: Num) -> Constant {
+        Constant::Number(num)
+    }
+}
+
+impl From<Atom> for Constant {
+    fn from(atom: Atom) -> Constant {
+        Constant::Atom(atom)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Term {
@@ -10,101 +33,70 @@ pub enum Term {
 }
 
 impl Term {
-    pub fn try_into_constant(self) -> Result<Constant, Term> {
-        match self {
-            Term::Atomic(c) => Ok(c),
-            term => Err(term),
-        }
-    }
-
-    pub fn args(&self) -> Option<&[Term]> {
-        match *self {
-            Term::Compound(_, ref args) => {
-                if args.is_empty() {
-                    None
-                } else {
-                    Some(args)
-                }
-            }
-            _ => None,
-        }
-    }
-
     pub fn name(&self) -> Option<&Atom> {
-        match *self {
-            Term::Atomic(Constant::Atom(ref atom))
-            | Term::Compound(ref atom, ..) => Some(atom),
+        match self {
+            Term::Atomic(Constant::Atom(atom)) | Term::Compound(atom, _) => {
+                Some(atom)
+            }
             _ => None,
         }
     }
 
     pub fn arity(&self) -> usize {
-        match *self {
-            Term::Compound(_, ref child_terms, ..) => child_terms.len(),
-            _ => 0,
+        // Arity of a variable?
+        match self {
+            Term::Variable(_) | Term::Atomic(_) => 0,
+            Term::Compound(_, args) => args.len(),
         }
     }
 
     pub fn unfold_by_pi(self, pi: (&str, usize)) -> Vec<Term> {
-        unfold_by_pi(self, pi, Vec::new())
-    }
-
-    pub fn unfold_by_pi_ref(&self, pi: (&str, usize)) -> Vec<&Term> {
-        unfold_by_pi_ref(self, pi, Vec::new())
-    }
-
-    pub fn unfold_by_str(self, s: &str) -> Vec<Term> {
-        let mut terms = vec![];
-        let mut term = self;
-        loop {
-            if let Term::Compound(ref atom, ref mut subterms) = term {
-                if &**atom == s && subterms.len() == 2 {
-                    let next = subterms.pop().unwrap();
-                    terms.push(subterms.pop().unwrap());
-                    term = next;
-                    continue;
+        let mut input = vec![self];
+        let mut terms = Vec::new();
+        while let Some(term) = input.pop() {
+            match term {
+                Term::Compound(atom, mut subterms)
+                    if &*atom == pi.0 && subterms.len() == pi.1 =>
+                {
+                    subterms.reverse();
+                    subterms.extend(input);
+                    input = subterms;
                 }
+                term => terms.push(term),
             }
-            break;
         }
-        terms.push(term);
         terms
     }
 
-    /* TODO: Try to write a non-recursive one.
-    pub fn tree_walk<F>(self, f: &mut F) -> Term
-    where
-        F: FnMut(Term) -> Term,
-    {
-        match self {
-            term @ Term::Variable(_) => f(term),
-            term @ Term::Atomic(_) => f(term),
-            Term::Compound(atom, args) => {
-                let args =
-                    args.into_iter().map(|term| term.tree_walk(f)).collect();
-                Term::Compound(atom, args)
+    pub fn unfold_by_pi_ref(&self, pi: (&str, usize)) -> Vec<&Term> {
+        let mut input = vec![self];
+        let mut terms = Vec::new();
+        while let Some(term) = input.pop() {
+            match term {
+                Term::Compound(atom, subterms)
+                    if &**atom == pi.0 && subterms.len() == pi.1 =>
+                {
+                    input = subterms.iter().rev().chain(input).collect()
+                }
+                term => terms.push(term),
             }
         }
+        terms
     }
-    // */
 
     pub fn pre_order_walk<F>(self, f: &mut F) -> Term
     where
         F: FnMut(Term) -> Term,
     {
-        let mut pairs = Vec::new();
-        let mut indices = Vec::new();
+        let mut stack = Vec::new();
         let mut input = vec![self];
         let mut output = Vec::new();
         loop {
-            match (pairs.last(), indices.last()) {
-                (Some((_, arity)), Some(i)) => {
-                    let arity = *arity;
-                    let i = *i;
+            match stack.last() {
+                Some(&(_, arity, i)) => {
                     let len = output[i..].len();
                     if len == arity {
-                        let _ = indices.pop();
-                        let (atom, _) = pairs.pop().unwrap();
+                        let (atom, _, _) = stack.pop().unwrap();
                         let args = output.split_off(i);
                         let term = Term::Compound(atom, args);
                         output.push(term);
@@ -113,8 +105,7 @@ impl Term {
                         unreachable!()
                     }
                 }
-                (None, None) => (),
-                _ => unreachable!(),
+                None => (),
             }
             let term = match input.pop() {
                 Some(term) => term,
@@ -124,8 +115,7 @@ impl Term {
                 term @ Term::Variable(_) => output.push(f(term)),
                 term @ Term::Atomic(_) => output.push(f(term)),
                 Term::Compound(atom, args) => {
-                    pairs.push((atom, args.len()));
-                    indices.push(output.len());
+                    stack.push((atom, args.len(), output.len()));
                     input.extend(args.into_iter().rev());
                 }
             }
@@ -192,6 +182,7 @@ impl Term {
     }
 }
 
+/*
 fn unfold_by_pi(
     term: Term,
     pi: (&str, usize),
@@ -227,6 +218,8 @@ fn unfold_by_pi_ref<'term>(
     }
     terms
 }
+// */
+
 pub struct PostOrderIter<'term> {
     stack: Vec<&'term Term>,
     stacks: Vec<Vec<&'term Term>>,
@@ -241,7 +234,7 @@ impl<'term> PostOrderIter<'term> {
     }
 }
 
-// Implementation of the Depth First tree walk algorithm.
+// Implementation of the post order tree walk algorithm.
 impl<'term> Iterator for PostOrderIter<'term> {
     type Item = &'term Term;
 

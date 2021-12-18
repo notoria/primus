@@ -1,4 +1,4 @@
-use prolog_parser::{Atom, Constant, Term};
+use prolog::{Atom, Constant, Term};
 
 use std::convert::TryFrom;
 

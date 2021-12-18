@@ -181,8 +181,7 @@ name = "ordines"
 version = "0.1.0"
 dependencies = [
  "crossterm",
- "prolog_number",
- "prolog_parser",
+ "prolog",
  "signal-hook",
 ]
 
@@ -212,6 +211,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "prolog"
+version = "0.0.0"
+dependencies = [
+ "prolog_number",
+ "prolog_stream",
+]
+
+[[package]]
 name = "prolog_number"
 version = "0.0.0"
 dependencies = [
@@ -224,12 +231,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "prolog_parser"
-version = "0.8.59"
-dependencies = [
- "prolog_number",
- "unicode_reader",
-]
+name = "prolog_stream"
+version = "0.0.0"
 
 [[package]]
 name = "redox_syscall"
@@ -292,22 +295,6 @@ name = "smallvec"
 version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ecab6c735a6bb4139c0caafd0cc3635748bbb3acf4550e8138122099251f309"
-
-[[package]]
-name = "unicode-segmentation"
-version = "1.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8895849a949e7845e06bd6dc1aa51731a103c42707010a5b591c0038fb73385b"
-
-[[package]]
-name = "unicode_reader"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b639121690b27acd92c97ed2b52c5e5e8d3d39482e943b4559695cef62f771a"
-dependencies = [
- "smallvec",
- "unicode-segmentation",
-]
 
 [[package]]
 name = "winapi"

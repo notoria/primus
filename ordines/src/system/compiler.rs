@@ -1,6 +1,5 @@
-use prolog_number::Number;
-use prolog_parser::{ast, Parser, Term};
-use prolog_parser::{Atom, Constant};
+use prolog::stream::Mode;
+use prolog::{self, lexer, Atom, Constant, Num, Number, Term};
 
 use crate::codegen;
 use crate::instructions::{
@@ -8,7 +7,6 @@ use crate::instructions::{
 };
 use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::{Clause, Pi};
-use crate::stream::Mode;
 
 use std::collections::HashMap;
 use std::convert::TryFrom;
@@ -547,15 +545,16 @@ impl Machine {
         };
         let build_register = |m: &mut Machine, v: Rg| -> Cell {
             let (s, constant) = match v {
-                Rg::X(n) => ("x", Constant::from(Number::from(n))),
-                Rg::Y(n) => ("y", Constant::from(Number::from(n))),
+                Rg::X(n) => ("x", Constant::Number(Num::from(Number::from(n)))),
+                Rg::Y(n) => ("y", Constant::Number(Num::from(Number::from(n)))),
             };
             build(m, Atom::from(s), &[Cell::Con(constant)])
         };
         let build_pi = |m: &mut Machine, pi: Pi| -> Cell {
             let Pi(atom, arity) = pi;
             let cell0 = Cell::Con(Constant::Atom(atom));
-            let cell1 = Cell::Con(Constant::from(Number::from(arity)));
+            let num = Num::from(Number::from(arity));
+            let cell1 = Cell::Con(Constant::Number(num));
             build(m, Atom::from("/"), &[cell0, cell1])
         };
 
@@ -694,8 +693,8 @@ impl Machine {
                             build(self, Atom::from("constant"), &[cell])
                         }
                         Set::Void(n) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("void"), &[cell])
                         }
                     };
@@ -720,8 +719,8 @@ impl Machine {
                             build(self, Atom::from("constant"), &[cell])
                         }
                         Unify::Void(n) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("void"), &[cell])
                         }
                     };
@@ -730,8 +729,8 @@ impl Machine {
                 Instr::Control(instr) => {
                     let cell = match instr {
                         Control::Allocate(n) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("allocate"), &[cell])
                         }
                         Control::Deallocate => {
@@ -754,13 +753,13 @@ impl Machine {
                 Instr::Choice(instr) => {
                     let cell = match instr {
                         Choice::TryMeElse(n) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("try_me_else"), &[cell])
                         }
                         Choice::RetryMeElse(n) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("retry_me_else"), &[cell])
                         }
                         Choice::TrustMe => {
@@ -768,18 +767,18 @@ impl Machine {
                             build(self, Atom::from("trust_me"), &[])
                         }
                         Choice::Try(l) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(l)));
+                            let num = Num::from(Number::from(l));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("try"), &[cell])
                         }
                         Choice::Retry(l) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(l)));
+                            let num = Num::from(Number::from(l));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("retry"), &[cell])
                         }
                         Choice::Trust(l) => {
-                            let cell =
-                                Cell::Con(Constant::from(Number::from(l)));
+                            let num = Num::from(Number::from(l));
+                            let cell = Cell::Con(Constant::Number(num));
                             build(self, Atom::from("trust"), &[cell])
                         }
                     };
@@ -788,16 +787,16 @@ impl Machine {
                 Instr::Indexing(instr) => {
                     let cell = match instr {
                         Indexing::SwitchOnTerm(n, v, c, l, s) => {
-                            let cell0 =
-                                Cell::Con(Constant::from(Number::from(n)));
-                            let cell1 =
-                                Cell::Con(Constant::from(Number::from(v)));
-                            let cell2 =
-                                Cell::Con(Constant::from(Number::from(c)));
-                            let cell3 =
-                                Cell::Con(Constant::from(Number::from(l)));
-                            let cell4 =
-                                Cell::Con(Constant::from(Number::from(s)));
+                            let num = Num::from(Number::from(n));
+                            let cell0 = Cell::Con(Constant::Number(num));
+                            let num = Num::from(Number::from(v));
+                            let cell1 = Cell::Con(Constant::Number(num));
+                            let num = Num::from(Number::from(c));
+                            let cell2 = Cell::Con(Constant::Number(num));
+                            let num = Num::from(Number::from(l));
+                            let cell3 = Cell::Con(Constant::Number(num));
+                            let num = Num::from(Number::from(s));
+                            let cell4 = Cell::Con(Constant::Number(num));
                             let cells = &[cell0, cell1, cell2, cell3, cell4];
                             build(self, Atom::from("switch_on_term"), cells)
                         }
@@ -811,9 +810,9 @@ impl Machine {
                                 .into_iter()
                                 .map(|p| {
                                     let cell0 = Cell::Con(p.0);
-                                    let cell1 = Cell::Con(Constant::from(
-                                        Number::from(p.1),
-                                    ));
+                                    let num = Num::from(Number::from(p.1));
+                                    let cell1 =
+                                        Cell::Con(Constant::Number(num));
                                     build(
                                         self,
                                         Atom::from("-"),
@@ -831,8 +830,8 @@ impl Machine {
 
                                 list = Cell::Lis(h);
                             }
-                            let cell0 =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell0 = Cell::Con(Constant::Number(num));
                             build(
                                 self,
                                 Atom::from("switch_on_constant"),
@@ -849,9 +848,9 @@ impl Machine {
                                 .into_iter()
                                 .map(|p| {
                                     let cell0 = build_pi(self, p.0);
-                                    let cell1 = Cell::Con(Constant::from(
-                                        Number::from(p.1),
-                                    ));
+                                    let num = Num::from(Number::from(p.1));
+                                    let cell1 =
+                                        Cell::Con(Constant::Number(num));
                                     build(
                                         self,
                                         Atom::from("-"),
@@ -869,8 +868,8 @@ impl Machine {
 
                                 list = Cell::Lis(h);
                             }
-                            let cell0 =
-                                Cell::Con(Constant::from(Number::from(n)));
+                            let num = Num::from(Number::from(n));
+                            let cell0 = Cell::Con(Constant::Number(num));
                             build(
                                 self,
                                 Atom::from("switch_on_structure"),
@@ -962,7 +961,7 @@ impl Machine {
             let category = Constant::Atom(Atom::from("stream"));
             m.existence_error(category, cell, pi)
         };
-        let mut stream = match stream_id {
+        let stream = match stream_id {
             Some(stream_id) => match self.streams.get_mut(&stream_id) {
                 Some(stream) => stream,
                 None => return Err(existence_err(self, term, pi)),
@@ -980,13 +979,14 @@ impl Machine {
         let mut clauses = Vec::with_capacity(16);
         let term;
         loop {
-            let mut stream = ast::parsing_stream(&mut stream).unwrap();
             let clause = {
-                let mut parser =
-                    Parser::new(&mut stream, self.flags.lexer, &self.ops);
-                let term = match parser.read_term() {
+                let term = match prolog::read_term(
+                    stream,
+                    &self.ops,
+                    self.flags.parser,
+                ) {
                     Ok(term) => term,
-                    Err(ast::ParserError::UnexpectedEof) => {
+                    Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
                         let eof_atom = Atom::from("end_of_file");
                         term = Term::Atomic(Constant::Atom(eof_atom));
                         break;
