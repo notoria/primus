@@ -294,7 +294,9 @@ fn choice_code(codes: &[Code], mut labels: Vec<usize>) -> Code {
     code
 }
 
-fn code_table<T: Eq + Hash + Ord>(
+fn shifts_code_table<T: Eq + Hash + Ord>(
+    shift: usize,
+    tshift: usize,
     codes: &[Code],
     table: HashMap<T, Vec<usize>>,
 ) -> (Code, Table<T, usize>) {
@@ -302,7 +304,7 @@ fn code_table<T: Eq + Hash + Ord>(
         1 + codes[..i].iter().map(|code| code.len()).sum::<usize>()
     };
     let mut code = Code::new();
-    let mut acc = 1;
+    let mut acc = tshift + 1; // It's for try, retry, trust.
     let mut table: Vec<_> = table.into_iter().collect();
     table.sort();
     let table: HashMap<_, _> = table
@@ -317,7 +319,7 @@ fn code_table<T: Eq + Hash + Ord>(
                 (key, i)
             } else {
                 let i = labels.pop().unwrap();
-                let l = index_code(i) + 1;
+                let l = index_code(i) + 1 + shift;
                 (key, l)
             }
         })
@@ -401,7 +403,7 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
             }
             size
         };
-        let v = shift2 + size + 1;
+        let v = shift2 + size;
         let index_code = |i| -> usize {
             1 + codes[..i].iter().map(|code| code.len()).sum::<usize>()
         };
@@ -416,12 +418,14 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
         // Constant.
         let c = if c_size > 1 || constants.len() > 1 {
             let c = code.len();
-            let (_code, table) = code_table(&codes[..], constants);
+            let _shift = shift2 - c;
+            let (_code, table) =
+                shifts_code_table(v - c, _shift, &codes[..], constants);
             code.push(Instr::from(Indexing::SwitchOnConstant(index, table)));
             (c, _code)
         } else if constants.len() == 1 {
             let i = constants.into_values().next().unwrap().pop().unwrap();
-            (v + index_code(i), Code::new())
+            (1 + v + index_code(i), Code::new())
         } else {
             (0, Code::new())
         };
@@ -429,12 +433,14 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
         // Structure.
         let s = if s_size > 1 || structures.len() > 1 {
             let s = code.len();
-            let (_code, table) = code_table(&codes[..], structures);
+            let _shift = size - if s_size > 1 { s_size } else { 0 };
+            let (_code, table) =
+                shifts_code_table(v - s, _shift, &codes[..], structures);
             code.push(Instr::from(Indexing::SwitchOnStructure(index, table)));
             (s, _code)
         } else if structures.len() == 1 {
             let i = structures.into_values().next().unwrap().pop().unwrap();
-            (v + index_code(i), Code::new())
+            (1 + v + index_code(i), Code::new())
         } else {
             (0, Code::new())
         };
@@ -445,7 +451,7 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
             (code.len() + c.1.len(), _code)
         } else if l_size == 1 {
             let i = lists.pop().unwrap();
-            (v + index_code(i), Code::new())
+            (1 + v + index_code(i), Code::new())
         } else {
             (0, Code::new())
         };
@@ -454,7 +460,7 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
             code.extend(_code);
             l
         });
-        code[0] = Instr::from(Indexing::SwitchOnTerm(n, v, c, l, s));
+        code[0] = Instr::from(Indexing::SwitchOnTerm(n, v + 1, c, l, s));
 
         for (i, instr) in code.iter_mut().rev().enumerate() {
             match instr {
