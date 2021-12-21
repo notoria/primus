@@ -1,12 +1,12 @@
 use prolog::{Atom, Constant, Num, Number, PInteger};
 
 mod compiler;
+mod error;
 mod number;
 mod stream;
 mod term;
 
-use crate::machine::Cell;
-use crate::machine::{Addr, Machine};
+use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cmp::Ordering;
@@ -15,179 +15,7 @@ use std::collections::HashSet;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl Machine {
-    #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
-    pub fn interruption_error(&mut self, pi: Pi) -> Cell {
-        self.interrupt.store(false, AtomicOrdering::Relaxed);
-        let Pi(atom, arity) = pi;
-        // error('$interrupt_thrown',A/N)
-        let c0 = Cell::Con(Constant::Atom(Atom::from("$interrupt_thrown")));
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
-        let h = self.h;
-        let str0 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str0.clone());
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        let h = self.h;
-        let cell = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell.clone());
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c0);
-        self.heap.push(str0);
-        self.h += 2;
-
-        cell
-    }
-
-    pub(crate) fn instantiation_error(&mut self, pi: Pi) -> Cell {
-        let Pi(atom, arity) = pi;
-        // error(instantiation_error,A/N)
-        let c0 = Cell::Con(Constant::Atom(Atom::from("instantiation_error")));
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
-        let h = self.h;
-        let str0 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str0.clone()); // (/)/2
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        let h = self.h;
-        let cell = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell.clone()); // error/2
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c0);
-        self.heap.push(str0); // (/)/2
-        self.h += 2;
-
-        cell
-    }
-
-    pub(crate) fn type_error(
-        &mut self,
-        category: Constant,
-        term: Cell,
-        pi: Pi,
-    ) -> Cell {
-        let Pi(atom, arity) = pi;
-        // error(type_error(Category,Term),A/N))
-        let c0 = Cell::Con(category);
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("type_error"), 2));
-        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
-        let h = self.h;
-        let str0 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str0.clone()); // type_error/2
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c0);
-        self.heap.push(term);
-        self.h += 2;
-
-        let h = self.h;
-        let str1 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str1.clone()); // (/)/2
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        let h = self.h;
-        let cell = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell.clone()); // error/2
-        self.heap.push(fn2);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(str0);
-        self.heap.push(str1); // (/)/2
-        self.h += 2;
-
-        cell
-    }
-
-    pub(crate) fn existence_error(
-        &mut self,
-        category: Constant,
-        term: Cell,
-        pi: Pi,
-    ) -> Cell {
-        let Pi(atom, arity) = pi;
-        // error(existence_error(Category,Term),A/N))
-        let c0 = Cell::Con(category);
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("existence_error"), 2));
-        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
-        let h = self.h;
-        let str0 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str0.clone()); // existence_error/2
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c0);
-        self.heap.push(term);
-        self.h += 2;
-
-        let h = self.h;
-        let str1 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(str1.clone()); // (/)/2
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        let h = self.h;
-        let cell = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell.clone()); // error/2
-        self.heap.push(fn2);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(str0);
-        self.heap.push(str1); // (/)/2
-        self.h += 2;
-
-        cell
-    }
-
-    pub(crate) fn meta_call(&mut self, mut pi: Pi) -> Result<Pi, (Pi, Cell)> {
+    pub(super) fn meta_call(&mut self, mut pi: Pi) -> Result<Pi, (Pi, Cell)> {
         // Meta-predicates `call/N` and `$exec/N`.
         loop {
             match pi.pair() {

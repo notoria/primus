@@ -19,59 +19,6 @@ use std::io::Write;
 use std::rc::Rc;
 
 impl Machine {
-    pub(super) fn permission_error(
-        &mut self,
-        operation: Constant,
-        ty: Constant,
-        term: Cell,
-        pi: Pi,
-    ) -> Cell {
-        let Pi(atom, arity) = pi;
-        // error(permission_error(Operation, Type, Term),A/N))
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("permission_error"), 3));
-        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
-
-        let h = self.h;
-        let cell0 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell0.clone()); // permission_error/3
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(Cell::Con(operation));
-        self.heap.push(Cell::Con(ty));
-        self.heap.push(term);
-        self.h += 3;
-
-        let h = self.h;
-        let cell1 = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell1.clone()); // (/)/2
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        let h = self.h;
-        let cell = Cell::Str(h + 1);
-        // PutStructure
-        self.heap.push(cell.clone()); // error/2
-        self.heap.push(fn2);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(cell0);
-        self.heap.push(cell1); // (/)/2
-        self.h += 2;
-
-        cell
-    }
-
     pub(super) fn stream_mode(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let (term, stream_id) = match *self.store(a0) {

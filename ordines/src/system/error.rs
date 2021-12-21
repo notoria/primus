@@ -1,0 +1,108 @@
+use prolog::{Atom, Constant, Num, Number};
+
+use crate::machine::{Cell, Machine};
+use crate::predicate::Pi;
+
+#[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
+use std::sync::atomic::Ordering as AtomicOrdering;
+
+impl Machine {
+    pub(super) fn error(&mut self, name: Atom, args: &[Cell], pi: Pi) -> Cell {
+        let Pi(atom, arity) = pi;
+
+        let c0 = match args.len() {
+            0 => Cell::Con(Constant::Atom(name)),
+            arity => {
+                let h = self.h;
+                let cell = Cell::Str(h + 1);
+                self.heap.push(cell.clone());
+                self.heap.push(Cell::Fn(Pi(name, arity)));
+                self.h += 2;
+                self.heap.extend_from_slice(args);
+                self.h += arity;
+
+                cell
+            }
+        };
+        let c1 = Cell::Con(Constant::Atom(atom));
+        let num = Num::from(Number::from(arity));
+        let c2 = Cell::Con(Constant::Number(num));
+        let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
+        let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
+        let h = self.h;
+        let str0 = Cell::Str(h + 1);
+        // PutStructure
+        self.heap.push(str0.clone()); // (/)/2
+        self.heap.push(fn0);
+        self.h += 2;
+        // PutConstant
+        self.heap.push(c1);
+        self.heap.push(c2);
+        self.h += 2;
+
+        let h = self.h;
+        let cell = Cell::Str(h + 1);
+        // PutStructure
+        self.heap.push(cell.clone()); // error/2
+        self.heap.push(fn1);
+        self.h += 2;
+        // PutConstant
+        self.heap.push(c0);
+        self.heap.push(str0); // (/)/2
+        self.h += 2;
+
+        cell
+    }
+
+    #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
+    pub(super) fn interruption_error(&mut self, pi: Pi) -> Cell {
+        self.interrupt.store(false, AtomicOrdering::Relaxed);
+        self.error(Atom::from("$interrupt_thrown"), &[], pi)
+    }
+
+    pub(super) fn instantiation_error(&mut self, pi: Pi) -> Cell {
+        self.error(Atom::from("instantiation_error"), &[], pi)
+    }
+
+    pub(super) fn type_error(
+        &mut self,
+        category: Constant,
+        term: Cell,
+        pi: Pi,
+    ) -> Cell {
+        self.error(Atom::from("type_error"), &[Cell::Con(category), term], pi)
+    }
+
+    pub(super) fn existence_error(
+        &mut self,
+        category: Constant,
+        term: Cell,
+        pi: Pi,
+    ) -> Cell {
+        self.error(
+            Atom::from("existence_error"),
+            &[Cell::Con(category), term],
+            pi,
+        )
+    }
+
+    // pub(super) fn number_error(&mut self, err: number::Error) -> Cell {
+    //     let categority = Constant::Atom(Atom::from(err.to_string()));
+    //     let pi = Pi(Atom::from("is"), 2);
+    //     self.error(Atom::from("evaluation_error"), &[Cell::Con(category)], pi)
+    // }
+
+    pub(super) fn permission_error(
+        &mut self,
+        operation: Constant,
+        ty: Constant,
+        term: Cell,
+        pi: Pi,
+    ) -> Cell {
+        self.error(
+            Atom::from("permission_error"),
+            &[Cell::Con(operation), Cell::Con(ty), term],
+            pi,
+        )
+    }
+}

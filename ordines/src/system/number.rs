@@ -7,48 +7,10 @@ use crate::predicate::Pi;
 use std::cmp::Ordering;
 
 impl Machine {
-    pub(super) fn number_error(&mut self, err: number::Error) -> Cell {
-        let atom = Atom::from("is");
-        let arity = 2;
-        // error(evaluation_error(Category),A/N))
-        let c0 = {
-            let atom = Atom::from(err.to_string());
-            Cell::Con(Constant::Atom(atom))
-        };
-        let c1 = Cell::Con(Constant::Atom(atom));
-        let num = Num::from(Number::from(arity));
-        let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("evaluation_error"), 1));
-        let fn1 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn2 = Cell::Fn(Pi(Atom::from("error"), 2));
-        let h = self.h;
-        // PutStructure
-        self.heap.push(Cell::Str(h + 1)); // evaluation_error/1
-        self.heap.push(fn0);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c0);
-        self.h += 1;
-
-        // PutStructure
-        self.heap.push(Cell::Str(h + 4)); // (/)/2
-        self.heap.push(fn1);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(c1);
-        self.heap.push(c2);
-        self.h += 2;
-
-        // PutStructure
-        self.heap.push(Cell::Str(h + 8)); // error/2
-        self.heap.push(fn2);
-        self.h += 2;
-        // PutConstant
-        self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Str(h + 4)); // (/)/2
-        self.h += 2;
-
-        Cell::Str(h + 8)
+    pub(crate) fn number_error(&mut self, err: number::Error) -> Cell {
+        let category = Constant::Atom(Atom::from(err.to_string()));
+        let pi = Pi(Atom::from("is"), 2); // Really?
+        self.error(Atom::from("evaluation_error"), &[Cell::Con(category)], pi)
     }
 
     pub(super) fn compare_numbers(&mut self) -> Result<(), Cell> {
