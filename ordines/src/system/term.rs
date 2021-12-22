@@ -87,7 +87,7 @@ impl Machine {
                 vec.push(Addr::Heap(h0 - 1));
                 vec
             }
-            _ => unreachable!(),
+            Cell::Fn(_) => unreachable!(),
         }
     }
 
@@ -273,13 +273,8 @@ impl Machine {
             // Reversed.
             let d1 = self.deref(pdl.pop().unwrap());
             let d0 = self.deref(pdl.pop().unwrap());
-            if d0 == d1 {
+            if d0 == d1 || !visited.insert((d0, d1)) {
                 continue;
-            }
-            if visited.contains(&(d0, d1)) {
-                continue;
-            } else {
-                visited.insert((d0, d1));
             }
             let cell0 = self.store(d0);
             let cell1 = self.store(d1);
@@ -367,7 +362,7 @@ impl Machine {
                     //     pdl.push(Addr::Heap(h1 + i));
                     // }
                 }
-                _ => unreachable!(),
+                (Cell::Fn(_), _) | (_, Cell::Fn(_)) => unreachable!(),
             }
         }
         ordering
@@ -378,10 +373,8 @@ impl Machine {
         let mut visited = HashSet::new();
         while let Some(a0) = pdl.pop() {
             let d0 = self.deref(a0);
-            if visited.contains(&d0) {
+            if !visited.insert(d0) {
                 continue;
-            } else {
-                visited.insert(d0);
             }
             match *self.store(d0) {
                 Cell::Ref(_) => return false,

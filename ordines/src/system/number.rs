@@ -7,7 +7,7 @@ use crate::predicate::Pi;
 use std::cmp::Ordering;
 
 impl Machine {
-    pub(crate) fn number_error(&mut self, err: number::Error) -> Cell {
+    pub(super) fn number_error(&mut self, err: number::Error) -> Cell {
         let category = Constant::Atom(Atom::from(err.to_string()));
         let pi = Pi(Atom::from("is"), 2); // Really?
         self.error(Atom::from("evaluation_error"), &[Cell::Con(category)], pi)
