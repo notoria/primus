@@ -229,7 +229,36 @@ impl Machine {
                     self.fail = !self.term_ground(a0);
                 }
                 // Term Variables.
-                ("$term_variables", 2) => self.term_variables(),
+                ("$term_variables", 2) => {
+                    let addrs: Vec<_> = self
+                        .term_variables(Addr::Reg(0))
+                        .into_iter()
+                        .map(|addr| match self.deref(addr) {
+                            a0 @ Addr::Stack(_) => {
+                                let h = self.h;
+                                let a = Addr::Heap(h);
+                                self.heap.push(Cell::Ref(a));
+                                self.h += 1;
+                                self.unify(a, a0);
+                                a
+                            }
+                            a => a,
+                        })
+                        .collect();
+
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                    for addr in addrs.into_iter().rev() {
+                        let h = self.h;
+                        self.heap.push(Cell::Ref(addr));
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+
+                    self.registers[2] = list;
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
                 // Term comparison.
                 ("@<", 2) => {
                     self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))

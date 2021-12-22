@@ -1,4 +1,4 @@
-use prolog::{Atom, Constant, Term, Var};
+use prolog::{Atom, Term, Var};
 
 use crate::machine::Cell;
 use crate::machine::{Addr, Machine};
@@ -404,62 +404,34 @@ impl Machine {
         true
     }
 
-    pub(super) fn term_variables(&mut self) {
-        let mut pdl = vec![Addr::Reg(0)];
+    pub(super) fn term_variables(&self, a0: Addr) -> Vec<Addr> {
+        let mut pdl = vec![a0];
         let mut visited = HashSet::new();
         let mut refs = Vec::new();
         while let Some(a0) = pdl.pop() {
             let d0 = self.deref(a0);
-            if visited.contains(&d0) {
+            if !visited.insert(d0) {
                 continue;
-            } else {
-                visited.insert(d0);
             }
             match *self.store(d0) {
-                Cell::Ref(addr) => {
-                    let cell = match addr {
-                        Addr::Reg(_) => unreachable!(),
-                        a @ Addr::Heap(_) => Cell::Ref(a),
-                        a @ Addr::Stack(_) => {
-                            let h = self.h;
-                            let addr = Addr::Heap(h);
-                            let cell = Cell::Ref(addr);
-                            self.heap.push(cell.clone());
-                            self.h += 1;
-                            self.unify(a, addr);
-                            cell
-                        }
-                    };
-                    refs.push(cell)
-                }
+                Cell::Ref(a) => refs.push(a),
                 Cell::Con(_) => (),
-                Cell::Lis(a) => {
-                    pdl.extend((0..2).rev().map(|i| Addr::Heap(a + i)))
+                Cell::Lis(h) => {
+                    pdl.extend((0..2).map(|i| Addr::Heap(h + i)).rev())
                 }
-                Cell::Str(a) => {
-                    let pi = match self.heap[a] {
+                Cell::Str(h) => {
+                    let pi = match self.heap[h] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
                     let n = pi.arity();
-                    pdl.extend((1..n + 1).rev().map(|i| Addr::Heap(a + i)));
+                    pdl.extend((1..n + 1).map(|i| Addr::Heap(h + i)).rev());
                 }
-                _ => unreachable!(),
+                Cell::Fn(_) => unreachable!(),
             }
         }
 
-        let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
-        for r in refs.into_iter().rev() {
-            let h = self.h;
-            self.heap.push(r);
-            self.heap.push(list);
-            self.h += 2;
-
-            list = Cell::Lis(h);
-        }
-
-        self.registers[2] = list;
-        self.unify(Addr::Reg(1), Addr::Reg(2));
+        refs
     }
 
     pub(super) fn term_to_heap(
