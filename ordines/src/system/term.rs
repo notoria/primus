@@ -440,94 +440,114 @@ impl Machine {
     ) -> (Cell, Vec<Cell>, HashMap<Cell, usize>, HashMap<Var, Cell>) {
         // Store the references first in depth-first order.
         let mut vns: HashMap<_, Cell> = HashMap::new();
-        let mut vs = Vec::new();
         let mut vs0 = HashMap::new();
-        let mut terms_cells = Vec::new();
-        for term in term.post_order_iter() {
-            match term {
-                term @ Term::Variable(_) => {
-                    terms_cells.push((Some(term), None))
-                }
-                Term::Atomic(constant) => {
-                    terms_cells.push((None, Some(Cell::Con(constant.clone()))))
-                }
-                Term::Compound(atom, args) => {
-                    let arity = args.len();
-                    let h = self.h;
-                    let cell = if arity == 2 && &**atom == "." {
-                        Cell::Lis(h)
-                    } else {
-                        let pi = Pi(atom.clone(), arity);
-                        let cell = Cell::Str(h + 1);
-                        self.heap.push(cell.clone());
-                        self.heap.push(Cell::Fn(pi));
-                        self.h += 2;
-                        cell
-                    };
-                    let len = terms_cells.len();
-                    for term_cell in terms_cells.drain(len - arity..) {
-                        match term_cell {
-                            (Some(Term::Variable(var)), None) => {
-                                let cell = match vns.get(var) {
-                                    Some(cell) => cell.clone(),
-                                    None => {
-                                        let h = self.h;
-                                        let cell = Cell::Ref(Addr::Heap(h));
-                                        if &**var != "_" {
-                                            vns.insert(
-                                                var.clone(),
-                                                cell.clone(),
-                                            );
-                                        }
-                                        cell
-                                    }
-                                };
-                                let n = vs0.entry(cell.clone()).or_insert(0);
-                                if *n == 0 {
-                                    vs.push(cell.clone());
-                                }
-                                *n += 1;
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            (None, Some(cell)) => {
-                                self.heap.push(cell);
-                                self.h += 1;
-                            }
-                            _ => unreachable!(),
-                        }
-                    }
-                    // self.h += arity;
-                    terms_cells.push((None, Some(cell)));
-                }
-            }
-        }
-        assert!(terms_cells.len() == 1);
-        let cell = match terms_cells.pop().unwrap() {
-            (Some(Term::Variable(var)), None) => {
-                let cell = match vns.get(var) {
-                    Some(cell) => cell.clone(),
-                    None => {
-                        let h = self.h;
-                        let cell = Cell::Ref(Addr::Heap(h));
-                        if &**var != "_" {
-                            vns.insert(var.clone(), cell.clone());
-                        }
-                        cell
-                    }
-                };
-                let n = vs0.entry(cell.clone()).or_insert(0);
-                if *n == 0 {
-                    vs.push(cell.clone());
-                }
-                *n += 1;
+        let cell = match term {
+            Term::Variable(v) => {
+                let h = self.h;
+                let cell = Cell::Ref(Addr::Heap(h));
                 self.heap.push(cell.clone());
                 self.h += 1;
+                *vs0.entry(cell.clone()).or_insert(0) += 1;
+                if &*v != "_" {
+                    vns.insert(v.clone(), cell.clone());
+                }
                 cell
             }
-            (None, Some(cell)) => cell,
-            _ => unreachable!(),
+            Term::Atomic(c) => Cell::Con(c),
+            term @ Term::Compound(..) => {
+                let mut cells = Vec::new();
+                for term in term.post_order_iter() {
+                    match term {
+                        Term::Variable(_) | Term::Atomic(_) => (),
+                        Term::Compound(atom, args) => {
+                            let arity = args.len();
+                            let h = self.h;
+                            let cell = if arity == 2 && &**atom == "." {
+                                Cell::Lis(h)
+                            } else {
+                                let pi = Pi(atom.clone(), arity);
+                                let cell = Cell::Str(h + 1);
+                                self.heap.push(cell.clone());
+                                self.heap.push(Cell::Fn(pi));
+                                self.h += 2;
+                                cell
+                            };
+                            let len = args
+                                .iter()
+                                .filter(|arg| match arg {
+                                    Term::Variable(_) | Term::Atomic(_) => {
+                                        false
+                                    }
+                                    Term::Compound(..) => true,
+                                })
+                                .count();
+                            let mut iter = cells.drain(cells.len() - len..);
+                            for arg in args.iter() {
+                                let cell = match arg {
+                                    Term::Variable(v) => match vns.get(v) {
+                                        Some(cell) => cell.clone(),
+                                        None => {
+                                            let h = self.h;
+                                            let cell = Cell::Ref(Addr::Heap(h));
+                                            *vs0.entry(cell.clone())
+                                                .or_insert(0) += 1;
+                                            if &**v != "_" {
+                                                vns.insert(
+                                                    v.clone(),
+                                                    cell.clone(),
+                                                );
+                                            }
+                                            cell
+                                        }
+                                    },
+                                    Term::Atomic(c) => Cell::Con(c.clone()),
+                                    Term::Compound(..) => iter.next().unwrap(),
+                                };
+                                self.heap.push(cell);
+                                self.h += 1;
+                            }
+                            assert!(iter.next().is_none());
+                            drop(iter);
+                            cells.push(cell);
+                        }
+                    }
+                }
+                assert!(cells.len() == 1);
+                cells.pop().unwrap()
+            }
         };
+        let mut vs = Vec::with_capacity(vs0.len());
+        let mut pdl = Vec::new();
+        match cell {
+            ref cell @ Cell::Ref(_) => vs.push(cell.clone()),
+            Cell::Con(_) => (),
+            Cell::Lis(h) => pdl.extend((0..2).map(|i| Addr::Heap(h + i)).rev()),
+            Cell::Str(h) => pdl.push(Addr::Heap(h - 1)),
+            Cell::Fn(_) => unreachable!(),
+        };
+        let mut visited = HashSet::new();
+        while let Some(a0) = pdl.pop() {
+            let d0 = self.deref(a0);
+            if !visited.insert(d0) {
+                continue;
+            }
+            match *self.store(d0) {
+                ref cell @ Cell::Ref(_) => vs.push(cell.clone()),
+                Cell::Con(_) => (),
+                Cell::Lis(h) => {
+                    pdl.extend((0..2).map(|i| Addr::Heap(h + i)).rev())
+                }
+                Cell::Str(h) => {
+                    let pi = match self.heap[h] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    let n = pi.arity();
+                    pdl.extend((1..n + 1).map(|i| Addr::Heap(h + i)).rev());
+                }
+                Cell::Fn(_) => unreachable!(),
+            }
+        }
         (cell, vs, vs0, vns)
     }
 
