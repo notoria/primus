@@ -551,49 +551,69 @@ impl Machine {
         (cell, vs, vs0, vns)
     }
 
-    pub(super) fn term_from_heap(&mut self, a0: Addr) -> Term {
-        self._term_from_heap(&mut HashMap::new(), &mut 0, a0)
-    }
-
     // Warning: Calling this with cyclic term will exhaust the memory and
     // crash the machine.
-    fn _term_from_heap(
-        &mut self,
-        visited: &mut HashMap<Addr, Var>,
-        id: &mut usize,
-        a0: Addr,
-    ) -> Term {
-        let a = self.deref(a0);
-        match *self.store(a) {
-            Cell::Ref(a) => match visited.get(&a).cloned() {
-                Some(v) => Term::Variable(v),
-                None => {
-                    let v = Var::from(format!("_{}", *id));
-                    *id += 1;
-                    visited.insert(a, v.clone());
-                    Term::Variable(v)
+    pub(super) fn term_from_heap(&mut self, a0: Addr) -> Term {
+        let mut stack = Vec::new();
+        let mut input = vec![a0];
+        let mut output = Vec::new();
+        let mut visited = HashMap::new();
+        let mut id = 0;
+        loop {
+            match stack.last() {
+                Some(&(_, arity, i)) => {
+                    let len = output[i..].len();
+                    if len == arity {
+                        let (atom, _, _) = stack.pop().unwrap();
+                        let args = output.split_off(i);
+                        let term = Term::Compound(atom, args);
+                        output.push(term);
+                        continue;
+                    } else if len > arity {
+                        unreachable!()
+                    }
                 }
-            },
-            Cell::Con(ref constant) => Term::Atomic(constant.clone()),
-            Cell::Lis(h) => {
-                let mut args = Vec::with_capacity(2);
-                for a in (0..2).map(|i| Addr::Heap(h + i)) {
-                    args.push(self._term_from_heap(visited, id, a));
-                }
-                Term::Compound(Atom::from("."), args)
+                None => (),
             }
-            Cell::Str(h) => {
-                let Pi(atom, arity) = match self.heap[h] {
-                    Cell::Fn(ref pi) => pi.clone(),
-                    _ => unreachable!(),
-                };
-                let mut args = Vec::with_capacity(arity);
-                for a in (1..arity + 1).map(|i| Addr::Heap(h + i)) {
-                    args.push(self._term_from_heap(visited, id, a));
+            let a = match input.pop() {
+                Some(a) => self.deref(a),
+                None => break,
+            };
+            match *self.store(a) {
+                Cell::Ref(a) => {
+                    let term = match visited.get(&a).cloned() {
+                        Some(v) => Term::Variable(v),
+                        None => {
+                            let v = Var::from(format!("_{}", id));
+                            id += 1;
+                            visited.insert(a, v.clone());
+                            Term::Variable(v)
+                        }
+                    };
+                    output.push(term)
                 }
-                Term::Compound(atom, args)
+                Cell::Con(ref constant) => {
+                    let term = Term::Atomic(constant.clone());
+                    output.push(term)
+                }
+                Cell::Lis(h) => {
+                    stack.push((Atom::from("."), 2, output.len()));
+                    input.extend((0..2).map(|i| Addr::Heap(h + i)).rev());
+                }
+                Cell::Str(h) => {
+                    let Pi(atom, arity) = match self.heap[h] {
+                        Cell::Fn(ref pi) => pi.clone(),
+                        _ => unreachable!(),
+                    };
+                    stack.push((atom, arity, output.len()));
+                    input.extend(
+                        (1..arity + 1).map(|i| Addr::Heap(h + i)).rev(),
+                    );
+                }
+                _ => unreachable!(),
             }
-            _ => unreachable!(),
         }
+        assert!(output.len() == 1);
+        output.pop().unwrap()
     }
 }
