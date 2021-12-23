@@ -444,7 +444,7 @@ open(Path, Mode, Stream, Options0) :-
         Options
     ), !,
     catch(
-        '$open_file_stream'(Path, Mode, T, R, EoS, A, Stream),
+        '$open_stream_from_file'(Path, Mode, T, R, EoS, A, Stream),
         error(E, _),
         throw(error(E, open/4))
     ).
@@ -455,7 +455,7 @@ consult(Path) :-
 consult(Path) :-
     atom(Path),
     catch(
-        '$open_file_stream'(Path, read, text, false, eof_code, _, S),
+        '$open_stream_from_file'(Path, read, text, false, eof_code, _, S),
         error(existence_error(source_sink, _), _),
         false
     ),
@@ -467,7 +467,7 @@ consult(Path0) :-
     append(PathCs0, ".pl", PathCs),
     atom_chars(Path, PathCs),
     catch(
-        '$open_file_stream'(Path, read, text, false, eof_code, _, S),
+        '$open_stream_from_file'(Path, read, text, false, eof_code, _, S),
         error(E, _),
         throw(error(E, consult/1))
     ),

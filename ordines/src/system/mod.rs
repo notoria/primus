@@ -1132,8 +1132,8 @@ impl Machine {
                         continue;
                     }
                 }
-                ("$open_file_stream", 7) => {
-                    if let Err(cell) = self.open_file_stream() {
+                ("$open_stream_from_file", 7) => {
+                    if let Err(cell) = self.open_stream_from_file() {
                         self.registers[0] = cell;
                         pi = Pi(Atom::from("throw"), 1);
                         continue;

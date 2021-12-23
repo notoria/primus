@@ -111,7 +111,7 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn open_file_stream(&mut self) -> Result<(), Cell> {
+    pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let a2 = self.deref(Addr::Reg(2));
@@ -185,7 +185,7 @@ impl Machine {
             Mode::Write(true) => file.append(true),
             Mode::Write(false) => file.write(true),
         };
-        let pi = Pi(Atom::from("$open_file_stream"), 7);
+        let pi = Pi(Atom::from("$open_stream_from_file"), 7);
         match fs::metadata(&*path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
