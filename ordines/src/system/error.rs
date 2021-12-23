@@ -105,4 +105,14 @@ impl Machine {
             pi,
         )
     }
+
+    #[allow(dead_code)]
+    pub(super) fn domain_error(
+        &mut self,
+        domain: Constant,
+        term: Cell,
+        pi: Pi,
+    ) -> Cell {
+        self.error(Atom::from("domain_error"), &[Cell::Con(domain), term], pi)
+    }
 }
