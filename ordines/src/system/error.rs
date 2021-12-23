@@ -106,7 +106,6 @@ impl Machine {
         )
     }
 
-    #[allow(dead_code)]
     pub(super) fn domain_error(
         &mut self,
         domain: Constant,

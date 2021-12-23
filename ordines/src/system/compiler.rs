@@ -917,71 +917,15 @@ impl Machine {
     }
 
     pub(super) fn compile_from_stream(&mut self) -> Result<(), Cell> {
-        let a0 = self.deref(Addr::Reg(0));
-        let (term, stream_id) = match *self.store(a0) {
-            Cell::Str(a) => {
-                let pi = match &self.heap[a] {
-                    Cell::Fn(pi) => pi,
-                    _ => unreachable!(),
-                };
-                /*
-                if pi.pair() != ("stream", 1) {
-                    unreachable!()
-                }
-                match self.store(Addr::Heap(a + 1)) {
-                    Cell::Con(Constant::Number(n)) => match &**n {
-                        Number::Int(n) => (Cell::Str(a), n.to_usize()),
-                        _ => unreachable!(),
-                    },
-                    _ => unreachable!(),
-                }
-                // */
-                match pi.pair() {
-                    ("stream", 1) => {
-                        let addr = self.deref(Addr::Heap(a + 1));
-                        match self.store(addr) {
-                            Cell::Con(Constant::Number(n)) => match &**n {
-                                Number::Int(n) => (Cell::Str(a), n.to_usize()),
-                                _ => unreachable!(),
-                            },
-                            _ => unreachable!(),
-                        }
-                    }
-                    _ => unreachable!(),
-                }
-            }
-            Cell::Con(Constant::Atom(ref atom)) => {
-                let stream_id = self.alias_stream.get(&**atom).cloned();
-                (Cell::Con(Constant::Atom(atom.clone())), stream_id)
-            }
-            _ => unreachable!(),
-        };
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
-        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
-            let category = Constant::Atom(Atom::from("stream"));
-            m.existence_error(category, cell, pi)
-        };
-        let stream = match stream_id {
-            Some(stream_id) => match self.streams.get_mut(&stream_id) {
-                Some(stream) => stream,
-                None => return Err(existence_err(self, term, pi)),
-            },
-            None => return Err(existence_err(self, term, pi)),
-        };
-        match stream.mode() {
-            Mode::Read => (),
-            Mode::Write(_) => {
-                let operation = Constant::Atom(Atom::from("input"));
-                let ty = Constant::Atom(Atom::from("stream"));
-                return Err(self.permission_error(operation, ty, term, pi));
-            }
-        }
+        let a0 = self.deref(Addr::Reg(0));
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_read), pi)?;
         let mut clauses = Vec::with_capacity(16);
         let term;
         loop {
             let clause = {
                 let term = match prolog::read_term(
-                    stream,
+                    &mut stream,
                     &self.ops,
                     self.flags.parser,
                 ) {

@@ -99,6 +99,22 @@ pub enum Mode {
     Write(bool), // Can append?
 }
 
+impl Mode {
+    pub fn is_read(&self) -> bool {
+        match self {
+            Mode::Read => true,
+            Mode::Write(_) => false,
+        }
+    }
+
+    pub fn is_write(&self) -> bool {
+        match self {
+            Mode::Read => false,
+            Mode::Write(_) => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum RawStream {
     // BoxedRead(Rc<RefCell<BufReader<Box<dyn Read + 'static>>>>),
