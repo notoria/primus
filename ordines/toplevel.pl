@@ -404,11 +404,15 @@ read_term_from_stream(Stream, Term, Options0) :-
     catch(
         list_lasts(Options0, Options),
         error(E, _),
-        throw(error(E, read_term_from_stream/4))
+        throw(error(E, read_term_from_stream/3))
     ),
-    maplist(in_([variables(Vs), variable_names(VNs), singleton(Ss)]), Options),
+    maplist(in_([variables(Vs), variable_names(VNs), singletons(Ss)]), Options),
     !,
-    '$read_term_from_stream'(Stream, Term, Vs, VNs, Ss).
+    catch(
+        '$read_term_from_stream'(Stream, Term, Vs, VNs, Ss),
+        error(E, _),
+        throw(error(E, read_term_from_stream/3))
+    ).
 
 execute_directive(?-(Goal)) :-
     call(Goal).
