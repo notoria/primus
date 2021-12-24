@@ -271,6 +271,40 @@ impl Machine {
         }
     }
 
+    pub(super) fn close_stream(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("$close_stream"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let (mut stream, stream_id) = self.stream_get(a0, None, pi.clone())?;
+        let force = match self.store(a1) {
+            Cell::Ref(_) => None,
+            Cell::Con(Constant::Atom(atom)) => Some(atom),
+            _ => unreachable!(),
+        };
+        let force = match force {
+            None => false,
+            Some(force) => match &**force {
+                "true" => true,
+                "false" => false,
+                _ => unreachable!(),
+            },
+        };
+        match stream.close() {
+            Err(e) if !force => {
+                eprintln!("{:?} error: {:?}", pi, e);
+                // TODO: Finish this by emitting an error.
+                Ok(())
+            }
+            _ => {
+                // stdin, stdout, stderr cannot be removed.
+                if stream_id > 2 {
+                    let _ = self.streams.remove(&stream_id);
+                }
+                Ok(())
+            }
+        }
+    }
+
     pub(super) fn get_single_char(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("get_single_char"), 2);
         let a0 = self.deref(Addr::Reg(0));

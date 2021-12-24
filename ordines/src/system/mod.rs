@@ -1139,6 +1139,13 @@ impl Machine {
                         continue;
                     }
                 }
+                ("$close_stream", 2) => {
+                    if let Err(cell) = self.close_stream() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 ("$read_term_from_stream", 5) => {
                     if let Err(cell) = self.read_term_from_stream() {
                         self.registers[0] = cell;

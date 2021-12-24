@@ -449,6 +449,18 @@ open(Path, Mode, Stream, Options0) :-
         throw(error(E, open/4))
     ).
 
+close(Stream) :-
+    close(Stream, []).
+
+close(Stream, Options0) :-
+    catch(list_lasts(Options0, Options), error(E, _), throw(error(E, close/2))),
+    maplist(in_([force(Force)|_]), Options), !,
+    catch(
+        '$close_stream'(Stream, Force),
+        error(E, _),
+        throw(error(E, close/2))
+    ).
+
 consult(Path) :-
     var(Path),
     throw(error(instantiation_error, consult/1)).
@@ -459,7 +471,8 @@ consult(Path) :-
         error(existence_error(source_sink, _), _),
         false
     ),
-    consult_stream(S), !.
+    consult_stream(S), !,
+    '$close_stream'(S, _).
 consult(Path0) :-
     atom(Path0),
     atom_chars(Path0, PathCs0),
@@ -471,7 +484,8 @@ consult(Path0) :-
         error(E, _),
         throw(error(E, consult/1))
     ),
-    consult_stream(S), !.
+    consult_stream(S), !,
+    '$close_stream'(S, _).
 
 read_execute :-
     write('?- '),
