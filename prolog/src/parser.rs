@@ -714,10 +714,7 @@ fn validate1(
 }
 
 fn negate_number(n: Num) -> Num {
-    // Not nice.
-    use std::rc::Rc;
-
-    match Rc::try_unwrap(n) {
+    match Num::try_unwrap(n) {
         Ok(n) => Num::from((-n).unwrap()),
         Err(n) => Num::from((-(*n).clone()).unwrap()),
     }
