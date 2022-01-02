@@ -6,12 +6,13 @@ add(s(X), Y, s(Z)) :-
 
 mul(0, _, 0).
 mul(s(X), Y, Z) :-
-    mul(X, Y, Z0),
-    add(Y, Z0, Z).
+    add(Y, Z0, Z),
+    mul(X, Y, Z0).
 
 rem(X, s(Y), X) :-
     less(X, s(Y)).
-rem(s(X), s(X), 0).
+rem(A, s(X), 0) :-
+    A = s(X).
 rem(X, s(Y), Z) :-
     greater(X, s(Y)),
     add(s(Y), X0, X),
@@ -23,16 +24,17 @@ prim(s(s(X))) :-
 
 prime(s(s(0))).
 prime(S) :-
-    greater(S, s(s(0))),
+    less(s(s(0)), S),
     rem(S, s(s(0)), R2),
-    greater(R2, 0),
+    less(0, R2),
     is_prime(s(s(s(0))), S).
 
 is_prime(X, X).
 is_prime(S0, S) :-
     rem(S, S0, R),
-    greater(R, 0),
-    is_prime(s(S0), S).
+    less(0, R),
+    add(s(s(0)), S0, S1),
+    is_prime(S1, S).
 
 less(0, s(_)).
 less(s(N0), s(N1)) :-
@@ -42,11 +44,8 @@ equal(0, 0).
 equal(s(N0), s(N1)) :-
     equal(N0, N1).
 
-greater(S, 0) :-
-    S = s(_).
-greater(S, s(N1)) :-
-    S = s(N0),
-    greater(N0, N1).
+greater(A, B) :-
+    less(B, A).
 
 nat(0, 0).
 nat(s(S0), N) :-
@@ -60,4 +59,4 @@ q(N) :-
 % indivisible_from_2_to_(s(s(X)), s(X)) :-
 
 % Run the benchmark:
-% $ time (echo "[is]. ['/tmp/prime']. q(N), N > 600, halt. " | cargo run --release -- "$(cat toplevel.pl )")
+% $ time (echo "[is]. ['benches/prime']. q(N), N > 800, halt." | cargo run --release -- "$(cat toplevel.pl )")
