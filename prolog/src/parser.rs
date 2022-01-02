@@ -652,7 +652,7 @@ impl<'ops> Parser<'ops> {
                     TermType::Compound,
                     Priority::from(0u16),
                     ExSpecifier::Term(Side::Right),
-                    term.3,
+                    Term::Compound(Atom::from("{}"), vec![term.3]),
                 );
                 let _ = self.stack.pop();
                 self.stack.push(term);
