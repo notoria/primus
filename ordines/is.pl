@@ -3,8 +3,8 @@ is(_, V) :-
     throw(error(instantiation_error, (is)/2)).
 is(A, A) :-
     number(A), !.
-is(3.141592653589793, pi) :- !.
-is(2.718281828459045, e) :- !.
+is(C, pi) :- !, C = 3.141592653589793.
+is(C, e ) :- !, C = 2.718281828459045.
 is(C, A0+B0) :- !,
     is(A, A0),
     is(B, B0),
