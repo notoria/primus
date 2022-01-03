@@ -263,7 +263,7 @@ impl Machine {
             let (d0, d1) = pdl.pop().unwrap();
             let d0 = self.deref(d0);
             let d1 = self.deref(d1);
-            if d0 == d1 || !visited.insert((d0, d1)) {
+            if d0 == d1 {
                 continue;
             }
             let cell0 = self.store(d0);
@@ -271,18 +271,24 @@ impl Machine {
             match (cell0, cell1) {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
                 (Cell::Con(c0), Cell::Con(c1)) => self.fail = c0 != c1,
-                (Cell::Lis(h0), Cell::Lis(h1)) => {
+                (&Cell::Lis(v0), &Cell::Lis(v1)) => {
+                    if v0 == v1 || !visited.insert((v0, v1)) {
+                        continue;
+                    }
                     pdl.extend(
                         (0..2)
-                            .map(|i| (Addr::Heap(h0 + i), Addr::Heap(h1 + i))),
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i))),
                     );
                 }
-                (Cell::Str(h0), Cell::Str(h1)) => {
-                    let pi0 = match self.heap[*h0] {
+                (&Cell::Str(v0), &Cell::Str(v1)) => {
+                    if v0 == v1 || !visited.insert((v0, v1)) {
+                        continue;
+                    }
+                    let pi0 = match self.heap[v0] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = match self.heap[*h1] {
+                    let pi1 = match self.heap[v1] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
@@ -293,7 +299,7 @@ impl Machine {
                     let n = pi0.arity();
                     pdl.extend(
                         (1..n + 1)
-                            .map(|i| (Addr::Heap(h0 + i), Addr::Heap(h1 + i))),
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i))),
                     );
                 }
                 _ => {
