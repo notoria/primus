@@ -508,30 +508,16 @@ execute_query([User], _, _) :-
 execute_query([Path], _, _) :-
     !,
     execute_query(consult(Path), [], []).
-% ?- block_cut(execute_query/3).
 execute_query(Term, Vs0, VNs0) :-
     fake_setup_call_cleanup(
         true,
         execute(Term, E, Succeed, NoError),
         fake_clean(NoError, Succeed, Last)
-        % (   NoError \== false, Succeed \== true ->
-        %     write('   false.\n'),
-        %     flush_output(user_output)
-        % ;   Last = true
-        % )
     ),
     throw_error(E),
     terms_equations(VNs0, Terms, VNs),
-    % (   Last == true, !
-    % ;   Last = false
-    % ),
     \+ print_and_read_input_if_not_last(Last, Terms, VNs),
     !.
-    % TODO: why is this broken?
-    % (   print_and_read_input_if_not_last(Last, Terms, VNs) ->
-    %     true
-    % ;   !
-    % ).
 
 fake_clean(NoError, Succeed, Last) :-
     NoError \== false,
@@ -561,22 +547,10 @@ print_and_read_input_if_not_last(Last, Terms, VNs) :-
     maplist(write, Cs),
     flush_output(user_output),
     decision0(Last, Cs).
-    % (   Last == true ->
-    %     write(last), nl,
-    %     (   list_last(Cs, C), char_type(C, graphic_token) ->
-    %         write(' .\n')
-    %     ;   write('.\n')
-    %     )
-    % ;   write(get), nl, get_single_char(C), write(done), nl, !, decision(C)
-    % ).
 
 decision0(Last, Cs) :-
     Last == true, !,
-    % (   list_last(Cs, C), char_type(C, graphic_token) ->
-    %     write(' .\n')
-    % ;   write('.\n')
-    % ),
-    decision1(Cs), !,
+    decision1(Cs),
     write('.\n'),
     flush_output(user_output).
 decision0(Last, Cs) :-
@@ -590,7 +564,7 @@ nl_throw(E) :-
 decision1(Cs) :-
     list_last(Cs, C),
     char_type(C, graphic_token),
-    write(' ').
+    write(' '), !.
 decision1(_).
 
 decision(C) :-
@@ -657,44 +631,12 @@ seen([], Eqs, Eqs).
 seen([Eq0|Eqs0], Eqs1, Eqs) :-
     seen_helper(Eq0, Eqs0, Eqs1, Eqs2),
     seen(Eqs0, Eqs2, Eqs).
-% seen([Eq0|Eqs0], Eqs1, Eqs) :-
-%     (   Eq0 = (N = V), var(V), occurrences(is_eq(V), Eqs0, N0) ->
-%         (   N0 =:= 0 ->
-%             % Remove singleton.
-%             Eqs2 = Eqs1
-%         ;   N0 =:= 1,
-%             maplist(term_variables, Eqs0, Vss),
-%             append(Vss, Vs),
-%             occurrences(==(V), Vs, N1),
-%             N1 =:= 1 ->
-%             % The singleton is the only one that remains.
-%             % So this equation is permuted.
-%             Eqs2 = [V = N|Eqs1]
-%         ;   Eqs2 = [N = V|Eqs1]
-%         )
-%     ;   Eqs2 = [Eq0|Eqs1]
-%     ),
-%     seen(Eqs0, Eqs2, Eqs).
 
 seen_helper(A = V, Eqs0, Eqs1, Eqs) :-
     var(V),
     occurrences(is_eq(V), Eqs0, N0), !,
     seen_helper2(N0, V, A, Eqs0, Eqs1, Eqs), !.
-/*
-    (   N0 == 0 ->
-        % Remove singleton.
-        Eqs = Eqs1
-    ;   N0 == 1,
-        maplist(term_variables, Eqs0, Vss),
-        append(Vss, Vs),
-        occurrences(==(V), Vs, N1),
-        N1 == 1 ->
-        % The singleton is the only one that remains.
-        % So this equation is permuted.
-        Eqs = [V = A|Eqs1]
-    ;   Eqs = [A = V|Eqs1]
-    ).
-% */
+
 seen_helper(Eq0, _Eqs0, Eqs1, [Eq0|Eqs1]).
 
 seen_helper2(0, _, _, _, Eqs, Eqs).
@@ -705,46 +647,19 @@ seen_helper2(1, V, A, Eqs0, Eqs1, [V = A|Eqs1]) :-
         N1 == 1.
 seen_helper2(_, V, A, _, Eqs1, [A = V|Eqs1]).
 
-% seen_helper(Eq0, Eqs1, Eqs) :-
-%     (   Eq0 = (N = V), var(V), occurrences(is_eq(V), Eqs0, N0) ->
-%         (   N0 =:= 0 ->
-%             % Remove singleton.
-%             Eqs = Eqs1
-%         ;   N0 =:= 1,
-%             maplist(term_variables, Eqs0, Vss),
-%             append(Vss, Vs),
-%             occurrences(==(V), Vs, N1),
-%             N1 =:= 1 ->
-%             % The singleton is the only one that remains.
-%             % So this equation is permuted.
-%             Eqs = [V = N|Eqs1]
-%         ;   Eqs = [N = V|Eqs1]
-%         )
-%     ;   Eqs = [Eq0|Eqs1]
-%     ).
-
 is_eq(V0, _ = V) :-
     V0 == V.
 
-% :- meta_predicate occurrences(1, ?, ?).
 occurrences(G, Ls, N) :-
     occurrences_(G, Ls, 0, N).
 
-% :- meta_predicate occurrences_(1, ?, ?, ?).
 occurrences_(_, [], N, N).
 occurrences_(G, [Eq|Eqs], N0, N) :-
     call(G, Eq), !,
-    % N1 is N0 + 1,
     '$add'(N0, 1, N1),
     occurrences_(G, Eqs, N1, N).
 occurrences_(G, [_|Eqs], N0, N) :-
     occurrences_(G, Eqs, N0, N).
-% occurrences_(G, [Eq|Eqs], N0, N) :-
-%     (   call(G, Eq) ->
-%         N1 is N0 + 1
-%     ;   N1 = N0
-%     ),
-%     occurrences_(G, Eqs, N1, N).
 
 list_last([L0|Ls], L) :-
     list_last(Ls, L0, L).
