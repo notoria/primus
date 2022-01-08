@@ -473,7 +473,7 @@ impl Machine {
                     if visited.insert(v) {
                         if unique.insert(v) {
                             addrs.push(a);
-                            stack.push((2 - 1, v));
+                            stack.push((2, v));
                             pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev());
                         }
                     } else {
@@ -483,12 +483,12 @@ impl Machine {
                 ref cell @ Cell::Str(v) => {
                     if visited.insert(v) {
                         if unique.insert(v) {
-                            let Pi(_, arity) = match self.heap[v] {
+                            let &Pi(_, arity) = match self.heap[v] {
                                 Cell::Fn(ref pi) => pi,
                                 _ => unreachable!(),
                             };
                             addrs.push(a);
-                            stack.push((arity - 1, v));
+                            stack.push((arity, v));
                             pdl.extend(
                                 (1..arity + 1).map(|i| Addr::Heap(v + i)).rev(),
                             );
