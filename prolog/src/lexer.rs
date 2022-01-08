@@ -463,6 +463,7 @@ impl<'read> Lexer<'read> {
                 // c if let Some(c) = self.non_quote_char(c)? => Ok(c),
                 c if single_quote_char(c) => match self.peek_char()? {
                     Some(peek) if single_quote_char(peek) => {
+                        let _ = self.next_char();
                         s.push(c);
                         continue;
                     }
@@ -542,6 +543,7 @@ impl<'read> Lexer<'read> {
                 }
                 c if double_quote_char(c) => match self.peek_char()? {
                     Some(peek) if double_quote_char(peek) => {
+                        let _ = self.next_char();
                         s.push(c);
                         continue;
                     }
@@ -589,6 +591,7 @@ impl<'read> Lexer<'read> {
                 }
                 c if back_quote_char(c) => match self.peek_char()? {
                     Some(peek) if back_quote_char(peek) => {
+                        let _ = self.next_char();
                         s.push(c);
                         continue;
                     }
