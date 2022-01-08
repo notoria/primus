@@ -259,6 +259,22 @@ impl Machine {
                     self.registers[2] = list;
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
+                // Term Cycles.
+                ("$term_cycles", 2) => {
+                    let cells = self.term_cycles(Addr::Reg(0));
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                    for cell in cells.into_iter().rev() {
+                        let h = self.h;
+                        self.heap.push(cell);
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+
+                    self.registers[2] = list;
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
                 // Term comparison.
                 ("@<", 2) => {
                     self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))

@@ -442,6 +442,84 @@ impl Machine {
         refs
     }
 
+    pub(super) fn term_cycles(&self, a0: Addr) -> Vec<Cell> {
+        // In pre-order, find the cycles.
+        let mut addrs = Vec::new();
+        let mut cycles = HashSet::new();
+        let mut visited = HashSet::new();
+        let mut unique = HashSet::new();
+        let mut stack = Vec::new();
+        let mut pdl = vec![a0];
+        loop {
+            match stack.last_mut() {
+                Some((arity, _)) => {
+                    if *arity == 0 {
+                        let (_, v) = stack.pop().unwrap();
+                        let _ = visited.remove(&v);
+                        continue;
+                    } else {
+                        *arity -= 1;
+                    }
+                }
+                None => (),
+            }
+            let a = match pdl.pop() {
+                Some(a) => self.deref(a),
+                None => break,
+            };
+            match *self.store(a) {
+                Cell::Ref(_) | Cell::Con(_) => (),
+                ref cell @ Cell::Lis(v) => {
+                    if visited.insert(v) {
+                        if unique.insert(v) {
+                            addrs.push(a);
+                            stack.push((2 - 1, v));
+                            pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev());
+                        }
+                    } else {
+                        let _ = cycles.insert(cell);
+                    }
+                }
+                ref cell @ Cell::Str(v) => {
+                    if visited.insert(v) {
+                        if unique.insert(v) {
+                            let Pi(_, arity) = match self.heap[v] {
+                                Cell::Fn(ref pi) => pi,
+                                _ => unreachable!(),
+                            };
+                            addrs.push(a);
+                            stack.push((arity - 1, v));
+                            pdl.extend(
+                                (1..arity + 1).map(|i| Addr::Heap(v + i)).rev(),
+                            );
+                        }
+                    } else {
+                        let _ = cycles.insert(cell);
+                    }
+                }
+                Cell::Fn(_) => unreachable!(),
+            }
+        }
+
+        // Cycles only.
+        addrs.retain(|&a| cycles.contains(self.store(a)));
+        // No duplicated cycles.
+        let cells: Vec<_> = addrs
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|&(i, &a0)| {
+                !addrs[..i]
+                    .iter()
+                    .any(|&a| self.term_cmp(a0, a) == Ordering::Equal)
+            })
+            .map(|(_, &a)| self.store(a).clone())
+            .rev()
+            .collect();
+        // eprintln!("cycles: {:?}", cells);
+        cells
+    }
+
     pub(super) fn term_to_heap(
         &mut self,
         term: Term,
