@@ -182,97 +182,85 @@ repeat :-
  * Temporary.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
-dup(A, A, [A, A]) :- !.
-dup(_, A, [A]).
+quoted(Cs0, _) :-
+    var(Cs0),
+    throw(error(instantiation_error, quoted/2)).
+quoted(Cs0, Cs) :-
+    quoted_(Cs0, Cs), !.
 
-quoted(Cs0, Cs) :-
+quoted_(Cs, Cs) :-
+    member(Cs, ["[]", "{}", "!", ";"]).
+quoted_(Cs0, Cs) :-
+    % Handle single quote, layout, escape character.
+    maplist('$char_chars', Cs0, Css),
+    append(Css, Cs1),
+    Cs0 \= Cs1,
+    append(["'", Cs1, "'"], Cs).
+quoted_(Cs0, Cs) :-
+    Cs0 = [C|_],
+    member(T, [numeric, upper]),
+    char_type(C, T),
+    append(["'", Cs0, "'"], Cs).
+quoted_(Cs0, Cs) :-
+    member(Cs0, [".", ""]),
+    append(["'", Cs0, "'"], Cs).
+quoted_(Cs0, Cs) :-
+    member(Cs0, [['_'|_], [/, *|_]]),
+    append(["'", Cs0, "'"], Cs).
+quoted_(Cs0, Cs) :-
     member(C, Cs0),
-    \+ char_type(C, prolog), !,
-    maplist('$char_chars', Cs0, Cs1),
-    append(Cs1, Cs2),
-    append(["'", Cs2, "'"], Cs).
-quoted([C], [C]) :-
-    member(C, [!, ;]), !.
-quoted(".", "'.'") :- !.
-quoted(Cs, Cs) :-
-    Cs = "[]".
-quoted(Cs, Cs) :-
-    Cs = "{}".
-quoted(Cs0, Cs) :-
-    Cs0 = [/, *|_], !,
+    char_type(C, solo),
     append(["'", Cs0, "'"], Cs).
-quoted("\a", Cs) :-
-    Cs = "'\\a'", !.
-quoted("\b", Cs) :-
-    Cs = "'\\b'", !.
-quoted("\f", Cs) :-
-    Cs = "'\\f'", !.
-quoted("\n", Cs) :-
-    Cs = "'\\n'", !.
-quoted("\r", Cs) :-
-    Cs = "'\\r'", !.
-quoted("\t", Cs) :-
-    Cs = "'\\t'", !.
-quoted("\v", Cs) :-
-    Cs = "'\\v'", !.
-quoted(Cs0, Cs) :-
-    member(C, ['', ',', '"', '%', '`']),
-    member(C, Cs0), !,
-    append(["'", Cs0, "'"], Cs).
-quoted([C|Cs0], Cs) :-
-    member(T, [upper, numeric]),
-    char_type(C, T), !,
-    append(["'", [C|Cs0], "'"], Cs).
-quoted(['_'|Cs0], Cs) :-
-    !,
-    append(["'", ['_'|Cs0], "'"], Cs).
-quoted(Cs0, Cs) :-
-    member(T, [solo, whitespace]),
+quoted_(Cs0, Cs) :-
     member(C, Cs0),
-    char_type(C, T), !,
+    member(C, ",\"%`"),
     append(["'", Cs0, "'"], Cs).
-quoted(Cs0, Cs) :-
-    member('''', Cs0), !,
-    maplist(dup(''''), Cs0, Cs1),
-    append(Cs1, Cs2),
-    append(["'", Cs2, "'"], Cs).
-quoted(Cs0, Cs) :-
+quoted_(Cs0, Cs) :-
     member(C0, Cs0),
-    char_type(C0, alnum),
+    char_type(C0, alphanumeric),
     member(C1, Cs0),
-    char_type(C1, graphic_token), !,
+    char_type(C1, graphic_token),
     append(["'", Cs0, "'"], Cs).
-quoted(Cs, Cs).
+quoted_(Cs, Cs).
 
 % `write_canonical_to_chars/3`?
 write_term_to_chars0(Term, Settings, Cs) :-
+    write_term_to_chars0(Term, [], Settings, Cs).
+
+write_term_to_chars0(Term, _Visited, Settings, Cs) :-
     var(Term), !,
     member(variable_names(VNs), Settings),
     member(A=V, VNs),
     V == Term,
     atom_chars(A, Cs), !.
-write_term_to_chars0(Term, _Settings, Cs) :-
-    atom(Term), !,
-    atom_chars(Term, Cs0),
-    once(quoted(Cs0, Cs)).
-write_term_to_chars0(Term, _Settings, Cs) :-
+write_term_to_chars0(Term, _Visited, _Settings, Cs) :-
     number(Term), !,
     number_chars(Term, Cs).
-write_term_to_chars0(Term, Settings, Cs) :-
+write_term_to_chars0(Term, _Visited, _Settings, Cs) :-
+    atom(Term), !,
+    atom_chars(Term, Cs0),
+    quoted(Cs0, Cs).
+write_term_to_chars0(Term, Visited, Settings, Cs) :-
+    member(Term0, Visited), Term0 == Term, !,
+    member(variable_names(VNs), Settings),
+    member(A=V, VNs),
+    V == Term,
+    atom_chars(A, Cs), !.
+write_term_to_chars0(Term, Visited, Settings, Cs) :-
     compound(Term), !,
     Term =.. [A|Args],
     write_term_to_chars0(A, Settings, Cs0),
-    write_args_to_chars0(Args, Settings, Cs2),
+    write_args_to_chars0(Args, [Term|Visited], Settings, Cs2),
     append([Cs0, "(", Cs2, ")"], Cs).
 
-write_args_to_chars0([A|As], Settings, Cs) :-
-    write_args_to_chars0(As, A, Settings, Cs).
+write_args_to_chars0([A|As], Visited, Settings, Cs) :-
+    write_args_to_chars0(As, A, Visited, Settings, Cs).
 
-write_args_to_chars0([], A0, Settings, Cs) :-
-    write_term_to_chars0(A0, Settings, Cs).
-write_args_to_chars0([A|As], A0, Settings, Cs) :-
-    write_term_to_chars0(A0, Settings, Cs0),
-    write_args_to_chars0(As, A, Settings, Cs1),
+write_args_to_chars0([], A0, Visited, Settings, Cs) :-
+    write_term_to_chars0(A0, Visited, Settings, Cs).
+write_args_to_chars0([A|As], A0, Visited, Settings, Cs) :-
+    write_term_to_chars0(A0, Visited, Settings, Cs0),
+    write_args_to_chars0(As, A, Visited, Settings, Cs1),
     append([Cs0, ",", Cs1], Cs).
 
 get_single_char(C) :-
@@ -333,30 +321,35 @@ same_length([_|As], [_|Bs]) :-
 char_type(C, T) :-
     '$char_type'(C, T).
 
-extend_variable_list(Vs, VNs0, VNs) :-
+extend_variable_list(Type, Vs, VNs0, VNs) :-
     reverse(VNs0, RevVNs0),
-    once(extend_variable_list_(Vs, 0, RevVNs0, RevVNs)),
+    once(extend_variable_list_(Type, Vs, 0, RevVNs0, RevVNs)),
     reverse(RevVNs, VNs).
 
-extend_variable_list_([], _, VNs, VNs).
-extend_variable_list_([V|Vs], N, VNs0, VNs) :-
-    member(_=V0, VNs0), V0 == V,
-    extend_variable_list_(Vs, N, VNs0, VNs).
-extend_variable_list_([V|Vs], N0, VNs0, VNs) :-
-    variable_name(VNs0, N0, N, A),
-    extend_variable_list_(Vs, N, [A=V|VNs0], VNs).
+extend_variable_list_(_, [], _, VNs, VNs).
+extend_variable_list_(Type, [V|Vs], N, VNs0, VNs) :-
+    member(_=V0, VNs0), V0 == V, !,
+    extend_variable_list_(Type, Vs, N, VNs0, VNs).
+extend_variable_list_(Type, [V|Vs], N0, VNs0, VNs) :-
+    variable_name(Type, VNs0, N0, N, A),
+    extend_variable_list_(Type, Vs, N, [A=V|VNs0], VNs).
 
-variable_name(VNs, N0, N, VN) :-
-    '$nvariable'(fabricated, N0, VN),
-    unique_name(VNs, VN), !,
+variable_name(fabricated, VNs, N0, N, A) :-
+    '$nvariable'(fabricated, N0, A),
+    unique_name(VNs, A), !,
     '$add'(N0, 1, N).
-variable_name(VNs, N0, N, VN) :-
+variable_name(numeric, VNs, N0, N, A) :-
+    number_chars(N0, Cs),
+    atom_chars(A, ['_'|Cs]),
+    unique_name(VNs, A), !,
+    '$add'(N0, 1, N).
+variable_name(Type, VNs, N0, N, VN) :-
     '$add'(N0, 1, N1),
-    variable_name(VNs, N1, N, VN).
+    variable_name(Type, VNs, N1, N, VN).
 
-unique_name(VNs, VN) :-
-    member(VN0=_, VNs),
-    VN0 = VN, !,
+unique_name(VNs, A) :-
+    member(A0=_, VNs),
+    A0 = A, !,
     false.
 unique_name(_, _).
 
@@ -620,25 +613,31 @@ terms_equations(VNs0, Terms, VNs) :-
     % Remake equations.
     maplist(remake_equation, VNs0, Terms0, VNs1),
 
-    % Extend.
-    extend_variable_list(InterestVs, VNs0, VNs2),
+    % Cyclic terms.
+    '$term_cycles'(VNs0, Cs),
 
-    append(VNs1, VNs2, VNs),
+    % Extend.
+    % extend_variable_list(InterestVs, VNs0, VNs2),
+    %% append(InterestVs, Cs, Ts),
+    %% extend_variable_list(Ts, VNs0, VNs2),
+    %% append(VNs1, VNs2, VNs),
+    extend_variable_list(fabricated, InterestVs, VNs0, VNs2),
+    append(VNs0, VNs2, VNs3),
+    extend_variable_list(numeric, Cs, VNs3, VNs4),
+    append(VNs3, VNs5, VNs4),
+    maplist(remake_equation, VNs5, Terms1, VNs6),
+    append([VNs1, VNs2, VNs5, VNs6], VNs),
 
     % Remove duplicated and uninteresting variables.
-    reverse(Terms0, RevTerms0),
-    seen(RevTerms0, [], Terms1),
-
-    cut(Terms1, Terms).
-
-% FIXME: Find a better name.
-cut([], [true]) :- !.
-cut(Terms, Terms).
+    append(Terms0, Terms1, Terms2),
+    reverse(Terms2, RevTerms),
+    seen(RevTerms, [], Terms).
 
 remake_equation(N=T, V=T, N=V).
 
-print_goal(Terms, VNs, Cs) :-
-    maplist(print_goal_(VNs, 20, ", "), Terms, Css),
+print_goal([], _VNs, "true").
+print_goal([Term|Terms], VNs, Cs) :-
+    maplist(print_goal_(VNs, 20, ", "), [Term|Terms], Css),
     append(Css, Cs0),
     append(Cs, ", ", Cs0).
 
@@ -759,7 +758,10 @@ repl_error(E) :-
     write('caught: '),
     flush_output(user_output),
     term_variables(E, Vs),
-    extend_variable_list(Vs, [], VNs),
+    '$term_cycles'(E, Ds),
+    extend_variable_list(fabricated, Vs, [], VNs0),
+    extend_variable_list(numeric, Ds, [], VNs1),
+    append(VNs0, VNs1, VNs),
     write_term_to_chars0(E, [variable_names(VNs)], Cs),
     maplist(write, Cs), nl,
     flush_output(user_output).
