@@ -135,7 +135,7 @@ throw(Ball) :-
     '$univ'(Term, Ls).
 
 arg(N, F, A) :-
-    '$arg'(N, F, A).
+    '$arg'(unify, N, F, A).
 
 functor(F, A, N) :-
     '$functor'(F, A, N).

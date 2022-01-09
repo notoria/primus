@@ -369,10 +369,12 @@ impl Machine {
                     }
                 }
                 // Compound term manipulation.
-                ("$arg", 3) => {
+                ("$arg", 4) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
-                    let n = match self.store(a0) {
+                    let a2 = self.deref(Addr::Reg(2));
+                    let a3 = self.deref(Addr::Reg(3));
+                    let n = match self.store(a1) {
                         Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Int(n) => {
                                 let _ = n.signum().to_usize().unwrap();
@@ -391,7 +393,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    let a = match *self.store(a1) {
+                    let a = match *self.store(a2) {
                         Cell::Str(a) => {
                             if let Cell::Fn(pi) = &self.heap[a] {
                                 if n > pi.arity() {
@@ -413,7 +415,30 @@ impl Machine {
                         _ => unreachable!(),
                     };
 
-                    self.unify(Addr::Reg(2), Addr::Heap(a));
+                    match self.store(a0) {
+                        Cell::Con(Constant::Atom(atom)) => match &**atom {
+                            "unify" => self.unify(Addr::Reg(3), Addr::Heap(a)),
+                            "set" => match self.store(a3).clone() {
+                                cell @ Cell::Ref(_) => match a3 {
+                                    // Really?
+                                    Addr::Reg(_) => self.heap[a] = cell,
+                                    Addr::Heap(_) => self.heap[a] = cell,
+                                    Addr::Stack(_) => {
+                                        let h = self.h;
+                                        let cell = Cell::Ref(Addr::Heap(h));
+                                        self.heap.push(cell.clone());
+                                        self.h += 1;
+                                        self.unify(a3, Addr::Heap(h));
+                                        self.heap[a] = cell
+                                    }
+                                }
+                                Cell::Fn(_) => unreachable!(),
+                                cell => self.heap[a] = cell,
+                            },
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }
                 }
                 ("$functor", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
