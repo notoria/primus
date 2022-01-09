@@ -745,20 +745,29 @@ impl Machine {
                         Cell::Con(Constant::Atom(atom)) => atom.clone(),
                         _ => unreachable!(),
                     };
-                    if atom.chars().count() != 1 {
-                        self.fail = true;
-                        break;
-                    }
-                    let c = atom.chars().next().unwrap();
+                    let mut chars = atom.chars();
+                    let c = chars.next().unwrap();
+                    assert!(chars.next().is_none());
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
-                    if prolog::lexer::prolog_char(c) {
-                        let h = self.h;
-                        self.heap.push(self.store(a0).clone());
-                        self.heap.push(list);
-                        self.h += 2;
-                        list = Cell::Lis(h);
-                    } else {
-                        let s = format!("\\x{:x}\\", c as u32);
+                    if !prolog::lexer::prolog_char(c)
+                        || prolog::lexer::layout_char(c)
+                        || c == '\''
+                    {
+                        let mut s = String::new();
+                        match c {
+                            '\x07' => s.push_str("\\a"),
+                            '\x08' => s.push_str("\\b"),
+                            '\x0c' => s.push_str("\\f"),
+                            '\r' => s.push_str("\\r"),
+                            '\t' => s.push_str("\\t"),
+                            '\n' => s.push_str("\\n"),
+                            '\x0b' => s.push_str("\\v"),
+                            c if !prolog::lexer::prolog_char(c) => {
+                                s.push_str(&format!("\\x{:x}\\", c as u32));
+                            }
+                            '\'' => s.push_str("''"),
+                            c => s.push(c),
+                        }
                         for c in s.chars().rev() {
                             let h = self.h;
                             let constant =
@@ -768,6 +777,12 @@ impl Machine {
                             self.h += 2;
                             list = Cell::Lis(h);
                         }
+                    } else {
+                        let h = self.h;
+                        self.heap.push(self.store(a0).clone());
+                        self.heap.push(list);
+                        self.h += 2;
+                        list = Cell::Lis(h);
                     }
 
                     self.registers[2] = list;
