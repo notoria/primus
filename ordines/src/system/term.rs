@@ -8,261 +8,225 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 impl Machine {
-    /*
-    pub(super) fn duplicate_term(&self, refs: &mut HashMap<Addr, Addr>, &mut visited: HashSet<Addr>, a0: Addr) -> Addr {
-        let mut pdl = Vec::new();
-        loop {
-        }
+    // TODO: Implement an iterative version.
+    pub(super) fn copy_term(&mut self, deep: bool, a0: Addr) -> Cell {
         let a0 = self.deref(a0);
-        match self.store(a0) {
-            r0 @ Cell::Ref(_) => {
-                debug_assert!(self.is_unbound(r0));
-                let h = self.h;
-                self.heap.push(Addr::Heap(h));
-                self.h += 1;
-                refs.insert(a0, Addr::Heap(h));
-            }
-            c0 @ Cell::Con(_) => {
-                self.heap.push(c0.clone());
-                self.h += 1;
-            }
-            Cell::Lis(h0) => {
-            }
-            Cell::Str(h0) => {
-                let pi0 = if let Cell::Fn(ref pi0) = self.heap[h0] {
-                    pi0
-                } else {
-                    unreachable!()
-                };
-                let Pi(atom, arity) = pi0;
-                let h = self.h;
-                self.heap.push(Addr::Heap(h));
-                self.heap.push(Addr::Heap(h + 1));
-                let addrs: Vec<_> = (1..arity + 1).map(|h| {
-                        self.duplicate_term(refs, visited, Addr::Heap(h))
-                    })
-                    .collect();
-                self.h += 2 + arity;
-            }
-            _ => (),
-        }
-    }
-    // */
-
-    pub fn post_order_collect(
-        &self,
-        visited: &mut HashSet<Addr>,
-        a0: Addr,
-    ) -> Vec<Addr> {
-        let a0 = self.deref(a0);
-        if visited.contains(&a0) {
-            return vec![];
-        } else {
-            visited.insert(a0);
-        }
-        match *self.store(a0) {
-            Cell::Ref(_) => vec![],
-            Cell::Con(_) => vec![],
-            Cell::Lis(h0) => {
-                let mut vec = self.post_order_collect(visited, Addr::Heap(h0));
-                let mut vec0 =
-                    self.post_order_collect(visited, Addr::Heap(h0 + 1));
-                vec.append(&mut vec0);
-                vec.push(a0);
-                vec
-            }
-            Cell::Str(h0) => {
-                let pi0 = if let Cell::Fn(pi0) = &self.heap[h0] {
-                    pi0
-                } else {
-                    unreachable!()
-                };
-                let arity = pi0.arity();
-                let mut vec = Vec::with_capacity(arity);
-                for i in 1..arity + 1 {
-                    let mut vec0 =
-                        self.post_order_collect(visited, Addr::Heap(h0 + i));
-                    vec.append(&mut vec0);
-                }
-                vec.push(Addr::Heap(h0 - 1));
-                vec
-            }
-            Cell::Fn(_) => unreachable!(),
-        }
-    }
-
-    /*
-    pub fn post_order_collect2(
-        &self,
-        visited: &mut HashSet<Cell>,
-        c0: Cell,
-    ) -> Vec<Cell> {
-        if visited.contains(&c0) {
-            return vec![];
-        } else {
-            visited.insert(c0);
-        }
-        match *self.store(a0) {
-            Cell::Ref(_) => vec![],
-            Cell::Con(_) => vec![],
-            Cell::Lis(h0) => {
-                let mut vec = self.post_order_collect2(visited, Addr::Heap(h0));
-                let mut vec0 =
-                    self.post_order_collect2(visited, Cell::Ref(Addr::Heap(h0 + 1)));
-                vec.append(&mut vec0);
-                vec.push(Addr::Heap(h0));
-                vec
-            }
-            Cell::Str(h0) => {
-                let pi0 = if let Cell::Fn(pi0) = &self.heap[h0] {
-                    pi0
-                } else {
-                    unreachable!()
-                };
-                let arity = pi0.arity();
-                let mut vec = Vec::with_capacity(arity);
-                for i in 1..arity + 1 {
-                    let mut vec0 =
-                        self.post_order_collect(visited, Addr::Heap(h0 + i));
-                    vec.append(&mut vec0);
-                }
-                vec.push(Addr::Heap(h0 - 1));
-                vec
-            }
-            _ => unreachable!(),
-        }
-    }
-    // */
-
-    // TODO: Implement Cheney's algorithm.
-    pub(super) fn duplicate_term(&mut self, a0: Addr) -> Cell {
-        let a0 = self.deref(a0);
-        match *self.store(a0) {
+        let cell = self.store(a0);
+        match cell {
             Cell::Ref(_) => {
                 let h = self.h;
-                self.heap.push(Cell::Ref(Addr::Heap(h)));
+                let cell = Cell::Ref(Addr::Heap(h));
+                self.heap.push(cell.clone());
                 self.h += 1;
-                return self.heap.last().unwrap().clone();
+                return cell;
             }
-            ref c @ Cell::Con(_) => return c.clone(),
+            Cell::Con(_) => return cell.clone(),
+            Cell::Lis(_) | Cell::Str(_) if !deep && self.term_ground(a0) => {
+                return cell.clone()
+            }
             Cell::Lis(_) | Cell::Str(_) => (),
+            Cell::Fn(_) => unreachable!(),
+        }
+        let h = self.h;
+        let mut visited = HashMap::new();
+        visited.insert(a0, Cell::Ref(a0)); // Placeholder.
+        let cell = match *cell {
+            Cell::Lis(a) => {
+                for addr in (0..2).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    self.copy_structure(deep, &mut visited, addr);
+                }
+                let h = self.h;
+                let cell = Cell::Lis(h);
+                visited.insert(a0, cell.clone());
+                for addr in (0..2).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    match visited.get(&addr) {
+                        Some(cell) => {
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            continue;
+                        }
+                        None => (),
+                    }
+                    match *self.store(addr) {
+                        Cell::Ref(_) => {
+                            let h = self.h;
+                            let cell = Cell::Ref(Addr::Heap(h));
+                            visited.insert(addr, cell.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        Cell::Con(ref c) => {
+                            let cell = Cell::Con(c.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                cell
+            }
+            Cell::Str(a) => {
+                let pi = match self.heap[a] {
+                    Cell::Fn(ref pi) => pi.clone(),
+                    _ => unreachable!(),
+                };
+                let n = pi.arity();
+                for addr in (1..n + 1).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    self.copy_structure(deep, &mut visited, addr);
+                }
+                let h = self.h;
+                let cell = Cell::Str(h + 1);
+                visited.insert(a0, cell.clone());
+                // PutStructure
+                self.heap.push(cell.clone());
+                self.heap.push(Cell::Fn(pi));
+                self.h += 2;
+                for addr in (1..n + 1).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    match visited.get(&addr) {
+                        Some(cell) => {
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            continue;
+                        }
+                        None => (),
+                    }
+                    match *self.store(addr) {
+                        Cell::Ref(_) => {
+                            let h = self.h;
+                            let cell = Cell::Ref(Addr::Heap(h));
+                            visited.insert(addr, cell.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        Cell::Con(ref c) => {
+                            let cell = Cell::Con(c.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                cell
+            }
+            _ => unreachable!(),
+        };
+        self.heap[h..].iter_mut().for_each(|cell| match cell {
+            Cell::Ref(a) => match visited.get(a).cloned() {
+                Some(cell0) => *cell = cell0,
+                None => (),
+            },
+            _ => (),
+        });
+        // eprintln!("copy_term: {:?}", &self.heap[h..]);
+        cell
+    }
+
+    pub(super) fn copy_structure(
+        &mut self,
+        deep: bool,
+        visited: &mut HashMap<Addr, Cell>,
+        a0: Addr,
+    ) {
+        if visited.get(&a0).is_some() {
+            return;
+        }
+        let cell = self.store(a0);
+        match cell {
+            Cell::Ref(_) | Cell::Con(_) => return,
+            Cell::Lis(_) | Cell::Str(_) if !deep && self.term_ground(a0) => {
+                visited.insert(a0, cell.clone());
+                return;
+            }
+            Cell::Lis(_) | Cell::Str(_) => (),
+            Cell::Fn(_) => unreachable!(),
+        }
+        visited.insert(a0, Cell::Ref(a0)); // Placeholder.
+        match *cell {
+            Cell::Lis(a) => {
+                for addr in (0..2).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    self.copy_structure(deep, visited, addr);
+                }
+                let h = self.h;
+                let cell = Cell::Lis(h);
+                visited.insert(a0, cell);
+                for addr in (0..2).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    match visited.get(&addr) {
+                        Some(cell) => {
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            continue;
+                        }
+                        None => (),
+                    }
+                    match *self.store(addr) {
+                        Cell::Ref(_) => {
+                            let h = self.h;
+                            let cell = Cell::Ref(Addr::Heap(h));
+                            visited.insert(addr, cell.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        Cell::Con(ref c) => {
+                            let cell = Cell::Con(c.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
+            Cell::Str(a) => {
+                let pi = match self.heap[a] {
+                    Cell::Fn(ref pi) => pi.clone(),
+                    _ => unreachable!(),
+                };
+                let n = pi.arity();
+                for addr in (1..n + 1).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    self.copy_structure(deep, visited, addr);
+                }
+                let h = self.h;
+                let cell = Cell::Str(h + 1);
+                visited.insert(a0, cell.clone());
+                // PutStructure
+                self.heap.push(cell);
+                self.heap.push(Cell::Fn(pi));
+                self.h += 2;
+                for addr in (1..n + 1).map(|i| Addr::Heap(a + i)) {
+                    let addr = self.deref(addr);
+                    match visited.get(&addr) {
+                        Some(cell) => {
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            continue;
+                        }
+                        None => (),
+                    }
+                    match *self.store(addr) {
+                        Cell::Ref(_) => {
+                            let h = self.h;
+                            let cell = Cell::Ref(Addr::Heap(h));
+                            visited.insert(addr, cell.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        Cell::Con(ref c) => {
+                            let cell = Cell::Con(c.clone());
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+            }
             _ => unreachable!(),
         }
-        let mut old_new = HashMap::new();
-        let mut tmp_refs = HashMap::new();
-        let addrs = self.post_order_collect(&mut HashSet::new(), a0);
-        let mut last_cell = Cell::Ref(Addr::Reg(0)); // Dummy value.
-        let h0 = self.h;
-        // Make duplicate of structures.
-        for &addr in addrs.iter() {
-            match *self.store(addr) {
-                Cell::Ref(_) => (),
-                Cell::Con(_) => (),
-                Cell::Lis(h0) => {
-                    let h = self.h;
-                    old_new.insert(Cell::Lis(h0), Cell::Lis(h));
-                    last_cell = Cell::Lis(h);
-                    for i in 0..2 {
-                        let ai = self.deref(Addr::Heap(h0 + i));
-                        match self.store(ai).clone()
-                        // match self.heap[h0 + i].clone()
-                        {
-                            Cell::Ref(a) => {
-                                let c = self.store(self.deref(a)).clone();
-                                match old_new.get(&c) {
-                                    Some(cell) => self.heap.push(cell.clone()),
-                                    None => {
-                                        let cell = Cell::Ref(Addr::Heap(h + i));
-                                        self.heap.push(cell.clone());
-
-                                        old_new.insert(c, cell);
-                                    }
-                                }
-                            }
-                            c @ Cell::Con(_) => self.heap.push(c),
-                            c @ (Cell::Lis(_) | Cell::Str(_)) => match old_new
-                                .get(&c)
-                            {
-                                Some(cell) => self.heap.push(cell.clone()),
-                                None => {
-                                    let h = self.h;
-                                    let cell = Cell::Ref(Addr::Heap(h));
-                                    self.heap.push(cell.clone());
-
-                                    tmp_refs.insert(cell.clone(), c.clone());
-                                    old_new.insert(c, cell.clone());
-                                }
-                            },
-                            _ => unreachable!(),
-                        }
-                    }
-                    self.h += 2;
-                }
-                Cell::Str(h0) => {
-                    let h = self.h;
-                    old_new.insert(Cell::Str(h0), Cell::Str(h + 1));
-                    last_cell = Cell::Str(h + 1);
-                    // PutStructure
-                    self.heap.push(Cell::Str(h + 1));
-                    let pi = match self.heap[h0] {
-                        Cell::Fn(ref pi) => pi.clone(),
-                        _ => unreachable!(),
-                    };
-                    self.heap.push(Cell::Fn(pi.clone()));
-                    self.h += 2;
-
-                    // PutConstant
-                    let h = self.h;
-                    for i in 0..pi.arity() {
-                        let ai = self.deref(Addr::Heap(h0 + 1 + i));
-                        match self.store(ai).clone()
-                        // match self.heap[h0 + 1 + i].clone()
-                        {
-                            Cell::Ref(a) => {
-                                let c = self.store(self.deref(a)).clone();
-                                match old_new.get(&c) {
-                                    Some(cell) => self.heap.push(cell.clone()),
-                                    None => {
-                                        let cell = Cell::Ref(Addr::Heap(h + i));
-                                        self.heap.push(cell.clone());
-
-                                        old_new.insert(c, cell);
-                                    }
-                                }
-                            }
-                            c @ Cell::Con(_) => self.heap.push(c),
-                            c @ (Cell::Lis(_) | Cell::Str(_)) => match old_new
-                                .get(&c)
-                            {
-                                Some(cell) => self.heap.push(cell.clone()),
-                                None => {
-                                    let h = self.h;
-                                    let cell = Cell::Ref(Addr::Heap(h));
-                                    self.heap.push(cell.clone());
-
-                                    tmp_refs.insert(cell.clone(), c.clone());
-                                    old_new.insert(c, cell);
-                                }
-                            },
-                            _ => unreachable!(),
-                        }
-                        self.h += 1;
-                    }
-                    // self.h += pi.arity();
-                }
-                _ => unreachable!(),
-            }
-        }
-        // Fix reference of cyclic terms.
-        let h = self.h;
-        for i in h0..h {
-            match tmp_refs.get(&self.heap[i]) {
-                None => (),
-                Some(cell) => self.heap[i] = old_new[cell].clone(),
-            }
-        }
-        debug_assert!(self.h == self.heap.len());
-        last_cell
     }
 
     pub(super) fn term_cmp(&self, a0: Addr, a1: Addr) -> Ordering {

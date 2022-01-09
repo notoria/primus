@@ -10,7 +10,6 @@ use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::Ordering as AtomicOrdering;
 
@@ -127,16 +126,6 @@ impl Machine {
                     // self.heap.shrink_to_fit();
                     // self.stack.shrink_to_fit();
                     // self.trail.shrink_to_fit();
-                }
-                ("$test", 1) => {
-                    let mut visited = HashSet::new();
-                    let vec =
-                        self.post_order_collect(&mut visited, Addr::Reg(0));
-                    eprintln!("{:?} {:?}", visited, vec);
-                    let h = self.h;
-                    let cell = self.duplicate_term(Addr::Reg(0));
-                    eprintln!("Cell: {:?}", cell);
-                    eprintln!("heap({}) -> {:?}", h, &self.heap[h..]);
                 }
                 // TODO: Move this.
                 ("$b", 1) => {
@@ -1291,8 +1280,12 @@ impl Machine {
                     };
                     std::process::exit(code)
                 }
+                ("copy_term", 2) => {
+                    self.registers[2] = self.copy_term(false, Addr::Reg(0));
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
                 ("duplicate_term", 2) => {
-                    self.registers[2] = self.duplicate_term(Addr::Reg(0));
+                    self.registers[2] = self.copy_term(true, Addr::Reg(0));
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 ("$op", 3) => {
@@ -1415,13 +1408,12 @@ impl Machine {
                             }
                         };
                         let h = self.h;
-                        let cell = self.duplicate_term(a0);
+                        let cell = self.copy_term(true, a0);
                         let mut cells: Vec<_> = self
                             .heap
                             .drain(h..)
                             .map(|cell| lshift(h, cell))
                             .collect();
-                        self.heap.truncate(h);
                         self.h = h;
                         let cell = lshift(h, cell);
                         cells.push(cell);
