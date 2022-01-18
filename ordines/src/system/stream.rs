@@ -112,14 +112,13 @@ impl Machine {
     }
 
     pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
-        let a0 = self.deref(Addr::Reg(0));
-        let a1 = self.deref(Addr::Reg(1));
-        let a2 = self.deref(Addr::Reg(2));
-        let a3 = self.deref(Addr::Reg(3));
-        let a4 = self.deref(Addr::Reg(4));
-        let a5 = self.deref(Addr::Reg(5));
-        // let a6 = self.deref(Addr::Reg(6));
-        // let a7 = self.deref(Addr::Reg(7));
+        let pi = Pi(Atom::from("$open_stream_from_file"), 7);
+        let a0 = self.deref(Addr::Reg(0)); // Path.
+        let a1 = self.deref(Addr::Reg(1)); // Mode.
+        let a2 = self.deref(Addr::Reg(2)); // Type.
+        let a3 = self.deref(Addr::Reg(3)); // Reposition.
+        let a4 = self.deref(Addr::Reg(4)); // EOF Action.
+        let a5 = self.deref(Addr::Reg(5)); // Alias.
         let path = match self.store(a0) {
             Cell::Con(Constant::Atom(atom)) => atom.clone(),
             _ => unreachable!(),
@@ -185,7 +184,6 @@ impl Machine {
             Mode::Write(true) => file.append(true),
             Mode::Write(false) => file.write(true),
         };
-        let pi = Pi(Atom::from("$open_stream_from_file"), 7);
         match fs::metadata(&*path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
