@@ -178,6 +178,22 @@ impl Machine {
             Cell::Con(Constant::Atom(atom)) => Some(atom.clone()),
             _ => unreachable!(),
         };
+        match alias {
+            Some(alias) if self.alias_stream.contains_key(&*alias) => {
+                let operation = Constant::Atom(Atom::from("open"));
+                let ty = Constant::Atom(Atom::from("source_sink"));
+                let h = self.h;
+                let cell = Cell::Str(h + 1);
+                self.heap.push(cell.clone());
+                self.heap.push(Cell::Fn(Pi(Atom::from("alias"), 1)));
+                self.h += 2;
+                let alias = self.store(a5).clone();
+                self.heap.push(alias);
+                self.h += 1;
+                return Err(self.permission_error(operation, ty, cell, pi));
+            }
+            _ => (),
+        }
         let mut file = OpenOptions::new();
         match mode {
             Mode::Read => file.read(true),
@@ -297,6 +313,23 @@ impl Machine {
                 // stdin, stdout, stderr cannot be removed.
                 if stream_id > 2 {
                     let _ = self.streams.remove(&stream_id);
+                }
+                for (alias, id) in
+                    [("user_input", 0), ("user_output", 1), ("user_error", 2)]
+                {
+                    match self.alias_stream.get_mut(alias) {
+                        Some(_id) if *_id == stream_id => *_id = id,
+                        _ => (),
+                    }
+                }
+                let aliases: Vec<_> = self
+                    .alias_stream
+                    .iter()
+                    .filter(|&(_, &id)| id == stream_id)
+                    .map(|(alias, _)| alias.clone())
+                    .collect();
+                for alias in aliases {
+                    let _ = self.alias_stream.remove(&alias);
                 }
                 Ok(())
             }
