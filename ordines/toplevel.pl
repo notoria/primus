@@ -209,7 +209,8 @@ quoted_(Cs0, Cs) :-
     append(["'", Cs0, "'"], Cs).
 quoted_(Cs0, Cs) :-
     member(C, Cs0),
-    char_type(C, solo),
+    member(T, [solo, layout]),
+    char_type(C, T),
     append(["'", Cs0, "'"], Cs).
 quoted_(Cs0, Cs) :-
     member(C, Cs0),
