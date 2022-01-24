@@ -174,6 +174,14 @@ nl :-
 term_variables(T, Vs) :-
     '$term_variables'(T, Vs).
 
+subsumes_term(General, Specific) :-
+   \+ \+ (
+        term_variables(Specific, SVs0),
+        General = Specific,
+        term_variables(SVs0, SVs1),
+        SVs0 == SVs1
+   ).
+
 repeat.
 repeat :-
     repeat.
