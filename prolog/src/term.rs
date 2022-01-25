@@ -51,16 +51,16 @@ impl Term {
     }
 
     pub fn unfold_by_pi(self, pi: (&str, usize)) -> Vec<Term> {
-        let mut input = vec![self];
+        let mut pdl = vec![self];
         let mut terms = Vec::new();
-        while let Some(term) = input.pop() {
+        while let Some(term) = pdl.pop() {
             match term {
                 Term::Compound(atom, mut subterms)
                     if &*atom == pi.0 && subterms.len() == pi.1 =>
                 {
                     subterms.reverse();
-                    subterms.extend(input);
-                    input = subterms;
+                    subterms.extend(pdl);
+                    pdl = subterms
                 }
                 term => terms.push(term),
             }
@@ -69,14 +69,14 @@ impl Term {
     }
 
     pub fn unfold_by_pi_ref(&self, pi: (&str, usize)) -> Vec<&Term> {
-        let mut input = vec![self];
+        let mut pdl = vec![self];
         let mut terms = Vec::new();
-        while let Some(term) = input.pop() {
+        while let Some(term) = pdl.pop() {
             match term {
                 Term::Compound(atom, subterms)
                     if &**atom == pi.0 && subterms.len() == pi.1 =>
                 {
-                    input = subterms.iter().rev().chain(input).collect()
+                    pdl = subterms.iter().rev().chain(pdl).collect()
                 }
                 term => terms.push(term),
             }
@@ -89,7 +89,7 @@ impl Term {
         F: FnMut(Term) -> Term,
     {
         let mut stack = Vec::new();
-        let mut input = vec![self];
+        let mut pdl = vec![self];
         let mut output = Vec::new();
         loop {
             match stack.last() {
@@ -107,7 +107,7 @@ impl Term {
                 }
                 None => (),
             }
-            let term = match input.pop() {
+            let term = match pdl.pop() {
                 Some(term) => term,
                 None => break,
             };
@@ -116,7 +116,7 @@ impl Term {
                 term @ Term::Atomic(_) => output.push(f(term)),
                 Term::Compound(atom, args) => {
                     stack.push((atom, args.len(), output.len()));
-                    input.extend(args.into_iter().rev());
+                    pdl.extend(args.into_iter().rev())
                 }
             }
         }
