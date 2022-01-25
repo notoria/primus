@@ -198,7 +198,7 @@ impl<'ops> Parser<'ops> {
             None => {
                 let term = Xterm(
                     TermType::Atom,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Atomic(Constant::Atom(atom)),
                 );
@@ -272,7 +272,7 @@ impl<'ops> Parser<'ops> {
             Token::Variable(v) => {
                 let term = Xterm(
                     TermType::Variable,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Variable(v),
                 );
@@ -298,7 +298,7 @@ impl<'ops> Parser<'ops> {
                 };
                 let term = Xterm(
                     TermType::Number,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Atomic(Constant::Number(n)),
                 );
@@ -308,7 +308,7 @@ impl<'ops> Parser<'ops> {
                 DoubleQuotes::Atom => {
                     let term = Xterm(
                         TermType::Compound,
-                        Priority::from(0u16),
+                        Priority::try_from(0).unwrap(),
                         ExSpecifier::Term(Side::Right),
                         Term::Atomic(Constant::Atom(Atom::from(l))),
                     );
@@ -327,7 +327,7 @@ impl<'ops> Parser<'ops> {
                     }
                     let term = Xterm(
                         TermType::Compound,
-                        Priority::from(0u16),
+                        Priority::try_from(0).unwrap(),
                         ExSpecifier::Term(Side::Right),
                         list,
                     );
@@ -346,7 +346,7 @@ impl<'ops> Parser<'ops> {
                     }
                     let term = Xterm(
                         TermType::Compound,
-                        Priority::from(0u16),
+                        Priority::try_from(0).unwrap(),
                         ExSpecifier::Term(Side::Right),
                         list,
                     );
@@ -356,7 +356,7 @@ impl<'ops> Parser<'ops> {
             Token::Open => {
                 let term = Xterm(
                     TermType::Open,
-                    Priority::from(1300u16),
+                    Priority::try_from(1300).unwrap(),
                     ExSpecifier::Delimiter,
                     Term::Atomic(Constant::Atom(Atom::from("("))),
                 );
@@ -365,7 +365,7 @@ impl<'ops> Parser<'ops> {
             Token::OpenCt => {
                 let term = Xterm(
                     TermType::OpenCt,
-                    Priority::from(1300u16),
+                    Priority::try_from(1300).unwrap(),
                     ExSpecifier::Delimiter,
                     Term::Atomic(Constant::Atom(Atom::from("("))),
                 );
@@ -381,7 +381,7 @@ impl<'ops> Parser<'ops> {
             Token::OpenList => {
                 let term = Xterm(
                     TermType::OpenList,
-                    Priority::from(1300u16),
+                    Priority::try_from(1300).unwrap(),
                     ExSpecifier::Delimiter,
                     Term::Atomic(Constant::Atom(Atom::from("["))),
                 );
@@ -391,7 +391,7 @@ impl<'ops> Parser<'ops> {
             Token::OpenCurly => {
                 let term = Xterm(
                     TermType::OpenCurly,
-                    Priority::from(1300u16),
+                    Priority::try_from(1300).unwrap(),
                     ExSpecifier::Delimiter,
                     Term::Atomic(Constant::Atom(Atom::from("{"))),
                 );
@@ -402,7 +402,7 @@ impl<'ops> Parser<'ops> {
                 self.reduce(1000);
                 let term = Xterm(
                     TermType::HtSep,
-                    Priority::from(1000u16),
+                    Priority::try_from(1000).unwrap(),
                     ExSpecifier::Delimiter,
                     Term::Atomic(Constant::Atom(Atom::from("|"))),
                 );
@@ -412,7 +412,7 @@ impl<'ops> Parser<'ops> {
                 self.reduce(1000);
                 let term = Xterm(
                     TermType::Atom,
-                    Priority::from(1000u16),
+                    Priority::try_from(1000).unwrap(),
                     ExSpecifier::Specifier(Specifier::XFY),
                     Term::Atomic(Constant::Atom(Atom::from(","))),
                 );
@@ -427,13 +427,13 @@ impl<'ops> Parser<'ops> {
         self.reduce(1000);
         let comma = Xterm(
             TermType::Atom,
-            Priority::from(1000u16),
+            Priority::try_from(1000).unwrap(),
             ExSpecifier::Specifier(Specifier::XFY),
             Term::Atomic(Constant::Atom(Atom::from(","))),
         );
         let open_ct = Xterm(
             TermType::OpenCt,
-            Priority::from(1300u16),
+            Priority::try_from(1300).unwrap(),
             ExSpecifier::Delimiter,
             Term::Atomic(Constant::Atom(Atom::from("("))),
         );
@@ -505,7 +505,7 @@ impl<'ops> Parser<'ops> {
         }
         let term = Xterm(
             TermType::Compound,
-            Priority::from(0u16),
+            Priority::try_from(0).unwrap(),
             ExSpecifier::Term(Side::Right),
             Term::Compound(atom, args),
         );
@@ -529,7 +529,7 @@ impl<'ops> Parser<'ops> {
                 }
                 let term = Xterm(
                     TermType::Compound,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     term.3,
                 );
@@ -549,7 +549,7 @@ impl<'ops> Parser<'ops> {
                 let _ = self.stack.pop();
                 let term = Xterm(
                     TermType::Atom,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Atomic(Constant::Atom(Atom::from("[]"))),
                 );
@@ -562,13 +562,13 @@ impl<'ops> Parser<'ops> {
         let dot = Atom::from(".");
         let comma = Xterm(
             TermType::Atom,
-            Priority::from(1000u16),
+            Priority::try_from(1000).unwrap(),
             ExSpecifier::Specifier(Specifier::XFY),
             Term::Atomic(Constant::Atom(Atom::from(","))),
         );
         let open_list = Xterm(
             TermType::OpenList,
-            Priority::from(1300u16),
+            Priority::try_from(1300).unwrap(),
             ExSpecifier::Delimiter,
             Term::Atomic(Constant::Atom(Atom::from("["))),
         );
@@ -614,7 +614,7 @@ impl<'ops> Parser<'ops> {
         }
         let term = Xterm(
             TermType::Compound,
-            Priority::from(0u16),
+            Priority::try_from(0).unwrap(),
             ExSpecifier::Term(Side::Right),
             list,
         );
@@ -630,7 +630,7 @@ impl<'ops> Parser<'ops> {
                 let _ = self.stack.pop();
                 let term = Xterm(
                     TermType::Atom,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Atomic(Constant::Atom(Atom::from("{}"))),
                 );
@@ -650,7 +650,7 @@ impl<'ops> Parser<'ops> {
                 }
                 let term = Xterm(
                     TermType::Compound,
-                    Priority::from(0u16),
+                    Priority::try_from(0).unwrap(),
                     ExSpecifier::Term(Side::Right),
                     Term::Compound(Atom::from("{}"), vec![term.3]),
                 );
