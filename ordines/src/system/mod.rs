@@ -1331,18 +1331,22 @@ impl Machine {
                             self.ops.entry(operator).or_insert_with(OpAs::new);
                         let _ = ops.insert((specifier, priority));
                     } else {
-                        let len = match self.ops.get_mut(&*operator) {
+                        match self.ops.get_mut(&*operator) {
                             Some(ops) => {
-                                let _ = ops.remove(&(specifier, priority));
-                                Some(ops.len())
+                                let _ops: Vec<_> = ops
+                                    .as_slice()
+                                    .iter()
+                                    .cloned()
+                                    .filter(|&(s, _)| s == specifier)
+                                    .collect();
+                                for op in _ops {
+                                    let _ = ops.remove(&op);
+                                }
+                                if ops.is_empty() {
+                                    let _ = self.ops.remove(&*operator);
+                                }
                             }
-                            None => None,
-                        };
-                        match len {
-                            Some(0) => {
-                                let _ = self.ops.remove(&*operator);
-                            }
-                            _ => (),
+                            None => (),
                         }
                     }
                 }
