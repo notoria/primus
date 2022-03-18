@@ -10,7 +10,6 @@ use crate::predicate::{self, Clause, Pi, Predicate};
 
 use std::cmp;
 use std::collections::{HashMap, HashSet};
-use std::convert::TryInto;
 use std::fmt::Debug;
 use std::hash::Hash;
 use std::mem;

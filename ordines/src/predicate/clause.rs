@@ -1,7 +1,5 @@
 use prolog::{Atom, Constant, Term};
 
-use std::convert::TryFrom;
-
 // Invariant: It must be a valid clause.
 #[derive(Debug, Clone)]
 pub enum Clause {

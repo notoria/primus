@@ -18,8 +18,6 @@ use crate::instructions::Instr;
 use crate::machine::Machine;
 use crate::predicate::Clause;
 
-use std::convert::TryFrom;
-
 fn main() {
     let mut m = Machine::new();
     // let mut stream =

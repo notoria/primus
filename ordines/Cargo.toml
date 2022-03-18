@@ -2,7 +2,7 @@
 name = "ordines"
 version = "0.1.0"
 authors = ["notoria <notoria@users.noreply.github.com>"]
-edition = "2018"
+edition = "2021"
 license = "MIT/Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -20,4 +20,4 @@ prolog = { path = "../prolog", default-features = false }
 signal-hook = { version = "0.3.9", optional = true }
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "android")))'.dependencies]
-crossterm = "0.21.0"
+crossterm = "0.23.0"

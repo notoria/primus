@@ -9,7 +9,6 @@ use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::{Clause, Pi};
 
 use std::collections::HashMap;
-use std::convert::TryFrom;
 
 impl Machine {
     pub(super) fn assemble(&mut self) {
@@ -352,7 +351,6 @@ impl Machine {
                     };
                     match pi.pair() {
                         ("switch_on_term", 5) => {
-                            use std::convert::TryInto;
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
                             let v = usize_from(Addr::Heap(a + 2));

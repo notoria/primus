@@ -11,7 +11,6 @@ use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cell::RefCell;
-use std::convert::TryInto;
 use std::fs;
 use std::fs::OpenOptions;
 use std::io;
