@@ -322,10 +322,10 @@ impl Machine {
 
     // Page 114 of the wambook.
     pub(crate) fn trail(&mut self, a: Addr) {
-        let hb = self.hb;
-        let h = self.h;
-        let b = self.b;
-        if a < Addr::Heap(hb) || (Addr::Heap(h) < a && a < Addr::Stack(b)) {
+        let hb = Addr::Heap(self.hb);
+        let h = Addr::Heap(self.h);
+        let b = Addr::Stack(self.b);
+        if a < hb || (h < a && a < b) {
             self.trail.push(a);
             self.tr += 1;
         }
@@ -357,7 +357,8 @@ impl Machine {
         let hb = Addr::Heap(self.hb);
         let b = Addr::Stack(b);
         while i < self.tr {
-            if self.trail[i] < hb || (h < self.trail[i] && self.trail[i] < b) {
+            let a = self.trail[i];
+            if a < hb || (h < a && a < b) {
                 i += 1;
             } else {
                 self.trail.swap_remove(i);
