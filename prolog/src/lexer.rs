@@ -15,6 +15,7 @@ pub enum Error {
     BackQuotedString,
     ExpectedSingleQuote,
     FloatOverflow,
+    InvalidFloat,
     InvalidCharacterCode,
     UnexpectedChar(char),
     UnknownEscapeSequence,
@@ -32,6 +33,7 @@ impl Display for Error {
                 f.debug_tuple("expected_single_quote").finish()
             }
             Error::FloatOverflow => f.debug_tuple("float_overflow").finish(),
+            Error::InvalidFloat => f.debug_tuple("invalid_float").finish(),
             Error::InvalidCharacterCode => {
                 f.debug_tuple("invalid_character_code").finish()
             }
@@ -210,6 +212,7 @@ impl<'read> Lexer<'read> {
                     tokens.push(self.integer_token(16, hexadecimal_digit_char)?)
                 }
                 (c0, _) if decimal_digit_char(c0) => {
+                    // TODO: number_token(&mut self, c0: char) -> Result<(Token, char), Error>
                     let mut num = String::new();
                     num.push(c0);
                     loop {
@@ -246,9 +249,33 @@ impl<'read> Lexer<'read> {
                                 }
                             }
                             match self.peek_char()? {
-                                Some(c) if exponent_char(c) => {
+                                Some(c0) if exponent_char(c0) => {
                                     let _ = self.next_char();
-                                    num.push(c);
+                                    num.push(c0);
+                                    match self.peek_char()? {
+                                        Some(c) if sign_char(c) => (),
+                                        Some(c) if decimal_digit_char(c) => (),
+                                        _ => {
+                                            c = num.pop().unwrap();
+                                            let f =
+                                                match num.parse::<f64>() {
+                                                    Ok(f) if f.is_finite() => f,
+                                                    Ok(_) => return Err(
+                                                        Error::FloatOverflow,
+                                                    ),
+                                                    Err(_) => {
+                                                        return Err(
+                                                            Error::InvalidFloat,
+                                                        )
+                                                    }
+                                                };
+                                            let n = Number::from(f);
+                                            tokens.push(Token::Number(
+                                                Num::from(n),
+                                            ));
+                                            continue;
+                                        }
+                                    }
                                     match self.peek_char()? {
                                         Some(c) if sign_char(c) => {
                                             let _ = self.next_char();
@@ -273,7 +300,7 @@ impl<'read> Lexer<'read> {
                             let f = match num.parse::<f64>() {
                                 Ok(f) if f.is_finite() => f,
                                 Ok(_) => return Err(Error::FloatOverflow),
-                                Err(e) => panic!("{:?}", e),
+                                Err(_) => return Err(Error::InvalidFloat),
                             };
                             let n = Number::from(f);
                             tokens.push(Token::Number(Num::from(n)))
