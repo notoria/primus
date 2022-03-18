@@ -22,56 +22,58 @@ impl Machine {
                 ("$exec", arity) if arity > 0 => (),
                 _ => break,
             }
-            let Pi(_, arity) = pi;
-            let a0 = self.deref(Addr::Reg(0));
-            let cell = self.store(a0).clone();
-            let (atom0, arity0) = match cell {
+            let n = pi.arity() - 1;
+            let a = self.deref(Addr::Reg(0));
+            let cell = self.store(a).clone();
+            let (atom, arity) = match cell {
+                Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
+                Cell::Lis(_) => (Atom::from("."), 2),
                 Cell::Str(a) => {
-                    // let Cell::Fn(Pi(atom0, arity0)) =
-                    //     self.heap[a].functor().unwrap();
-                    // (*atom0, arity0)
-                    if let Cell::Fn(ref pi0) = self.heap[a] {
-                        let Pi(ref atom0, arity0) = *pi0;
-                        (atom0.clone(), arity0)
+                    // let Pi(atom, &arity) = self.heap[a].functor().unwrap();
+                    // (atom.clone(), arity)
+                    if let Cell::Fn(ref pi) = self.heap[a] {
+                        let Pi(ref atom, arity) = *pi;
+                        (atom.clone(), arity)
                     } else {
                         unreachable!()
                     }
                 }
-                Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
-                Cell::Lis(_) => (Atom::from("."), 2),
                 cell => return Err((pi, cell)),
             };
-            if arity0 == 0 {
-                // Left shift.
-                // self.registers[..arity].rotate_left(1);
-                for i in 0..arity - 1 {
-                    self.registers[i] = self.registers[i + 1].clone();
-                }
-            } else if arity0 > 1 {
-                // Right Shift.
-                let shift = arity0 - 1;
-                // self.registers[1..arity + arity0].rotate_right(shift);
-                for i in (1..arity).rev() {
-                    // self.registers.swap(i + 1, i + arity0);
-                    self.registers[i + shift] = self.registers[i].clone();
+            /*
+            if arity + n > self.registers.len() {
+                let constant = Constant::Atom(Atom::from("max_arity"));
+                let cell = self.representation_error(constant);
+                return Err((pi, cell));
+            }
+            // */
+            if n > 0 {
+                if arity == 0 {
+                    // Left shift.
+                    self.registers[..n + 1].rotate_left(1);
+                } else if arity > 1 {
+                    // Right Shift.
+                    let shift = arity - 1;
+                    // self.registers[1..n + 1 + shift].rotate_right(shift);
+                    self.registers[1..][..n + shift].rotate_right(shift);
                 }
             }
             match cell {
-                Cell::Str(a) => {
-                    // UnifyVariable, Read mode.
-                    self.registers[..arity0]
-                        .clone_from_slice(&self.heap[a + 1..a + 1 + arity0]);
-                }
+                Cell::Con(Constant::Atom(_)) => (),
                 Cell::Lis(a) => {
                     // UnifyVariable, Read mode.
-                    self.registers[..arity0]
-                        .clone_from_slice(&self.heap[a..a + arity0]);
+                    self.registers[..arity]
+                        .clone_from_slice(&self.heap[a..][..arity]);
                 }
-                Cell::Con(Constant::Atom(_)) => (),
+                Cell::Str(a) => {
+                    // UnifyVariable, Read mode.
+                    self.registers[..arity]
+                        .clone_from_slice(&self.heap[a + 1..][..arity]);
+                }
                 // This should be unreachable.
                 cell => return Err((pi, cell)),
             }
-            pi = Pi(atom0, arity0 + arity - 1);
+            pi = Pi(atom, arity + n);
         }
         Ok(pi)
     }
