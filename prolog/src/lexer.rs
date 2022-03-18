@@ -546,9 +546,16 @@ impl<'read> Lexer<'read> {
             }
             let _ = self.next_char();
         }
-        let n: PInteger = PInteger::from_str_radix(&num, radix).unwrap();
-        let n = Number::from(n);
-        Ok(Token::Number(Num::from(n)))
+        if !num.is_empty() {
+            let n: PInteger = PInteger::from_str_radix(&num, radix).unwrap();
+            let n = Number::from(n);
+            Ok(Token::Number(Num::from(n)))
+        } else {
+            match self.peek_char()? {
+                Some(c) => Err(Error::UnexpectedChar(c)),
+                None => Err(Error::UnexpectedEof),
+            }
+        }
     }
 
     /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
