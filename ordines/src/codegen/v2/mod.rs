@@ -618,8 +618,9 @@ pub fn compile_clause(clause: Clause) -> Code {
         yss.extend(body_vss[1..].iter());
         // yss.reverse();
         // eprintln!("yss: {:?}", yss);
-        for i in (0..yss.len()).rev() {
-            yss[i].iter().rev().for_each(|v| {
+        for (i, vs) in yss.iter().enumerate().rev() {
+            vs.iter().rev().for_each(|v| {
+                // Comment the `rev`
                 let v = v.clone();
                 *vs_num.entry(v.clone()).or_insert(0) += 1;
                 if !ys.contains(&v) {
@@ -638,49 +639,6 @@ pub fn compile_clause(clause: Clause) -> Code {
                 }
             });
         }
-        /*
-        for vs in [&body_vss[0], &head_vs].iter() {
-            vs.iter().for_each(|v| {
-                let v = v.clone();
-                *vs_num.entry(v.clone()).or_insert(0) += 1;
-                if !ys.contains(&v) {
-                    if &*v != "!" {
-                        body_vss.iter().skip(1).any(|body_vs| {
-                            if body_vs.contains(&v) {
-                                ys.push(v.clone());
-                                true
-                            } else {
-                                false
-                            }
-                        });
-                    } else {
-                        ys.push(v);
-                    }
-                }
-            });
-        }
-        for i in 1..body_len {
-            body_vss[i].iter().for_each(|v| {
-                let v = v.clone();
-                *vs_num.entry(v.clone()).or_insert(0) += 1;
-                if !ys.contains(&v) {
-                    if &*v != "!" {
-                        body_vss.iter().skip(i + 1).any(|body_vs| {
-                            if body_vs.contains(&v) {
-                                ys.push(v.clone());
-                                true
-                            } else {
-                                false
-                            }
-                        });
-                    } else {
-                        ys.push(v);
-                    }
-                }
-            });
-        }
-        // */
-        // ys.reverse();
     } else {
         // Head only case.
         head_vs
@@ -696,25 +654,20 @@ pub fn compile_clause(clause: Clause) -> Code {
         .collect();
 
     // eprintln!("ys: {:?}", ys);
+    // eprintln!("ns: {:?}", ns);
     // eprintln!("vs_num: {:?}", vs_num);
     // eprintln!("singletons: {:?}", singletons);
 
     let allocate_cuts = |goals: &[Term]| -> (bool, bool, bool) {
-        let allocated;
         let is_cut = |term: &Term| match term {
             Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => true,
             _ => false,
         };
         let has_deep_cut = goals.iter().skip(1).any(|term| is_cut(term));
         let has_neck_cut = is_cut(&goals[0]);
-        if has_deep_cut {
-            allocated = true;
-        } else if has_neck_cut {
-            allocated = goals.len() > 2;
-        } else {
-            allocated = goals.len() > 1;
-        }
-        (allocated, has_neck_cut, has_deep_cut)
+        let allocate =
+            has_deep_cut || goals.len() > 1 + if has_neck_cut { 1 } else { 0 };
+        (allocate, has_neck_cut, has_deep_cut)
     };
     match (head, body) {
         (Some(head), None) => {
