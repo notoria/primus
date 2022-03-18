@@ -291,6 +291,32 @@ impl<'ops> Parser<'ops> {
                                 let _ = self.stack.pop().unwrap();
                                 negate_number(n0)
                             }
+                            ExSpecifier::Specifier(
+                                Specifier::XFX
+                                | Specifier::XFY
+                                | Specifier::YFX,
+                            ) => match self.stack.iter().rev().nth(1) {
+                                Some(Xterm(
+                                    TermType::Atom,
+                                    _,
+                                    ExSpecifier::Specifier(_),
+                                    _,
+                                )) => {
+                                    let _ = self.stack.pop().unwrap();
+                                    negate_number(n0)
+                                }
+                                Some(Xterm(
+                                    TermType::Atom
+                                    | TermType::Number
+                                    | TermType::Variable
+                                    | TermType::Compound,
+                                    ..,
+                                )) => n0,
+                                _ => {
+                                    let _ = self.stack.pop().unwrap();
+                                    negate_number(n0)
+                                }
+                            },
                             _ => n0,
                         }
                     }

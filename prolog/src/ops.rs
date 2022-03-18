@@ -235,7 +235,7 @@ pub fn default() -> Ops {
     let mut ops = Ops::new();
     ops.insert(
         Atom::from(","),
-        OpAs::from((Specifier::XFY, Priority::from(1000u16))),
+        OpAs::from((Specifier::XFY, Priority::try_from(1000).unwrap())),
     );
     ops
 }
