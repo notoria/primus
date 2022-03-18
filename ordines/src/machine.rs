@@ -156,6 +156,11 @@ impl Machine {
             interrupt: {
                 let interrupt = Arc::new(AtomicBool::new(false));
                 signal_hook::flag::register(
+                    signal_hook::consts::SIGTERM,
+                    interrupt.clone(),
+                )
+                .unwrap();
+                signal_hook::flag::register(
                     signal_hook::consts::SIGINT,
                     interrupt.clone(),
                 )
