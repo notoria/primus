@@ -19,16 +19,18 @@ use crate::machine::Machine;
 use crate::predicate::Clause;
 
 use std::convert::TryFrom;
-use std::env;
 
 fn main() {
-    let args: Vec<_> = env::args().collect();
     let mut m = Machine::new();
-    let mut stream = if let Some(text) = args.get(1) {
+    // let mut stream =
+    //     Stream::read_from_string(include_str!("../toplevel.pl").to_owned());
+    //*
+    let mut stream = if let Some(text) = std::env::args().nth(1) {
         Stream::read_from_string(text.to_owned())
     } else {
         Stream::stdin()
     };
+    // */
     let mut clauses = Vec::new();
 
     loop {
@@ -101,12 +103,6 @@ fn main() {
                 let code = codegen::compile_clause(clause);
                 // eprintln!("code: {:?}", code);
                 m.query(&code);
-
-                if m.fail {
-                    println!("false.");
-                } else {
-                    println!("true.");
-                }
             }
             clause => clauses.push(clause),
         }

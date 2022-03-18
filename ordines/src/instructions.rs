@@ -222,8 +222,6 @@ pub enum Cut {
 impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
-        // TODO: Implement a code pointer. (Code index, Instruction index)
-        // Use one bit to distinguish query from normal code.
         let cp = self.codes.len();
         // eprintln!("instr: {:?}", instructions);
         self.codes.extend(instructions.iter().cloned());
@@ -233,12 +231,13 @@ impl Machine {
         //     .for_each(|c| eprintln!("{:?}", c));
         debug_assert!(self.p == cp);
         // eprintln!("codes: {:?}", self.codes);
-        self.cp = self.codes.len();
+        self.cp = usize::MAX;
         // No interactive backtracking.
         for _i in 0.. {
             self.execute();
             // eprintln!("{} Heap({:?}) Stack({:?})", _i, self.heap, self.stack);
             // eprintln!("{:?}", self);
+            // eprintln!("{:?}.", !self.fail);
             if self.b != 0 {
                 self.backtrack();
             } else {
@@ -248,9 +247,17 @@ impl Machine {
                 break;
             }
         }
-        // This is broken with '$assemble'/2, '$compile'/2.
-        self.codes.truncate(cp);
-        self.p = cp;
+        // Beware of the code garbage collector.
+        let shift = instructions.len();
+        if self.codes.len() > cp + shift {
+            self.codes.drain(cp..cp + shift);
+            self.pi_code
+                .values_mut()
+                .filter(|&&mut p| p >= cp)
+                .for_each(|p| *p -= shift);
+        } else {
+            self.codes.truncate(cp);
+        }
     }
 
     // First attempt: This is an important method, it will define/explain
