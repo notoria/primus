@@ -363,7 +363,7 @@ impl Machine {
                         pdl.extend((1..n + 1).map(|i| Addr::Heap(a + i)).rev())
                     }
                 }
-                _ => unreachable!(),
+                Cell::Fn(_) => unreachable!(),
             }
         }
 
@@ -406,7 +406,7 @@ impl Machine {
         refs
     }
 
-    pub(super) fn term_cycles(&self, a0: Addr) -> Vec<Cell> {
+    pub(super) fn term_cycles(&self, a0: Addr) -> Vec<Addr> {
         // In pre-order, find the cycles.
         let mut addrs = Vec::new();
         let mut cycles = HashSet::new();
@@ -468,7 +468,7 @@ impl Machine {
         // Cycles only.
         addrs.retain(|&a| cycles.contains(self.store(a)));
         // No duplicated cycles.
-        let cells: Vec<_> = addrs
+        addrs
             .iter()
             .enumerate()
             .rev()
@@ -477,11 +477,9 @@ impl Machine {
                     .iter()
                     .any(|&a| self.term_cmp(a0, a) == Ordering::Equal)
             })
-            .map(|(_, &a)| self.store(a).clone())
+            .map(|(_, &a)| a)
             .rev()
-            .collect();
-        // eprintln!("cycles: {:?}", cells);
-        cells
+            .collect()
     }
 
     pub(super) fn term_to_heap(

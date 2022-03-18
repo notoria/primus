@@ -252,9 +252,10 @@ impl Machine {
                 }
                 // Term Cycles.
                 ("$term_cycles", 2) => {
-                    let cells = self.term_cycles(Addr::Reg(0));
+                    let addrs = self.term_cycles(Addr::Reg(0));
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
-                    for cell in cells.into_iter().rev() {
+                    for a in addrs.into_iter().rev() {
+                        let cell = self.store(a).clone();
                         let h = self.h;
                         self.heap.push(cell);
                         self.heap.push(list);
