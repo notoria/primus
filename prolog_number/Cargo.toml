@@ -32,6 +32,9 @@ optional = true
 [dependencies.ordered-float]
 version = "2.0"
 
+[dependencies.ryu]
+version = "1.0"
+
 [features]
 rug_wrapper = ["rug"]
 num_wrapper = ["num-bigint", "num-rational", "num-integer", "num-traits"]

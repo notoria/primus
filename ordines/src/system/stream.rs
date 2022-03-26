@@ -765,15 +765,7 @@ impl Machine {
         let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
         match cell {
             Cell::Con(Constant::Atom(s)) => write!(stream, "{}", s).unwrap(),
-            // stream.write_all(s.as_bytes()).unwrap();
-            Cell::Con(Constant::Number(n)) => {
-                let m = n.sign();
-                if *n == m {
-                    write!(stream, "{}", m).unwrap()
-                } else {
-                    write!(stream, "{}", n).unwrap()
-                }
-            }
+            Cell::Con(Constant::Number(n)) => write!(stream, "{}", n).unwrap(),
             // cell => panic!("{:?} {:?}", cell, self.heap),
             _ => unreachable!(),
         }

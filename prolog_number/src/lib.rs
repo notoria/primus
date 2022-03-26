@@ -9,6 +9,7 @@ extern crate num_traits;
 extern crate ordered_float;
 #[cfg(feature = "rug_wrapper")]
 extern crate rug;
+extern crate ryu;
 
 #[macro_use]
 mod macros;

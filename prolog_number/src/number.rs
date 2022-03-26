@@ -1,6 +1,7 @@
 use crate::{PInteger, PRational};
 
 use ordered_float::OrderedFloat;
+use ryu;
 
 use std::cmp::Ordering;
 use std::error;
@@ -62,19 +63,22 @@ impl fmt::Display for Number {
         match self {
             Number::Ratio(r) => write!(f, "{}", r),
             Number::Float(f0) => {
-                /*
-                use std::io::{Cursor, Write};
-
-                // 20 spaces.
-                let mut s = String::from("                    ")
-                let mut cursor = Cursor::new(&mut s);
-                write!(&mut cursor, "{}", f0);
-                // */
-                let s = f0.to_string();
-                if s.contains('.') {
-                    write!(f, "{}", s)
-                } else {
-                    write!(f, "{}.0", s)
+                let z = OrderedFloat(0.0);
+                let f0 = match f0.cmp(&z) {
+                    Ordering::Equal => z,
+                    Ordering::Less | Ordering::Greater => *f0,
+                };
+                let mut formatter = ryu::Buffer::new();
+                let s = formatter.format_finite(*f0);
+                match s.find('.') {
+                    Some(_) => write!(f, "{}", s),
+                    None => match s.find('e') {
+                        Some(i) => {
+                            let (s0, s1) = s.split_at(i);
+                            write!(f, "{}.0{}", s0, s1)
+                        }
+                        None => write!(f, "{}.0", s),
+                    },
                 }
             }
             Number::Int(n) => write!(f, "{}", n),
