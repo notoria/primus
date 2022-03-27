@@ -3,7 +3,7 @@ name = "prolog_stream"
 version = "0.0.0"
 authors = ["notoria <notoria@users.noreply.github.com>"]
 edition = "2021"
-license = "MIT/Apache-2.0"
+license = "MIT OR Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
