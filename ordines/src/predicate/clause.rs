@@ -16,7 +16,9 @@ impl Clause {
 
     pub fn arity(&self) -> usize {
         match self {
-            Clause::Rule(term, ..) | Clause::Fact(term) => term.arity(),
+            Clause::Rule(term, ..) | Clause::Fact(term) => {
+                term.arity().unwrap()
+            }
         }
     }
 

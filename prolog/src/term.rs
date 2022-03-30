@@ -42,11 +42,11 @@ impl Term {
         }
     }
 
-    pub fn arity(&self) -> usize {
-        // Arity of a variable?
+    pub fn arity(&self) -> Option<usize> {
         match self {
-            Term::Variable(_) | Term::Atomic(_) => 0,
-            Term::Compound(_, args) => args.len(),
+            Term::Variable(_) => None,
+            Term::Atomic(_) => Some(0),
+            Term::Compound(_, args) => Some(args.len()),
         }
     }
 
