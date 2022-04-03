@@ -1833,6 +1833,7 @@ fn graph(n: usize, mut code: &[Wir]) -> (HashSet<(Ku, Ku)>, HashSet<Ku>) {
             //     arguments.insert(i);
             // }
             Wir::Instr(ref instr) => {
+                // Collect argument register.
                 arg(instr, n, &mut arguments);
                 continue;
             }
@@ -1871,30 +1872,30 @@ fn graph(n: usize, mut code: &[Wir]) -> (HashSet<(Ku, Ku)>, HashSet<Ku>) {
                 buf.pop().unwrap()
             }
         };
-        if visited.contains(&ku) {
+        if !visited.insert(ku) {
             match hold_rg {
                 Some(i) => {
-                    arguments.insert(i);
+                    assert!(arguments.insert(i));
                     hold_rg = None;
                 }
                 None => (),
             }
             continue;
-        } else {
-            visited.insert(ku);
         }
         buffer.clear();
+        // Collect all the register between `ku`.
         extract_registers(ku, code, &mut buffer);
-        buffer.retain(|&ku| match ku {
+        buffer.retain(|&ku0| match ku0 {
             Ku::Known(Rg::Y(_)) => false,
-            _ => true,
+            ku0 => ku0 != ku,
         });
-        buffer.iter().filter(|&&ku0| ku0 != ku).for_each(|&ku0| {
+        buffer.iter().for_each(|&ku0| {
             edges.insert((ku, ku0));
         });
         if buffer.is_empty() {
             singletons.insert(ku);
         }
+        // Constraint with input register (Get(.., i))
         code.iter().for_each(|instr| {
             let ku0 = match *instr {
                 Wir::Get(_, ku0 @ Ku::Known(_)) => Some(ku0),
@@ -1917,12 +1918,13 @@ fn graph(n: usize, mut code: &[Wir]) -> (HashSet<(Ku, Ku)>, HashSet<Ku>) {
                 None => (),
             }
         });
+        // Constraint with the previous placed argument register.
         arguments.iter().for_each(|&i| {
             edges.insert((ku, Ku::from(Rg::X(i))));
         });
         match hold_rg {
             Some(i) => {
-                arguments.insert(i);
+                assert!(arguments.insert(i));
                 hold_rg = None;
             }
             None => (),
