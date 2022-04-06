@@ -406,6 +406,54 @@ impl Machine {
         refs
     }
 
+    pub(super) fn acyclic_term(&self, a0: Addr) -> bool {
+        let mut stack = Vec::new();
+        let mut visited = HashSet::new();
+        let mut pdl = vec![a0];
+        loop {
+            match stack.last_mut() {
+                Some((arity, v)) => {
+                    if *arity == 0 {
+                        visited.remove(v);
+                        stack.pop();
+                        continue;
+                    } else {
+                        *arity -= 1
+                    }
+                }
+                None => (),
+            }
+            let a = match pdl.pop() {
+                Some(a) => self.deref(a),
+                None => break,
+            };
+            match *self.store(a) {
+                Cell::Ref(_) | Cell::Con(_) => (),
+                Cell::Lis(v) => {
+                    if !visited.insert(v) {
+                        return false;
+                    }
+                    stack.push((2, v));
+                    pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
+                }
+                Cell::Str(v) => {
+                    if !visited.insert(v) {
+                        return false;
+                    }
+                    let &Pi(_, arity) = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    stack.push((arity, v));
+                    pdl.extend((1..arity + 1).map(|i| Addr::Heap(v + i)).rev())
+                }
+                Cell::Fn(_) => unreachable!(),
+            }
+        }
+
+        true
+    }
+
     pub(super) fn term_cycles(&self, a0: Addr) -> Vec<Addr> {
         // In pre-order, find the cycles.
         let mut addrs = Vec::new();
