@@ -33,17 +33,18 @@ fn main() {
 
     loop {
         let clause = {
-            let term =
-                match prolog::read_term(&mut stream, &m.ops, m.flags.parser) {
-                    Ok(term) => term,
-                    Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
-                        break
-                    }
-                    Err(e) => {
-                        eprintln!("Error: {:?}", e);
-                        continue;
-                    }
-                };
+            let term = match prolog::read_term(
+                &mut stream,
+                &m.ops,
+                m.flags.double_quotes,
+            ) {
+                Ok(term) => term,
+                Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => break,
+                Err(e) => {
+                    eprintln!("Error: {:?}", e);
+                    continue;
+                }
+            };
             // println!("Term: {:?}", term);
             match Clause::try_from(term) {
                 Ok(clause) => clause,

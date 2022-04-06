@@ -559,7 +559,7 @@ impl Machine {
                     term = prolog::read_term(
                         &mut stream,
                         &self.ops,
-                        self.flags.parser,
+                        self.flags.double_quotes,
                     );
                     stream.update_end_of_stream();
                 }

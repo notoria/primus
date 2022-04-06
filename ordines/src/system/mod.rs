@@ -924,7 +924,7 @@ impl Machine {
                             let term = prolog::read_term(
                                 &mut stream,
                                 &self.ops,
-                                self.flags.parser,
+                                self.flags.double_quotes,
                             );
                             // TODO: Return error.
                             match term.unwrap() {

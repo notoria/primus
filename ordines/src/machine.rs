@@ -55,7 +55,7 @@ pub type Trail = Vec<Addr>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
-    pub parser: DoubleQuotes,
+    pub double_quotes: DoubleQuotes,
 }
 
 #[derive(Debug, Clone)]
