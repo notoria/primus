@@ -78,7 +78,7 @@ impl Machine {
 
     pub(crate) fn call(&mut self, mut pi: Pi) {
         #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
-        if self.interrupt.load(AtomicOrdering::Relaxed) {
+        if self.interrupt.load(AtomicOrdering::SeqCst) {
             let repl_pi = Pi(Atom::from("repl"), 0);
             let cell = self.interruption_error(repl_pi);
             self.registers[0] = cell;

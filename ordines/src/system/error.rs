@@ -56,7 +56,7 @@ impl Machine {
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
     pub(super) fn interruption_error(&mut self, pi: Pi) -> Cell {
-        self.interrupt.store(false, AtomicOrdering::Relaxed);
+        self.interrupt.store(false, AtomicOrdering::SeqCst);
         self.error(Atom::from("$interrupt_thrown"), &[], pi)
     }
 
