@@ -88,9 +88,6 @@ pub struct Machine {
 
     pub streams: HashMap<usize, Stream>,
     pub alias_stream: HashMap<String, usize>,
-    pub user_input: usize,
-    pub user_output: usize,
-    pub user_error: usize,
 
     pub heap: Heap,
     pub mode: Mode, // Page 15 to 18 of wambook.
@@ -137,14 +134,12 @@ impl Machine {
             b0: 0,
             fail: false,
             noa: 0,
+
             block: 0,
             ball: Vec::new(),
 
             streams,
             alias_stream,
-            user_input: 0,
-            user_output: 1,
-            user_error: 2,
 
             heap: Heap::with_capacity(32),
             mode: Mode::Write,

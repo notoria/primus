@@ -527,7 +527,7 @@ impl Machine {
             if arity == 0 {
                 Cell::Con(Constant::Atom(atom))
             } else {
-                let pi = Pi(atom, args.len());
+                let pi = Pi(atom, arity);
                 let fn0 = Cell::Fn(pi);
                 let h = m.h;
                 let cell = Cell::Str(h + 1);
@@ -537,7 +537,7 @@ impl Machine {
                 m.h += 2;
                 // SetValue
                 m.heap.extend_from_slice(args);
-                m.h += args.len();
+                m.h += arity;
                 cell
             }
         };

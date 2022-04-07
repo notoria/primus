@@ -101,20 +101,25 @@ impl Machine {
                     eprintln!("size of `Pi`: {}", mem::size_of::<Pi>());
                 }
                 ("$mem", 0) => {
+                    eprintln!("registers: {:?}", self.registers,);
                     eprintln!(
-                        "heap: {} {} {:?}",
+                        "heap: {} {} {} {:?}",
+                        self.h,
                         self.heap.len(),
                         self.heap.capacity(),
                         self.heap
                     );
                     eprintln!(
-                        "stack: {} {} {:?}",
+                        "stack: {} {} {} {} {:?}",
+                        self.b,
+                        self.e,
                         self.stack.len(),
                         self.stack.capacity(),
                         self.stack
                     );
                     eprintln!(
-                        "trail: {} {} {:?}",
+                        "trail: {} {} {} {:?}",
+                        self.tr,
                         self.trail.len(),
                         self.trail.capacity(),
                         self.trail
@@ -318,6 +323,7 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
                         Cell::Con(Constant::Atom(_)) => (),
+                        Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
@@ -325,6 +331,7 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
                         Cell::Con(Constant::Number(_)) => (),
+                        Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
@@ -335,6 +342,7 @@ impl Machine {
                             Number::Int(_) => (),
                             _ => self.fail = true,
                         },
+                        Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
@@ -345,6 +353,7 @@ impl Machine {
                             Number::Ratio(_) => (),
                             _ => self.fail = true,
                         },
+                        Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
@@ -355,6 +364,7 @@ impl Machine {
                             Number::Float(_) => (),
                             _ => self.fail = true,
                         },
+                        Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
@@ -421,7 +431,7 @@ impl Machine {
                                         self.unify(a3, Addr::Heap(h));
                                         self.heap[a] = cell
                                     }
-                                }
+                                },
                                 Cell::Fn(_) => unreachable!(),
                                 cell => self.heap[a] = cell,
                             },
@@ -1460,10 +1470,10 @@ impl Machine {
                 _ if self.code(&pi).is_some() => {
                     self.p = self.code(&pi).unwrap()
                 }
-                (atom_str, arity) => {
+                (s, arity) => {
                     let category = Constant::Atom(Atom::from("procedure"));
                     let term;
-                    let c0 = Cell::Con(Constant::Atom(Atom::from(atom_str)));
+                    let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
                     let num = Num::from(Number::from(arity));
                     let c1 = Cell::Con(Constant::Number(num));
                     let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
