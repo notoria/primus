@@ -40,13 +40,11 @@ impl Machine {
                 }
                 cell => return Err((pi, cell)),
             };
-            /*
             if arity + n > self.registers.len() {
                 let constant = Constant::Atom(Atom::from("max_arity"));
-                let cell = self.representation_error(constant);
+                let cell = self.representation_error(constant, pi.clone());
                 return Err((pi, cell));
             }
-            // */
             if n > 0 {
                 if arity == 0 {
                     // Left shift.

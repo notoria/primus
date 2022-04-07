@@ -114,4 +114,16 @@ impl Machine {
     ) -> Cell {
         self.error(Atom::from("domain_error"), &[Cell::Con(domain), term], pi)
     }
+
+    pub(super) fn representation_error(
+        &mut self,
+        category: Constant,
+        pi: Pi,
+    ) -> Cell {
+        self.error(
+            Atom::from("representation_error"),
+            &[Cell::Con(category)],
+            pi,
+        )
+    }
 }
