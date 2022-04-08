@@ -739,9 +739,9 @@ impl Machine {
                 // instructions for subsequences.
                 self.noa = n;
                 self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    // .clone_from_slice(&self.stack[b + 1..][..n]);
                     .iter_mut()
-                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .zip(self.stack[b + 1..][..n].iter())
                     .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
@@ -760,9 +760,9 @@ impl Machine {
                 let n = self.stack[b].num().unwrap();
                 self.noa = n;
                 self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    // .clone_from_slice(&self.stack[b + 1..][..n]);
                     .iter_mut()
-                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .zip(self.stack[b + 1..][..n].iter())
                     .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
@@ -818,9 +818,9 @@ impl Machine {
                 let n = self.stack[b].num().unwrap();
                 self.noa = n;
                 self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    // .clone_from_slice(&self.stack[b + 1..][..n]);
                     .iter_mut()
-                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .zip(self.stack[b + 1..][..n].iter())
                     .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
@@ -839,9 +839,9 @@ impl Machine {
                 let n = self.stack[b].num().unwrap();
                 self.noa = n;
                 self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..b + 1 + n]);
+                    // .clone_from_slice(&self.stack[b + 1..][..n]);
                     .iter_mut()
-                    .zip(self.stack[b + 1..b + 1 + n].iter())
+                    .zip(self.stack[b + 1..][..n].iter())
                     .for_each(|(r, s)| *r = s.cell().unwrap().clone());
                 self.e = self.stack[b + n + 1].num().unwrap();
                 self.cp = self.stack[b + n + 2].num().unwrap();
@@ -909,32 +909,23 @@ impl Machine {
             Cut::Block => self.b0 = self.b,
             Cut::Neck => {
                 if self.b > self.b0 {
-                    let mut b = self.b;
                     self.b = self.b0;
                     // From wamerratum.txt
                     // let n = self.stack[b].num().unwrap();
                     // self.hb = self.stack[b + n + 6].num().unwrap();
 
-                    if b > self.e {
-                        // self.stack.truncate(b);
-                        // assert!(self.stack.pop().unwrap() == stack::Cell::B);
-                        // let mut b = cmp::min(b - 1, self.b + 8);
-                        // while b < self.stack.len()
-                        //     && self.stack[b] != stack::Cell::B
-                        // {
-                        //     b += 1;
-                        // }
-                        loop {
-                            let n = self.stack[b].num().unwrap();
-                            let old_b = self.stack[b + n + 3].num().unwrap();
-                            if self.b < old_b && self.e < old_b {
-                                b = old_b;
-                            } else {
-                                break;
-                            }
+                    match self.b.cmp(&self.e) {
+                        Ordering::Less => {
+                            let e = self.e;
+                            let n = self.stack[e + 2].num().unwrap();
+                            self.stack.truncate(e + 3 + n);
                         }
-                        self.stack.truncate(b);
-                        assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                        Ordering::Greater => {
+                            let b = self.b;
+                            let n = self.stack[b].num().unwrap();
+                            self.stack.truncate(b + n + 8);
+                        }
+                        Ordering::Equal => (),
                     }
                     self.tidy_trail();
                 }
@@ -988,33 +979,23 @@ impl Machine {
                     _ => unreachable!(),
                 };
                 if self.b > b0 {
-                    let mut b = self.b;
                     self.b = b0;
                     // From wamerratum.txt
                     // let n = self.stack[b].num().unwrap();
                     // self.hb = self.stack[b + n + 6].num().unwrap();
 
-                    if b > self.e {
-                        // self.stack.truncate(b);
-                        // assert!(self.stack.pop().unwrap() == stack::Cell::B);
-                        // let mut b = cmp::min(b - 1, self.b + 8);
-                        // while b < self.stack.len()
-                        //     && self.stack[b] != stack::Cell::B
-                        // {
-                        //     b += 1;
-                        // }
-                        // self.stack.truncate(b);
-                        loop {
-                            let n = self.stack[b].num().unwrap();
-                            let old_b = self.stack[b + n + 3].num().unwrap();
-                            if self.b < old_b && self.e < old_b {
-                                b = old_b;
-                            } else {
-                                break;
-                            }
+                    match self.b.cmp(&self.e) {
+                        Ordering::Less => {
+                            let e = self.e;
+                            let n = self.stack[e + 2].num().unwrap();
+                            self.stack.truncate(e + 3 + n);
                         }
-                        self.stack.truncate(b);
-                        assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                        Ordering::Greater => {
+                            let b = self.b;
+                            let n = self.stack[b].num().unwrap();
+                            self.stack.truncate(b + n + 8);
+                        }
+                        Ordering::Equal => (),
                     }
                     self.tidy_trail();
                 }
