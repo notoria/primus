@@ -66,22 +66,22 @@ impl Machine {
 
     pub(super) fn type_error(
         &mut self,
-        category: Constant,
-        term: Cell,
+        ty: Constant,
+        culprit: Cell,
         pi: Pi,
     ) -> Cell {
-        self.error(Atom::from("type_error"), &[Cell::Con(category), term], pi)
+        self.error(Atom::from("type_error"), &[Cell::Con(ty), culprit], pi)
     }
 
     pub(super) fn existence_error(
         &mut self,
         category: Constant,
-        term: Cell,
+        culprit: Cell,
         pi: Pi,
     ) -> Cell {
         self.error(
             Atom::from("existence_error"),
-            &[Cell::Con(category), term],
+            &[Cell::Con(category), culprit],
             pi,
         )
     }
@@ -96,12 +96,12 @@ impl Machine {
         &mut self,
         operation: Constant,
         ty: Constant,
-        term: Cell,
+        culprit: Cell,
         pi: Pi,
     ) -> Cell {
         self.error(
             Atom::from("permission_error"),
-            &[Cell::Con(operation), Cell::Con(ty), term],
+            &[Cell::Con(operation), Cell::Con(ty), culprit],
             pi,
         )
     }
@@ -117,13 +117,9 @@ impl Machine {
 
     pub(super) fn representation_error(
         &mut self,
-        category: Constant,
+        flag: Constant,
         pi: Pi,
     ) -> Cell {
-        self.error(
-            Atom::from("representation_error"),
-            &[Cell::Con(category)],
-            pi,
-        )
+        self.error(Atom::from("representation_error"), &[Cell::Con(flag)], pi)
     }
 }

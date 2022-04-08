@@ -24,10 +24,9 @@ impl Machine {
         mode: Option<fn(&Mode) -> bool>,
         pi: Pi,
     ) -> Result<(Stream, usize), Cell> {
-        let domain_err = |m: &mut Machine, term, pi| -> Cell {
-            let atom = Atom::from("stream_or_alias");
-            let domain = Constant::Atom(atom);
-            m.domain_error(domain, term, pi)
+        let domain_err = |m: &mut Machine, culprit, pi| -> Cell {
+            let domain = Constant::Atom(Atom::from("stream_or_alias"));
+            m.domain_error(domain, culprit, pi)
         };
         let (term, stream_id) = match *self.store(a) {
             Cell::Ref(_) => return Err(self.instantiation_error(pi)),
@@ -65,9 +64,9 @@ impl Machine {
             }
             Cell::Fn(_) => unreachable!(),
         };
-        let existence_err = |m: &mut Machine, cell: Cell, pi: Pi| -> Cell {
+        let existence_err = |m: &mut Machine, culprit, pi| -> Cell {
             let category = Constant::Atom(Atom::from("stream"));
-            m.existence_error(category, cell, pi)
+            m.existence_error(category, culprit, pi)
         };
         let (stream, id) = match stream_id {
             Some(id) => match self.streams.get_mut(&id) {
@@ -177,10 +176,14 @@ impl Machine {
             Cell::Con(Constant::Atom(atom)) => Some(atom.clone()),
             _ => unreachable!(),
         };
+        let permission_err = |m: &mut Machine, culprit| -> Cell {
+            let operation = Constant::Atom(Atom::from("open"));
+            let ty = Constant::Atom(Atom::from("source_sink"));
+            let pi = pi.clone();
+            m.permission_error(operation, ty, culprit, pi)
+        };
         match alias {
             Some(alias) if self.alias_stream.contains_key(&*alias) => {
-                let operation = Constant::Atom(Atom::from("open"));
-                let ty = Constant::Atom(Atom::from("source_sink"));
                 let h = self.h;
                 let cell = Cell::Str(h + 1);
                 self.heap.push(cell.clone());
@@ -189,7 +192,7 @@ impl Machine {
                 let alias = self.store(a5).clone();
                 self.heap.push(alias);
                 self.h += 1;
-                return Err(self.permission_error(operation, ty, cell, pi));
+                return Err(permission_err(self, cell));
             }
             _ => (),
         }
@@ -202,20 +205,14 @@ impl Machine {
         match fs::metadata(&*path) {
             Ok(metadata) => {
                 if !metadata.is_file() {
-                    let operation = Constant::Atom(Atom::from("open"));
-                    let ty = Constant::Atom(Atom::from("source_sink"));
                     let path = self.store(a0).clone();
-                    return Err(self.permission_error(operation, ty, path, pi));
+                    return Err(permission_err(self, path));
                 }
                 if let Mode::Write(_) = mode {
                     let permissions = metadata.permissions();
                     if permissions.readonly() {
-                        let operation = Constant::Atom(Atom::from("open"));
-                        let ty = Constant::Atom(Atom::from("source_sink"));
                         let path = self.store(a0).clone();
-                        let cell =
-                            self.permission_error(operation, ty, path, pi);
-                        return Err(cell);
+                        return Err(permission_err(self, path));
                     }
                 }
             }
@@ -272,10 +269,8 @@ impl Machine {
                 Err(self.existence_error(category, path, pi))
             }
             Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-                let operation = Constant::Atom(Atom::from("open"));
-                let ty = Constant::Atom(Atom::from("source_sink"));
                 let path = self.store(a0).clone();
-                Err(self.permission_error(operation, ty, path, pi))
+                Err(permission_err(self, path))
             }
             Err(e) if e.kind() == io::ErrorKind::Other => {
                 panic!("Other: {:?}", e)

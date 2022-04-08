@@ -41,8 +41,8 @@ impl Machine {
                 cell => return Err((pi, cell)),
             };
             if arity + n > self.registers.len() {
-                let constant = Constant::Atom(Atom::from("max_arity"));
-                let cell = self.representation_error(constant, pi.clone());
+                let flag = Constant::Atom(Atom::from("max_arity"));
+                let cell = self.representation_error(flag, pi.clone());
                 return Err((pi, cell));
             }
             if n > 0 {
@@ -182,10 +182,10 @@ impl Machine {
                         Err((pi, cell)) => {
                             let cell = match cell {
                                 Cell::Ref(_) => self.instantiation_error(pi),
-                                cell => {
-                                    let category = Atom::from("callable");
-                                    let constant = Constant::Atom(category);
-                                    self.type_error(constant, cell, pi)
+                                culprit => {
+                                    let ty =
+                                        Constant::Atom(Atom::from("callable"));
+                                    self.type_error(ty, culprit, pi)
                                 }
                             };
                             self.registers[0] = cell;
@@ -1472,16 +1472,16 @@ impl Machine {
                 }
                 (s, arity) => {
                     let category = Constant::Atom(Atom::from("procedure"));
-                    let term;
+                    let culprit;
                     let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
                     let num = Num::from(Number::from(arity));
                     let c1 = Cell::Con(Constant::Number(num));
                     let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
 
                     let h = self.h;
-                    term = Cell::Str(h + 1);
+                    culprit = Cell::Str(h + 1);
                     // PutStructure
-                    self.heap.push(term.clone()); // (/)/2
+                    self.heap.push(culprit.clone()); // (/)/2
                     self.heap.push(fn0);
                     self.h += 2;
                     // PutConstant
@@ -1490,7 +1490,7 @@ impl Machine {
                     self.h += 2;
 
                     let old_pi = pi.clone();
-                    let cell = self.existence_error(category, term, pi);
+                    let cell = self.existence_error(category, culprit, pi);
                     self.registers[0] = cell;
 
                     self.noa = 1;
