@@ -752,6 +752,7 @@ impl Machine {
                     if !prolog::lexer::prolog_char(c)
                         || prolog::lexer::layout_char(c)
                         || c == '\''
+                        || c == '\\'
                     {
                         let mut s = String::new();
                         match c {
@@ -766,6 +767,7 @@ impl Machine {
                                 s.push_str(&format!("\\x{:x}\\", c as u32));
                             }
                             '\'' => s.push_str("''"),
+                            '\\' => s.push_str("\\\\"),
                             c => s.push(c),
                         }
                         for c in s.chars().rev() {

@@ -199,6 +199,7 @@ quoted(Cs0, Cs) :-
 quoted_(Cs, Cs) :-
     member(Cs, ["[]", "{}", "!", ";"]).
 quoted_(Cs0, Cs) :-
+    member(C, Cs0), \+ char_type(C, graphic_token),
     % Handle single quote, layout, escape character.
     maplist('$char_chars', Cs0, Css),
     append(Css, Cs1),
