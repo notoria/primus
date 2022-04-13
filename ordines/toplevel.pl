@@ -724,11 +724,11 @@ start :-
 
         get(variable(y(0)), x(1)),
 
-        control(call('$exec'/1)),
+        control(call('$exec'/1, 2)),
         cut(set_level(y(1))),
 
         put(value(y(0)), x(0)),
-        control(call('$exec'/1)),
+        control(call('$exec'/1, 2)),
         cut(set_level(y(1))), % Is this right?
 
         control(deallocate),
@@ -755,7 +755,7 @@ start :-
         control(allocate(2)),
         cut(get_level(y(1))),
         get(variable(y(0)), x(1)),
-        control(call(once/1)),
+        control(call(once/1, 2)),
         put(value(y(0)), x(0)),
         cut(set_level(y(1))),
         control(deallocate),
@@ -799,11 +799,11 @@ start :-
         unify(variable(x(0))),
         unify(variable(y(0))),
         get(variable(y(1)), x(2)), % Store B0.
-        control(call(once/1)),
+        control(call(once/1, 3)),
         cut(cut(y(2))),
         cut(set_level(y(1))),
         put(value(y(0)), x(0)),
-        control(call('$exec'/1)),
+        control(call('$exec'/1, 0)),
         control(deallocate),
         control(proceed),
 

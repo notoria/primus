@@ -610,7 +610,7 @@ pub fn compile_clause(clause: Clause) -> Code {
 
     let mut ys = Vec::new();
     let mut vs_num: HashMap<Var, usize> = HashMap::new();
-    if !body_vss.is_empty() {
+    let ns = if !body_vss.is_empty() {
         let mut vs0 = head_vs.clone();
         vs0.extend_from_slice(&body_vss[0]);
         let mut yss = vec![&vs0];
@@ -638,12 +638,35 @@ pub fn compile_clause(clause: Clause) -> Code {
                 }
             });
         }
+        let mut visited = HashSet::new();
+        let mut ns: Vec<_> = body_vss
+            .iter()
+            .rev()
+            .map(|vs| {
+                vs.iter()
+                    .filter(|&v| ys.contains(v))
+                    .filter(|&v| visited.insert(v))
+                    .count()
+            })
+            // .rev() // Not possible.
+            .collect();
+        {
+            let mut sum = 0;
+            for n in ns.iter_mut() {
+                let m = *n;
+                *n = sum;
+                sum += m;
+            }
+        }
+        ns.reverse();
+        Some(ns)
     } else {
         // Head only case.
         head_vs
             .iter()
             .for_each(|v| *vs_num.entry(v.clone()).or_insert(0) += 1);
-    }
+        None
+    };
     let singletons: Vec<_> = vs_num
         .iter()
         .filter(|(_, v)| **v == 1)
@@ -686,11 +709,13 @@ pub fn compile_clause(clause: Clause) -> Code {
                 .map(|goal| TermIr::from_(&mut visited, &mut id, goal))
                 .collect();
             // eprintln!("{:?} {:?}", head, goals);
+            let ns = if let Some(ref ns) = ns { &ns[..] } else { &[] };
             let code = compile_body(
                 Some(head),
                 goals,
                 &singletons[..],
                 &ys[..],
+                ns,
                 neck_cut,
                 cut,
                 allocate,
@@ -713,6 +738,7 @@ pub fn compile_clause(clause: Clause) -> Code {
                 goals,
                 &singletons[..],
                 &ys[..],
+                &ns.unwrap(),
                 neck_cut,
                 cut,
                 allocate,
@@ -1219,6 +1245,7 @@ fn compile_body(
     body: Vec<TermIr>,
     singletons: &[Var],
     ys: &[Var],
+    ns: &[usize],
     has_neck_cut: bool,
     has_deep_cut: bool,
     has_allocation: bool,
@@ -1242,7 +1269,8 @@ fn compile_body(
     let mut wcodes: Vec<_> = body
         .iter()
         .skip(n)
-        .map(|goal| match goal {
+        .enumerate()
+        .map(|(i, goal)| match goal {
             TermIr::Variable(..) => unreachable!(),
             TermIr::Atomic(_, Constant::Atom(atom)) if &**atom == "!" => {
                 let instr = Instr::from(Cut::Cut(Rg::Y(cut.unwrap())));
@@ -1251,7 +1279,7 @@ fn compile_body(
             TermIr::Atomic(_, constant) => match constant {
                 Constant::Atom(atom) => {
                     let pi = Pi(atom.clone(), 0);
-                    let instr = Instr::from(Control::Call(pi));
+                    let instr = Instr::from(Control::Call(pi, ns[i]));
                     (vec![Wir::Instr(instr)], 0)
                 }
                 constant @ Constant::Number(_) => {
@@ -1262,7 +1290,7 @@ fn compile_body(
                 let arity = args.len();
                 let mut wcode = goal_instr(args.iter(), singletons, ys);
                 let pi = Pi(atom.clone(), arity);
-                let instr = Instr::from(Control::Call(pi));
+                let instr = Instr::from(Control::Call(pi, ns[i]));
                 wcode.push(Wir::Instr(instr));
                 (wcode, arity)
             }
@@ -1288,7 +1316,7 @@ fn compile_body(
     match last.last_mut().unwrap() {
         Wir::Instr(Instr::Control(ref mut instr)) => {
             match *instr {
-                Control::Call(ref pi) => {
+                Control::Call(ref pi, _) => {
                     let pi = pi.clone();
                     *instr = Control::Execute(pi)
                 }

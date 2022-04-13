@@ -281,10 +281,11 @@ impl Machine {
                             Instr::from(Control::Allocate(n))
                         }
                         ("deallocate", 0) => Instr::from(Control::Deallocate),
-                        ("call", 1) => {
+                        ("call", 2) => {
                             let a = a.unwrap();
                             let pi = pi_from(Addr::Heap(a + 1));
-                            Instr::from(Control::Call(pi))
+                            let n = usize_from(Addr::Heap(a + 2));
+                            Instr::from(Control::Call(pi, n))
                         }
                         ("execute", 1) => {
                             let a = a.unwrap();
@@ -734,9 +735,11 @@ impl Machine {
                         Control::Deallocate => {
                             build(self, Atom::from("deallocate"), &[])
                         }
-                        Control::Call(pi) => {
-                            let cell = build_pi(self, pi);
-                            build(self, Atom::from("call"), &[cell])
+                        Control::Call(pi, n) => {
+                            let cell0 = build_pi(self, pi);
+                            let num = Num::from(Number::from(n));
+                            let cell1 = Cell::Con(Constant::Number(num));
+                            build(self, Atom::from("call"), &[cell0, cell1])
                         }
                         Control::Execute(pi) => {
                             let cell = build_pi(self, pi);

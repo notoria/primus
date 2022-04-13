@@ -184,7 +184,7 @@ pub enum Unify {
 pub enum Control {
     Allocate(usize),
     Deallocate,
-    Call(Pi),
+    Call(Pi, usize),
     Execute(Pi),
     Proceed,
 }
@@ -685,7 +685,12 @@ impl Machine {
                 }
                 self.p += 1;
             }
-            Control::Call(pi) => {
+            Control::Call(pi, n) => {
+                let e = self.e;
+                if self.b < e {
+                    *self.stack[e + 2].num_mut().unwrap() = n;
+                    self.stack.truncate(e + 3 + n);
+                }
                 self.cp = self.p + 1;
                 self.call(pi)
             }
