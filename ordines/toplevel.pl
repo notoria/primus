@@ -450,16 +450,13 @@ open_stream_from_file(Path, Mode, Options0, Stream) :-
         throw(error(E, open_stream_from_file/4))
     ).
 
-close(Stream) :-
-    close(Stream, []).
-
-close(Stream, Options0) :-
-    catch(list_lasts(Options0, Options), error(E, _), throw(error(E, close/2))),
-    maplist(in_([force(Force)|_]), Options), !,
+close_stream(Stream, Options0) :-
+    reverse([force(false)|Options0], Options),
+    member(force(Force), Options), !,
     catch(
         '$close_stream'(Stream, Force),
         error(E, _),
-        throw(error(E, close/2))
+        throw(error(E, close_stream/2))
     ).
 
 consult(Path) :-
