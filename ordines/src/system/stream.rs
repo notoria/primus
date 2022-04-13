@@ -11,8 +11,6 @@ use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cell::RefCell;
-use std::fs;
-use std::fs::OpenOptions;
 use std::io;
 use std::io::Write;
 use std::rc::Rc;
@@ -110,6 +108,8 @@ impl Machine {
     }
 
     pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
+        use std::fs::{self, OpenOptions};
+
         let pi = Pi(Atom::from("$open_stream_from_file"), 7);
         let a0 = self.deref(Addr::Reg(0)); // Path.
         let a1 = self.deref(Addr::Reg(1)); // Mode.

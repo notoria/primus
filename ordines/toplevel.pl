@@ -433,30 +433,21 @@ consult_stream(Stream) :-
     \+ execute_directive(Term),
     !.
 
-open(Path, Mode, Stream) :-
-    open(Path, Mode, Stream, []).
-
-open(Path, Mode, Stream, Options0) :-
-    catch(list_lasts(Options0, Options), error(E, _), throw(error(E, open/4))),
-    % member(Mode, [read, write, append]),
-    /*
-    maplist(
-        in_([
-            type(text), type(_),
-            reposition(false), reposition(_),
-            eof_action(eof_code), eof_action(_)
-        ]),
+open_stream_from_file(Path, Mode, Options0, Stream) :-
+    % Mode: [read, write, create, append, truncate]
+    reverse(
+        [type(text),reposition(false),eof_action(eof_code),alias(_)|Options0],
         Options
     ),
-    % */
-    maplist(
-        in_([type(T), reposition(R), eof_action(EoS), alias(A)|_]),
-        Options
-    ), !,
+    member(type(T), Options),
+    member(reposition(R), Options),
+    member(eof_action(EoS), Options),
+    member(alias(A), Options), !,
+
     catch(
         '$open_stream_from_file'(Path, Mode, T, R, EoS, A, Stream),
         error(E, _),
-        throw(error(E, open/4))
+        throw(error(E, open_stream_from_file/4))
     ).
 
 close(Stream) :-
