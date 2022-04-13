@@ -395,29 +395,19 @@ cleanup(B, B, C) :-
     call(C), !.
 cleanup(_, _, _).
 
-in_(Ls, L) :- member(L, Ls).
-
-list_lasts([], []).
-list_lasts([L|Ls0], [L|Ls]) :-
-    functor(L, A, N),
-    functor(F, A, N),
-    \+ member(F, Ls0), !,
-    list_lasts(Ls0, Ls).
-list_lasts([_|Ls0], Ls) :-
-    list_lasts(Ls0, Ls).
-
-read_term_from_stream(Stream, Term, Options0) :-
-    catch(
-        list_lasts(Options0, Options),
-        error(E, _),
-        throw(error(E, read_term_from_stream/3))
+read_from_stream(Stream, Options0, Term) :-
+    reverse(
+        [variables(_), variable_names(_), singletons(_)|Options0],
+        Options
     ),
-    maplist(in_([variables(Vs), variable_names(VNs), singletons(Ss)]), Options),
-    !,
+    member(variables(Vs), Options),
+    member(variable_names(VNs), Options),
+    member(singletons(Ss), Options), !,
+
     catch(
-        '$read_term_from_stream'(Stream, Term, Vs, VNs, Ss),
+        '$read_from_stream'(Stream, Term, Vs, VNs, Ss),
         error(E, _),
-        throw(error(E, read_term_from_stream/3))
+        throw(error(E, read_from_stream/3))
     ).
 
 execute_directive(?-(Goal)) :-
@@ -488,10 +478,10 @@ consult(Path0) :-
 read_execute :-
     write('?- '),
     flush_output(user_output),
-    read_term_from_stream(
+    read_from_stream(
         user_input,
-        Term,
-        [variables(Vs), variable_names(VNs)]
+        [variables(Vs), variable_names(VNs)],
+        Term
     ),
     execute_query(Term, Vs, VNs).
 

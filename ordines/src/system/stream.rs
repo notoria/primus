@@ -541,8 +541,8 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn read_term_from_stream(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$read_term_from_stream"), 5);
+    pub(super) fn read_from_stream(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("$read_from_stream"), 5);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
             self.stream_get(a0, Some(Mode::is_read), pi.clone())?;

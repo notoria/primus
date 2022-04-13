@@ -1274,8 +1274,8 @@ impl Machine {
                         continue;
                     }
                 }
-                ("$read_term_from_stream", 5) => {
-                    if let Err(cell) = self.read_term_from_stream() {
+                ("$read_from_stream", 5) => {
+                    if let Err(cell) = self.read_from_stream() {
                         self.registers[0] = cell;
                         pi = Pi(Atom::from("throw"), 1);
                         continue;
