@@ -989,10 +989,27 @@ impl Machine {
                                 &self.ops,
                                 self.flags.double_quotes,
                             );
-                            // TODO: Return error.
-                            match term.unwrap() {
-                                Term::Atomic(n @ Constant::Number(_)) => n,
-                                _ => unreachable!(),
+                            let syntax_err = |m: &mut Machine, atom| -> Cell {
+                                let constant = Constant::Atom(atom);
+                                let pi = Pi(Atom::from("number_chars"), 2);
+                                m.syntax_error(constant, pi)
+                            };
+                            match term {
+                                Ok(Term::Atomic(n @ Constant::Number(_))) => n,
+                                Ok(_) => {
+                                    let error = Atom::from("not_a_number");
+                                    let cell = syntax_err(self, error);
+                                    self.registers[0] = cell;
+                                    pi = Pi(Atom::from("throw"), 1);
+                                    continue;
+                                }
+                                Err(e) => {
+                                    let error = Atom::from(e.to_string());
+                                    let cell = syntax_err(self, error);
+                                    self.registers[0] = cell;
+                                    pi = Pi(Atom::from("throw"), 1);
+                                    continue;
+                                }
                             }
                         };
 

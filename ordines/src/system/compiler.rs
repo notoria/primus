@@ -920,7 +920,8 @@ impl Machine {
     pub(super) fn compile_from_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_read), pi)?;
+        let (mut stream, _) =
+            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
         let mut clauses = Vec::with_capacity(16);
         let term;
         loop {
@@ -937,8 +938,9 @@ impl Machine {
                         break;
                     }
                     Err(e) => {
-                        eprintln!("Error: {:?}", e);
-                        continue;
+                        let constant =
+                            Constant::Atom(Atom::from(e.to_string()));
+                        return Err(self.syntax_error(constant, pi));
                     }
                 };
                 // println!("Term: {:?}", term);

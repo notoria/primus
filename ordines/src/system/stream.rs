@@ -618,17 +618,8 @@ impl Machine {
                 return Ok(());
             }
             Err(e) => {
-                let err_atom = Atom::from("error");
                 let constant = Constant::Atom(Atom::from(e.to_string()));
-                let h = self.h;
-                self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(Pi(err_atom, 1)));
-                self.h += 2;
-
-                self.heap.push(Cell::Con(constant));
-                self.h += 1;
-
-                return Err(Cell::Str(h + 1));
+                return Err(self.syntax_error(constant, pi));
             }
         };
 

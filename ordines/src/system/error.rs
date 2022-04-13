@@ -122,4 +122,8 @@ impl Machine {
     ) -> Cell {
         self.error(Atom::from("representation_error"), &[Cell::Con(flag)], pi)
     }
+
+    pub(super) fn syntax_error(&mut self, syntax: Constant, pi: Pi) -> Cell {
+        self.error(Atom::from("syntax_error"), &[Cell::Con(syntax)], pi)
+    }
 }
