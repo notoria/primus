@@ -1304,6 +1304,13 @@ impl Machine {
                         continue;
                     }
                 }
+                ("$write_to_stream", 5) => {
+                    if let Err(cell) = self.write_to_stream() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 // Compiler.
                 ("$assemble", 2) => self.assemble(),
                 ("$disassemble", 2) => self.disassemble(),

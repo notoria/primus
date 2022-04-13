@@ -2,6 +2,7 @@
 use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use crossterm::terminal;
+use prolog::ops::{Priority, Specifier};
 use prolog::stream::{EndOfStream, EofAction, Mode, StreamTy};
 use prolog::{
     self, lexer, Atom, Constant, Num, Number, RawStream, Stream, Term,
@@ -11,6 +12,8 @@ use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::io;
 use std::io::Write;
 use std::rc::Rc;
@@ -756,5 +759,977 @@ impl Machine {
             _ => unreachable!(),
         }
         Ok(())
+    }
+
+    //*
+    pub(super) fn write_to_stream(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("$write_to_stream"), 5);
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1)); // variable_names
+        let a2 = self.deref(Addr::Reg(2)); // quoted
+        let a3 = self.deref(Addr::Reg(3)); // ops
+        let a4 = self.deref(Addr::Reg(4)); // term
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
+        // The order in `refs` is important.
+        let mut refs = Vec::new();
+        match *self.store(a1) {
+            Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => (),
+            Cell::Lis(mut a) => loop {
+                let addr = self.deref(Addr::Heap(a));
+                match *self.store(addr) {
+                    Cell::Str(a) => {
+                        match self.heap[a] {
+                            Cell::Fn(ref pi) => assert!(pi.pair() == ("=", 2)),
+                            _ => unreachable!(),
+                        };
+                        let a0 = self.deref(Addr::Heap(a + 2));
+                        let addr = self.deref(Addr::Heap(a + 1));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(atom)) => {
+                                refs.push((a0, atom.clone()));
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                let addr = self.deref(Addr::Heap(a + 1));
+                a = match *self.store(addr) {
+                    Cell::Lis(a) => a,
+                    Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => {
+                        break
+                    }
+                    _ => unreachable!(),
+                };
+            },
+            _ => unreachable!(),
+        }
+        let quoted = match self.store(a2) {
+            Cell::Ref(_) => true,
+            Cell::Con(Constant::Atom(atom)) => match &**atom {
+                "true" => true,
+                "false" => false,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let ops = match self.store(a3) {
+            Cell::Ref(_) => false,
+            Cell::Con(Constant::Atom(atom)) => match &**atom {
+                "true" => true,
+                "false" => false,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        if !ops {
+            self.write_canonically(&mut stream, &refs, quoted, a4);
+        } else {
+            self.write_operationally(
+                &mut stream,
+                &refs,
+                quoted,
+                Priority::try_from(1200).unwrap(),
+                a4,
+            );
+        }
+        Ok(())
+    }
+
+    fn write_canonically(
+        &self,
+        stream: &mut Stream,
+        refs: &[(Addr, Atom)],
+        quote: bool,
+        a: Addr,
+    ) {
+        let mut visited = HashSet::new();
+        let mut stack = Vec::new();
+        let mut pdl = vec![a];
+        /* It cannot be in front thus the minus 1.
+        match stack.last_mut() {
+            Some((arity, _)) => {
+                if *arity == 0 {
+                    let _ = write!(stream, ")");
+                    let (_, a) = stack.pop().unwrap();
+                    let _ = visited.remove(&a);
+                    continue;
+                } else {
+                    *arity -= 1;
+                    let _ = write!(stream, ",");
+                }
+            }
+            None => (),
+        }
+        let a = match pdl.pop() {
+            Some(a) => self.deref(a),
+            None => break,
+        };
+        // */
+        while let Some(a) = pdl.pop() {
+            let a = self.deref(a);
+            match *self.store(a) {
+                Cell::Ref(a) => {
+                    let (_, s) = refs.iter().find(|&&(a0, _)| a0 == a).unwrap();
+                    let _ = write!(stream, "{}", s);
+                }
+                Cell::Con(ref c) => match c {
+                    Constant::Number(n) => write!(stream, "{}", n).unwrap(),
+                    Constant::Atom(atom) => {
+                        let (atom, quoted) = quoted(atom.clone());
+                        if quoted {
+                            let _ = write!(stream, "'{}'", atom);
+                        } else {
+                            let _ = write!(stream, "{}", atom);
+                        }
+                    }
+                },
+                Cell::Lis(v) => {
+                    if visited.contains(&a)
+                        || visited
+                            .iter()
+                            .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                    {
+                        let (_, s) = refs
+                            .iter()
+                            .find(|&&(a0, _)| {
+                                self.term_cmp(a0, a) == Ordering::Equal
+                            })
+                            .unwrap();
+                        let _ = write!(stream, "{}", s);
+                    } else {
+                        let _ = visited.insert(a);
+                        if quote {
+                            let _ = write!(stream, "'.'(");
+                        } else {
+                            let _ = write!(stream, ".(");
+                        }
+                        stack.push((2 - 1, a));
+                        pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev());
+                        continue;
+                    }
+                }
+                Cell::Str(v) => {
+                    if visited.contains(&a)
+                        || visited
+                            .iter()
+                            .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                    {
+                        let (_, s) = refs
+                            .iter()
+                            .find(|&&(a0, _)| {
+                                self.term_cmp(a0, a) == Ordering::Equal
+                            })
+                            .unwrap();
+                        let _ = write!(stream, "{}", s);
+                    } else {
+                        let _ = visited.insert(a);
+                        let Pi(atom, arity) = match self.heap[v] {
+                            Cell::Fn(ref pi) => pi.clone(),
+                            _ => unreachable!(),
+                        };
+                        let (atom, quoted) = if quote {
+                            quoted(atom)
+                        } else {
+                            (atom, quote)
+                        };
+                        if quoted {
+                            let _ = write!(stream, "'{}'(", atom);
+                        } else {
+                            let _ = write!(stream, "{}(", atom);
+                        }
+                        stack.push((arity - 1, a));
+                        pdl.extend(
+                            (1..arity + 1).map(|i| Addr::Heap(v + i)).rev(),
+                        );
+                        continue;
+                    }
+                }
+                Cell::Fn(_) => unreachable!(),
+            }
+            while let Some((arity, _)) = stack.last_mut() {
+                match *arity {
+                    0 => {
+                        let _ = write!(stream, ")");
+                        let (_, a) = stack.pop().unwrap();
+                        let _ = visited.remove(&a);
+                    }
+                    _ => {
+                        *arity -= 1;
+                        let _ = write!(stream, ",");
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    fn write_operationally(
+        &self,
+        stream: &mut Stream,
+        refs: &[(Addr, Atom)],
+        quote: bool,
+        priority: Priority,
+        a: Addr,
+    ) {
+        // TODO: Implement an iterative version.
+        let _ = self._write_operationally(
+            &mut HashSet::new(),
+            stream,
+            refs,
+            quote,
+            priority,
+            None,
+            String::from(" "),
+            a,
+        );
+    }
+
+    //*
+    fn _write_operationally(
+        &self,
+        visited: &mut HashSet<Addr>,
+        stream: &mut Stream,
+        refs: &[(Addr, Atom)],
+        quote: bool,
+        priority: Priority,
+        operand_of: Option<Specifier>,
+        last: String,
+        a: Addr,
+    ) -> String {
+        let sep = |a: &str, b: &str| {
+            if a.is_empty() || b.is_empty() {
+                ""
+            } else {
+                let a0 = a.chars().last().unwrap();
+                let b0 = b.chars().next().unwrap();
+                if (prolog::lexer::alpha_char(a0)
+                    && prolog::lexer::alphanumeric_char(b0))
+                    || (prolog::lexer::graphic_token_char(a0)
+                        && prolog::lexer::graphic_token_char(b0))
+                    || (prolog::lexer::single_quote_char(a0)
+                        && prolog::lexer::single_quote_char(b0))
+                    || (a == "0" && prolog::lexer::single_quote_char(b0))
+                    || (prolog::lexer::decimal_digit_char(a0)
+                        && (b == "." || b == "e"))
+                {
+                    " "
+                } else {
+                    ""
+                }
+            }
+        };
+        let a = self.deref(a);
+        match *self.store(a) {
+            Cell::Ref(a) => {
+                let (_, s) = refs.iter().find(|&&(a0, _)| a0 == a).unwrap();
+                let _ = write!(stream, "{}", s);
+                (**s).to_owned()
+            }
+            Cell::Con(ref c) => match c {
+                Constant::Number(n) => {
+                    let fmt = format!("{}", n);
+                    match operand_of {
+                        Some(Specifier::FX | Specifier::FY)
+                            if last == "-"
+                                && prolog::lexer::decimal_digit_char(
+                                    fmt.chars().next().unwrap(),
+                                ) =>
+                        {
+                            let _ = write!(stream, " ({})", fmt).unwrap();
+                            String::from(")")
+                        }
+                        _ => {
+                            let s = sep(&last, &fmt);
+                            let _ = write!(stream, "{}{}", s, fmt).unwrap();
+                            fmt
+                        }
+                    }
+                }
+                Constant::Atom(atom) => {
+                    let is_op =
+                        operand_of.is_some() && self.ops.get(atom).is_some();
+                    let (atom, quoted) = if quote {
+                        quoted(atom.clone())
+                    } else {
+                        (atom.clone(), quote)
+                    };
+                    let last = if is_op {
+                        let _ = write!(stream, "(");
+                        String::from("(")
+                    } else {
+                        last
+                    };
+                    let last = if quoted {
+                        let s = sep(&last, "'");
+                        let _ = write!(stream, "{}'{}'", s, atom);
+                        String::from("'")
+                    } else {
+                        let s = sep(&last, &*atom);
+                        let _ = write!(stream, "{}{}", s, atom);
+                        (*atom).to_owned()
+                    };
+                    if is_op {
+                        let _ = write!(stream, ")");
+                        String::from(")")
+                    } else {
+                        last
+                    }
+                }
+            },
+            Cell::Lis(v) => {
+                if visited.contains(&a)
+                    || visited
+                        .iter()
+                        .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                {
+                    let (_, s) = refs
+                        .iter()
+                        .find(|&&(a0, _)| {
+                            self.term_cmp(a0, a) == Ordering::Equal
+                        })
+                        .unwrap();
+                    let _ = write!(stream, "{}", s);
+                    (**s).to_owned()
+                } else {
+                    let _ = visited.insert(a);
+                    let mut visited2 = HashSet::new();
+                    let mut addrs = Vec::new();
+                    let la;
+                    {
+                        let mut a = a;
+                        loop {
+                            if visited2.contains(&a)
+                                || visited2.iter().any(|&a0| {
+                                    self.term_cmp(a0, a) == Ordering::Equal
+                                })
+                            {
+                                la = a;
+                                break;
+                            }
+                            let _ = visited2.insert(a);
+                            a = match *self.store(a) {
+                                Cell::Lis(v) => {
+                                    addrs.push(self.deref(Addr::Heap(v)));
+                                    self.deref(Addr::Heap(v + 1))
+                                }
+                                Cell::Fn(_) => unreachable!(),
+                                _ => {
+                                    la = a;
+                                    break;
+                                }
+                            };
+                        }
+                    }
+                    let mut ops = match self.ops.get(".") {
+                        Some(ops) => ops
+                            .as_slice()
+                            .iter()
+                            .filter(|&(s, _)| s.arity() == 2)
+                            .cloned()
+                            .collect(),
+                        None => Vec::new(),
+                    };
+                    let can_be_str = self.flags.double_quotes
+                        == prolog::parser::DoubleQuotes::Chars
+                        && match self.store(la) {
+                            Cell::Con(Constant::Atom(s)) => &**s == "[]",
+                            _ => false,
+                        }
+                        && addrs.iter().all(|&a| match self.store(a) {
+                            Cell::Con(Constant::Atom(s)) => {
+                                s.chars().count() == 1
+                            }
+                            _ => false,
+                        });
+                    if can_be_str {
+                        if quote {
+                            let _ = write!(stream, "\"");
+                            for a in addrs {
+                                let s0 = match self.store(a) {
+                                    Cell::Con(Constant::Atom(s)) => s,
+                                    _ => unreachable!(),
+                                };
+                                let mut s = String::with_capacity(s0.len());
+                                for c in s0.chars() {
+                                    match c {
+                                        '\x07' => s.push_str("\\a"),
+                                        '\x08' => s.push_str("\\b"),
+                                        '\x0c' => s.push_str("\\f"),
+                                        '\r' => s.push_str("\\r"),
+                                        '\t' => s.push_str("\\t"),
+                                        '\n' => s.push_str("\\n"),
+                                        '\x0b' => s.push_str("\\v"),
+                                        c if !prolog::lexer::prolog_char(c) => {
+                                            s.push_str(&format!(
+                                                "\\x{:x}\\",
+                                                c as u32
+                                            ));
+                                        }
+                                        '"' => s.push_str("\"\""),
+                                        '\\' => s.push_str("\\\\"),
+                                        c => s.push(c),
+                                    }
+                                }
+                                let _ = write!(stream, "{}", s);
+                            }
+                            let _ = write!(stream, "\"");
+                            String::from("\"")
+                        } else {
+                            let mut s = String::with_capacity(addrs.len());
+                            for a in addrs {
+                                match self.store(a) {
+                                    Cell::Con(Constant::Atom(s0)) => {
+                                        s.push_str(s0)
+                                    }
+                                    _ => unreachable!(),
+                                }
+                            }
+                            let _ = write!(stream, "{}", s);
+                            s
+                        }
+                    } else if let Some((s, p)) = ops.pop() {
+                        let (atom, quoted) = if quote {
+                            quoted(Atom::from("."))
+                        } else {
+                            (Atom::from("."), quote)
+                        };
+                        let last = if p > priority {
+                            let s = match operand_of {
+                                Some(Specifier::FX | Specifier::FY) => " ",
+                                _ => "",
+                            };
+                            let _ = write!(stream, "{}(", s);
+                            String::from("(")
+                        } else {
+                            last
+                        };
+                        let fmt = match s {
+                            Specifier::XFX => {
+                                let a = Addr::Heap(v);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFX),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 1);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFX),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::YFX => {
+                                let a = Addr::Heap(v);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::YFX),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 1);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::YFX),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::XFY => {
+                                let a = Addr::Heap(v);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFY),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 1);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::XFY),
+                                    last,
+                                    a,
+                                )
+                            }
+                            _ => unreachable!(),
+                        };
+                        if p > priority {
+                            let _ = write!(stream, ")");
+                            String::from(")")
+                        } else {
+                            fmt
+                        }
+                    } else {
+                        let _ = write!(stream, "[");
+                        let mut first = true;
+                        for a in addrs {
+                            if !first {
+                                let _ = write!(stream, ",");
+                            } else {
+                                first = false;
+                            }
+                            let _ = self._write_operationally(
+                                visited,
+                                stream,
+                                refs,
+                                quote,
+                                Priority::try_from(999).unwrap(),
+                                None,
+                                String::from(" "),
+                                a,
+                            );
+                        }
+                        match self.store(la) {
+                            Cell::Con(Constant::Atom(s)) if &**s == "[]" => (),
+                            Cell::Fn(_) => unreachable!(),
+                            _ => {
+                                let _ = write!(stream, "|");
+                                let _ = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    Priority::try_from(999).unwrap(),
+                                    None,
+                                    String::from(" "),
+                                    la,
+                                );
+                            }
+                        }
+                        let _ = write!(stream, "]");
+                        let _ = visited.remove(&a);
+                        String::from("]")
+                    }
+                }
+            }
+            Cell::Str(v) => {
+                if visited.contains(&a)
+                    || visited
+                        .iter()
+                        .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                {
+                    let (_, s) = refs
+                        .iter()
+                        .find(|&&(a0, _)| {
+                            self.term_cmp(a0, a) == Ordering::Equal
+                        })
+                        .unwrap();
+                    let _ = write!(stream, "{}", s);
+                    (**s).to_owned()
+                } else {
+                    let _ = visited.insert(a);
+                    let Pi(atom, arity) = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi.clone(),
+                        _ => unreachable!(),
+                    };
+                    let ops = if arity > 0 && arity < 3 {
+                        match self.ops.get(&atom) {
+                            Some(ops) => ops
+                                .as_slice()
+                                .iter()
+                                .filter(|&(s, _)| s.arity() == arity)
+                                .cloned()
+                                .collect(),
+                            None => Vec::new(),
+                        }
+                    } else {
+                        Vec::new()
+                    };
+                    let fmt = if let Some(&(s, p)) = ops.first() {
+                        let (atom, quoted) = if quote && &*atom != "," {
+                            quoted(atom.clone())
+                        } else {
+                            (atom, false)
+                        };
+                        let last = if p > priority {
+                            let s = match operand_of {
+                                Some(Specifier::FX | Specifier::FY) => " ",
+                                _ => "",
+                            };
+                            let _ = write!(stream, "{}(", s);
+                            String::from("(")
+                        } else {
+                            last
+                        };
+                        let fmt = match s {
+                            Specifier::XFX => {
+                                let a = Addr::Heap(v + 1);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFX),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 2);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFX),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::YFX => {
+                                let a = Addr::Heap(v + 1);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::YFX),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 2);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::YFX),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::XFY => {
+                                let a = Addr::Heap(v + 1);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XFY),
+                                    last,
+                                    a,
+                                );
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 2);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::XFY),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::FX => {
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 1);
+                                self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::FX),
+                                    last,
+                                    a,
+                                )
+                            }
+                            Specifier::FY => {
+                                let last = if p == priority
+                                    && (operand_of == Some(Specifier::YFX)
+                                        || operand_of == Some(Specifier::YF))
+                                {
+                                    let _ = write!(stream, "(");
+                                    String::from("(")
+                                } else {
+                                    last
+                                };
+                                let last = if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                };
+                                let a = Addr::Heap(v + 1);
+                                let fmt = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::FY),
+                                    last,
+                                    a,
+                                );
+                                if p == priority
+                                    && (operand_of == Some(Specifier::YFX)
+                                        || operand_of == Some(Specifier::YF))
+                                {
+                                    let _ = write!(stream, ")");
+                                    String::from(")")
+                                } else {
+                                    fmt
+                                }
+                            }
+                            Specifier::YF => {
+                                let a = Addr::Heap(v + 1);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p,
+                                    Some(Specifier::YF),
+                                    last,
+                                    a,
+                                );
+                                if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                }
+                            }
+                            Specifier::XF => {
+                                let a = Addr::Heap(v + 1);
+                                let last = self._write_operationally(
+                                    visited,
+                                    stream,
+                                    refs,
+                                    quote,
+                                    p - 1,
+                                    Some(Specifier::XF),
+                                    last,
+                                    a,
+                                );
+                                if quoted {
+                                    let s = sep(&last, "'");
+                                    let _ = write!(stream, "{}'{}'", s, atom);
+                                    String::from("'")
+                                } else {
+                                    let s = sep(&last, &*atom);
+                                    let _ = write!(stream, "{}{}", s, atom);
+                                    (*atom).to_owned()
+                                }
+                            }
+                        };
+                        if p > priority {
+                            let _ = write!(stream, ")");
+                            String::from(")")
+                        } else {
+                            fmt
+                        }
+                    } else if &*atom == "{}" && arity == 1 {
+                        let _ = write!(stream, "{{");
+                        let _ = self._write_operationally(
+                            visited,
+                            stream,
+                            refs,
+                            quote,
+                            Priority::try_from(1200).unwrap(),
+                            None,
+                            String::from("{"),
+                            Addr::Heap(v + 1),
+                        );
+                        let _ = write!(stream, "}}");
+                        String::from("}")
+                    } else {
+                        let (atom, quoted) = if quote {
+                            quoted(atom.clone())
+                        } else {
+                            (atom, quote)
+                        };
+                        if quoted {
+                            let s = sep(&last, "'");
+                            let _ = write!(stream, "{}'{}'(", s, atom);
+                        } else {
+                            let s = sep(&last, &*atom);
+                            let _ = write!(stream, "{}{}(", s, atom);
+                        }
+                        let mut first = true;
+                        let p = Priority::try_from(999).unwrap();
+                        for a in (1..arity + 1).map(|i| Addr::Heap(v + i)) {
+                            if !first {
+                                let _ = write!(stream, ",");
+                            } else {
+                                first = false;
+                            }
+                            let _ = self._write_operationally(
+                                visited,
+                                stream,
+                                refs,
+                                quote,
+                                p,
+                                None,
+                                String::from(" "),
+                                a,
+                            );
+                        }
+                        let _ = write!(stream, ")");
+                        String::from(")")
+                    };
+                    let _ = visited.remove(&a);
+                    fmt
+                }
+            }
+            Cell::Fn(_) => unreachable!(),
+        }
+    }
+    // */
+}
+
+// TODO: Better name.
+fn quoted(atom: Atom) -> (Atom, bool) {
+    if atom.chars().any(|c| {
+        !prolog::lexer::prolog_char(c)
+            || prolog::lexer::layout_char(c)
+            || c == '\''
+    }) {
+        let mut s = String::new();
+        for c in atom.chars() {
+            match c {
+                '\x07' => s.push_str("\\a"),
+                '\x08' => s.push_str("\\b"),
+                '\x0c' => s.push_str("\\f"),
+                '\r' => s.push_str("\\r"),
+                '\t' => s.push_str("\\t"),
+                '\n' => s.push_str("\\n"),
+                '\x0b' => s.push_str("\\v"),
+                c if !prolog::lexer::prolog_char(c) => {
+                    s.push_str(&format!("\\x{:x}\\", c as u32));
+                }
+                '\'' => s.push_str("''"),
+                '\\' => s.push_str("\\\\"),
+                c => s.push(c),
+            }
+        }
+        (Atom::from(s), true)
+    } else if atom.chars().any(|c| c == '\\')
+        && atom.chars().any(|c| !prolog::lexer::graphic_token_char(c))
+    {
+        let mut s = String::new();
+        for c in atom.chars() {
+            match c {
+                '\\' => s.push_str("\\\\"),
+                c => s.push(c),
+            }
+        }
+        (Atom::from(s), true)
+    } else if &*atom == "[]" || &*atom == "{}" || &*atom == "!" || &*atom == ";"
+    {
+        (atom, false)
+    } else {
+        (
+            atom.clone(),
+            &*atom == "."
+                || atom.is_empty()
+                || atom.chars().any(prolog::lexer::solo_char)
+                // || atom.chars().any(prolog::lexer::layout_char)
+                || atom.chars().next().unwrap().is_uppercase()
+                || atom.chars().next().unwrap().is_numeric()
+                || atom.starts_with('_')
+                || atom.starts_with("/*")
+                || atom.chars().any(|c| ",\"%`".contains(c))
+                || (atom.chars().any(prolog::lexer::alphanumeric_char)
+                    && atom.chars().any(prolog::lexer::graphic_token_char)),
+        )
     }
 }
