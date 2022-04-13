@@ -328,6 +328,9 @@ same_length([_|As], [_|Bs]) :-
  * charsio.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
+char_code(A, C) :-
+    '$char_code'(A, C).
+
 char_type(C, T) :-
     '$char_type'(C, T).
 

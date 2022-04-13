@@ -790,6 +790,59 @@ impl Machine {
                     self.registers[2] = list;
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
+                ("$char_code", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let a = if self.is_unbound(a1) {
+                        let atom = match self.store(a0) {
+                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
+                            _ => unreachable!(),
+                        };
+                        let mut chars = atom.chars();
+                        let c = chars.next().unwrap();
+                        assert!(chars.next().is_none());
+                        let n = Number::from(c as u32);
+                        let constant = Constant::Number(Num::from(n));
+                        self.registers[2] = Cell::Con(constant);
+                        a1
+                    } else {
+                        let representation_err = |m: &mut Machine| -> Cell {
+                            let atom = Atom::from("character_code");
+                            let flag = Constant::Atom(atom);
+                            let pi = Pi(Atom::from("char_code"), 2);
+                            m.representation_error(flag, pi)
+                        };
+                        let code = match self.store(a1) {
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => match n.to_u32() {
+                                    Some(n) => n,
+                                    None => {
+                                        let cell = representation_err(self);
+                                        self.registers[0] = cell;
+                                        pi = Pi(Atom::from("throw"), 1);
+                                        continue;
+                                    }
+                                },
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        };
+                        let c = match char::try_from(code) {
+                            Ok(c) => c,
+                            Err(_) => {
+                                let cell = representation_err(self);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                        let atom = Atom::from(c.to_string());
+                        let constant = Constant::Atom(atom);
+                        self.registers[2] = Cell::Con(constant);
+                        a0
+                    };
+                    self.unify(a, Addr::Reg(2));
+                }
                 // Char type.
                 ("$char_type", 2) => {
                     use prolog::lexer::{
