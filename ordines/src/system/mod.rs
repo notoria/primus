@@ -195,7 +195,7 @@ impl Machine {
                     continue;
                 }
                 // Prolog term types.
-                ("$atomic", 1) => {
+                ("atomic", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
                         Cell::Con(_) => (),
