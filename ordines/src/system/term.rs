@@ -633,7 +633,7 @@ impl Machine {
     // crash the machine.
     pub(super) fn term_from_heap(&mut self, a0: Addr) -> Term {
         let mut stack = Vec::new();
-        let mut input = vec![a0];
+        let mut pdl = vec![a0];
         let mut output = Vec::new();
         let mut visited = HashMap::new();
         let mut id = 0;
@@ -653,7 +653,7 @@ impl Machine {
                 }
                 None => (),
             }
-            let a = match input.pop() {
+            let a = match pdl.pop() {
                 Some(a) => self.deref(a),
                 None => break,
             };
@@ -676,7 +676,7 @@ impl Machine {
                 }
                 Cell::Lis(h) => {
                     stack.push((Atom::from("."), 2, output.len()));
-                    input.extend((0..2).map(|i| Addr::Heap(h + i)).rev());
+                    pdl.extend((0..2).map(|i| Addr::Heap(h + i)).rev());
                 }
                 Cell::Str(h) => {
                     let Pi(atom, arity) = match self.heap[h] {
@@ -684,7 +684,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     stack.push((atom, arity, output.len()));
-                    input.extend(
+                    pdl.extend(
                         (1..arity + 1).map(|i| Addr::Heap(h + i)).rev(),
                     );
                 }

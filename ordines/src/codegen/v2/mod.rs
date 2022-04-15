@@ -37,7 +37,7 @@ impl TermIr {
         term: Term,
     ) -> TermIr {
         let mut stack = Vec::new();
-        let mut input = vec![term];
+        let mut pdl = vec![term];
         let mut output = Vec::new();
         loop {
             match stack.last() {
@@ -56,7 +56,7 @@ impl TermIr {
                 }
                 None => (),
             }
-            let term = match input.pop() {
+            let term = match pdl.pop() {
                 Some(term) => term,
                 None => break,
             };
@@ -77,7 +77,7 @@ impl TermIr {
                 }
                 Term::Compound(atom, args) => {
                     stack.push((atom, args.len(), output.len()));
-                    input.extend(args.into_iter().rev());
+                    pdl.extend(args.into_iter().rev());
                 }
             }
         }
