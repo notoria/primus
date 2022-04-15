@@ -456,33 +456,61 @@ impl Machine {
 
     pub(super) fn term_cycles(&self, a0: Addr) -> Vec<Addr> {
         // In pre-order, find the cycles.
+        let mut stack = Vec::new();
         let mut addrs = Vec::new();
+        // let mut visited = HashSet::new(); // Why not?
         let mut cycles = HashSet::new();
         let mut pdl = vec![a0];
-        while let Some(a) = pdl.pop() {
-            let a = self.deref(a);
-            if cycles.contains(&a) {
-                continue;
-            }
-            if addrs
-                .iter()
-                .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
-            {
-                cycles.insert(a);
-                continue;
+        let mut skip = |stack: &[_], a| {
+            if cycles.contains(&a) || stack.iter().any(|&(_, a0)| {
+                if self.term_cmp(a0, a) == Ordering::Equal {
+                    cycles.insert(a0);
+                    cycles.insert(a);
+                    true
+                } else {
+                    false
+                }
+            }) {
+                true
             } else {
                 addrs.push(a);
+                false
             }
+        };
+        loop {
+            match stack.last_mut() {
+                Some((arity, _)) => {
+                    if *arity == 0 {
+                        stack.pop();
+                        continue;
+                    } else {
+                        *arity -= 1
+                    }
+                }
+                None => (),
+            }
+            let a = match pdl.pop() {
+                Some(a) => self.deref(a),
+                None => break,
+            };
             match *self.store(a) {
                 Cell::Ref(_) | Cell::Con(_) => (),
                 Cell::Lis(v) => {
+                    if skip(&stack, a) {
+                        continue;
+                    }
+                    stack.push((2, a));
                     pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
                 }
                 Cell::Str(v) => {
+                    if skip(&stack, a) {
+                        continue;
+                    }
                     let &Pi(_, arity) = match self.heap[v] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
+                    stack.push((arity, a));
                     pdl.extend((1..arity + 1).map(|i| Addr::Heap(v + i)).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
