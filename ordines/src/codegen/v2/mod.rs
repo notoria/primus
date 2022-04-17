@@ -1059,7 +1059,7 @@ fn nop_instr(code: &mut Vec<Instr>) {
 
 fn local_instr<I>(
     locality: &mut HashMap<Ku, Storage>,
-    is_last: bool,
+    yss: &[Vec<usize>],
     iter: I,
 ) -> Vec<Wir>
 where
@@ -1084,13 +1084,15 @@ where
         Wir::Put(
             Ha::Variable(r @ Ku::Known(Rg::Y(n))),
             Ku::Known(Rg::X(i)),
-        ) if is_last => match locality.get_mut(&r).unwrap() {
-            s @ Storage::Stack => {
-                *s = Storage::Heap;
-                Wir::Instr(Instr::from(Put::UnsafeValue(n, i)))
+        ) if !yss.iter().any(|ys| ys.contains(&n)) => {
+            match locality.get_mut(&r).unwrap() {
+                s @ Storage::Stack => {
+                    *s = Storage::Heap;
+                    Wir::Instr(Instr::from(Put::UnsafeValue(n, i)))
+                }
+                _ => Wir::Instr(Instr::from(Put::Value(Rg::Y(n), i))),
             }
-            _ => Wir::Instr(Instr::from(Put::Value(Rg::Y(n), i))),
-        },
+        }
         Wir::Put(Ha::Variable(Ku::Known(v @ Rg::Y(_))), a) => {
             let i = match a {
                 Ku::Known(Rg::X(i)) => i,
@@ -1211,7 +1213,7 @@ fn generate_fact_instr(
             let iter =
                 generate_head_instr(args.iter(), singletons, ys).into_iter();
             let mut locality = HashMap::new();
-            let wcode = local_instr(&mut locality, false, iter);
+            let wcode = local_instr(&mut locality, &[], iter);
             let (edges, singletons) = graph(0, &wcode[..]);
             // eprintln!("edges: {:?}", edges);
             let graph = expand_graph(&edges, &singletons);
@@ -1297,19 +1299,18 @@ fn compile_body(
         })
         .collect();
 
+    if has_neck_cut {
+        hwcode.push(Wir::Instr(Instr::from(Cut::Neck)));
+    }
     if has_deep_cut {
         let v = Rg::Y(cut.unwrap());
-        let instr = Wir::Instr(Instr::from(Cut::GetLevel(v)));
-        // wcodes[0].0.insert(0, instr);
-        let mut first = vec![instr];
-        mem::swap(&mut wcodes[0].0, &mut first);
-        wcodes[0].0.extend(first);
+        hwcode.push(Wir::Instr(Instr::from(Cut::GetLevel(v))));
     }
-    if has_neck_cut {
-        let instr = Wir::Instr(Instr::from(Cut::Neck));
-        match wcodes.first_mut() {
-            Some((wcode, _)) => wcode.insert(0, instr),
-            None => wcodes.push((vec![instr], 0)),
+    match wcodes.first_mut() {
+        None => wcodes.push((hwcode, 0)),
+        Some(first) => {
+            mem::swap(&mut hwcode, &mut first.0);
+            first.0.extend(hwcode);
         }
     }
     let (ref mut last, _) = wcodes.last_mut().unwrap();
@@ -1342,27 +1343,38 @@ fn compile_body(
     }
 
     let mut locality = HashMap::new();
-    let mut hwcode = local_instr(&mut locality, false, hwcode.into_iter());
-    let (last, arity) = wcodes.pop().unwrap();
-    let mut wcodes: Vec<_> = wcodes
-        .into_iter()
-        .map(|(goal, arity)| {
-            (local_instr(&mut locality, false, goal.into_iter()), arity)
+    let yss: Vec<_> = wcodes
+        .iter()
+        .map(|(wcode, _)| {
+            let mut buffer = Vec::new();
+            wcode
+                .iter()
+                .for_each(|instr| instr_register(instr, &mut buffer));
+            buffer
+                .into_iter()
+                .filter_map(|r| match r {
+                    Ku::Known(Rg::Y(n)) => Some(n),
+                    _ => None,
+                })
+                .collect()
         })
         .collect();
-    wcodes.push((local_instr(&mut locality, true, last.into_iter()), arity));
-    mem::swap(&mut wcodes[0].0, &mut hwcode);
-    wcodes[0].0.extend(hwcode);
     let codes: Vec<_> = wcodes
-        .iter()
+        .into_iter()
+        .enumerate()
+        .map(|(i, (wcode, arity))| {
+            let wcode =
+                local_instr(&mut locality, &yss[i + 1..], wcode.into_iter());
+            (wcode, arity)
+        })
         .map(|(wcode, arity)| {
-            let (edges, singletons) = graph(*arity, &wcode[..]);
+            let (edges, singletons) = graph(arity, &wcode[..]);
             // eprintln!("edges: {:?}", edges);
             let graph = expand_graph(&edges, &singletons);
             // eprintln!("graph: {:?}", graph);
             // eprintln!("goal: {:?}", wcode);
             // dump_graphviz("/tmp/graph.gv", &graph);
-            let labels = label_graph(*arity, &graph);
+            let labels = label_graph(arity, &graph);
             // labels.iter().for_each(|cgraph| eprintln!("cg: {:?}", cgraph));
             let mut codes: Vec<_> = labels
                 .into_iter()
