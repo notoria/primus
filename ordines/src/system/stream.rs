@@ -1028,7 +1028,8 @@ impl Machine {
         match *self.store(a) {
             Cell::Ref(a) => {
                 let (_, s) = refs.iter().find(|&&(a0, _)| a0 == a).unwrap();
-                let _ = write!(stream, "{}", s);
+                let ss = sep(&last, &**s);
+                let _ = write!(stream, "{}{}", ss, s);
                 (**s).to_owned()
             }
             Cell::Con(ref c) => match c {
