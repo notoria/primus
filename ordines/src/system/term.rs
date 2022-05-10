@@ -462,15 +462,17 @@ impl Machine {
         let mut cycles = HashSet::new();
         let mut pdl = vec![a0];
         let mut skip = |stack: &[_], a| {
-            if cycles.contains(&a) || stack.iter().any(|&(_, a0)| {
-                if self.term_cmp(a0, a) == Ordering::Equal {
-                    cycles.insert(a0);
-                    cycles.insert(a);
-                    true
-                } else {
-                    false
-                }
-            }) {
+            if cycles.contains(&a)
+                || stack.iter().any(|&(_, a0)| {
+                    if self.term_cmp(a0, a) == Ordering::Equal {
+                        cycles.insert(a0);
+                        cycles.insert(a);
+                        true
+                    } else {
+                        false
+                    }
+                })
+            {
                 true
             } else {
                 addrs.push(a);
@@ -523,14 +525,12 @@ impl Machine {
         addrs
             .iter()
             .enumerate()
-            .rev()
             .filter(|&(i, &a0)| {
                 !addrs[..i]
                     .iter()
                     .any(|&a| self.term_cmp(a0, a) == Ordering::Equal)
             })
             .map(|(_, &a)| a)
-            .rev()
             .collect()
     }
 
