@@ -21,7 +21,7 @@ use crate::predicate::Clause;
 fn main() {
     let mut m = Machine::new();
     // let mut stream =
-    //     Stream::read_from_string(include_str!("../toplevel.pl").to_owned());
+    //     Stream::read_from_string(include_str!("../bootstrap.pl").to_owned());
     //*
     let mut stream = if let Some(text) = std::env::args().nth(1) {
         Stream::read_from_string(text.to_owned())

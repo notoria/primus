@@ -1534,18 +1534,6 @@ impl Machine {
                         self.b = self.stack[old_b + n + 3].num().unwrap();
                     }
                 }
-                // Control.
-                (";", 2) if self.code(&pi).is_some() => {
-                    // Intercept (;)/2
-                    let b0 = self.b0;
-                    // Increase the number of argument to store B0.
-                    self.noa = 3;
-                    let num = Num::from(Number::from(b0));
-                    self.registers[2] = Cell::Con(Constant::Number(num));
-                    // Block
-                    self.b0 = self.b;
-                    self.p = self.code(&pi).unwrap();
-                }
                 _ if self.code(&pi).is_some() => {
                     self.p = self.code(&pi).unwrap()
                 }

@@ -17,7 +17,7 @@ $
 ```
 or:
 ```
-$ cargo run -- "$(cat ordines/toplevel.pl )"
+$ cargo run -- "$(cat ordines/bootstrap.pl )"
 ```
 
 ## License
