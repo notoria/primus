@@ -13,7 +13,7 @@ use crate::predicate::Pi;
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::Write;
 use std::rc::Rc;
@@ -843,7 +843,7 @@ impl Machine {
         quote: bool,
         a: Addr,
     ) {
-        let mut visited = HashSet::new();
+        let mut visited = HashMap::new();
         let mut stack = Vec::new();
         let mut pdl = vec![a];
         /* It cannot be in front thus the minus 1.
@@ -885,20 +885,22 @@ impl Machine {
                     }
                 },
                 Cell::Lis(v) => {
-                    if visited.contains(&a)
+                    let choice = if visited.contains_key(&a)
                         || visited
-                            .iter()
+                            .keys()
                             .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
                     {
-                        let (_, s) = refs
-                            .iter()
-                            .find(|&&(a0, _)| {
-                                self.term_cmp(a0, a) == Ordering::Equal
-                            })
-                            .unwrap();
+                        // TODO: Investigate this leap of faith.
+                        refs.iter().find(|&&(a0, _)| {
+                            self.term_cmp(a0, a) == Ordering::Equal
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some((_, s)) = choice {
                         let _ = write!(stream, "{}", s);
                     } else {
-                        let _ = visited.insert(a);
+                        *visited.entry(a).or_insert(0) += 1;
                         if quote {
                             let _ = write!(stream, "'.'(");
                         } else {
@@ -910,29 +912,28 @@ impl Machine {
                     }
                 }
                 Cell::Str(v) => {
-                    if visited.contains(&a)
+                    let choice = if visited.contains_key(&a)
                         || visited
-                            .iter()
+                            .keys()
                             .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
                     {
-                        let (_, s) = refs
-                            .iter()
-                            .find(|&&(a0, _)| {
-                                self.term_cmp(a0, a) == Ordering::Equal
-                            })
-                            .unwrap();
+                        // TODO: Investigate this leap of faith.
+                        refs.iter().find(|&&(a0, _)| {
+                            self.term_cmp(a0, a) == Ordering::Equal
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some((_, s)) = choice {
                         let _ = write!(stream, "{}", s);
                     } else {
-                        let _ = visited.insert(a);
+                        *visited.entry(a).or_insert(0) += 1;
                         let Pi(atom, arity) = match self.heap[v] {
                             Cell::Fn(ref pi) => pi.clone(),
                             _ => unreachable!(),
                         };
-                        let (atom, quoted) = if quote {
-                            quoted(atom)
-                        } else {
-                            (atom, quote)
-                        };
+                        let (atom, quoted) =
+                            if quote { quoted(atom) } else { (atom, quote) };
                         if quoted {
                             let _ = write!(stream, "'{}'(", atom);
                         } else {
@@ -952,7 +953,11 @@ impl Machine {
                     0 => {
                         let _ = write!(stream, ")");
                         let (_, a) = stack.pop().unwrap();
-                        let _ = visited.remove(&a);
+                        let n = visited.get_mut(&a).unwrap();
+                        *n -= 1;
+                        if *n == 0 {
+                            visited.remove(&a);
+                        }
                     }
                     _ => {
                         *arity -= 1;
@@ -974,7 +979,7 @@ impl Machine {
     ) {
         // TODO: Implement an iterative version.
         let _ = self._write_operationally(
-            &mut HashSet::new(),
+            &mut HashMap::new(),
             stream,
             refs,
             quote,
@@ -988,7 +993,7 @@ impl Machine {
     //*
     fn _write_operationally(
         &self,
-        visited: &mut HashSet<Addr>,
+        visited: &mut HashMap<Addr, usize>,
         stream: &mut Stream,
         refs: &[(Addr, Atom)],
         quote: bool,
@@ -1078,25 +1083,27 @@ impl Machine {
                 }
             },
             Cell::Lis(v) => {
-                if visited.contains(&a)
+                let choice = if visited.contains_key(&a)
                     || visited
-                        .iter()
+                        .keys()
                         .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
                 {
-                    let (_, s) = refs
-                        .iter()
-                        .find(|&&(a0, _)| {
-                            self.term_cmp(a0, a) == Ordering::Equal
-                        })
-                        .unwrap();
-                    let _ = write!(stream, "{}", s);
+                    // TODO: Investigate this leap of faith.
+                    refs.iter().find(|&&(a0, _)| {
+                        self.term_cmp(a0, a) == Ordering::Equal
+                    })
+                } else {
+                    None
+                };
+                if let Some((_, s)) = choice {
+                    let ss = sep(&last, &**s);
+                    let _ = write!(stream, "{}{}", ss, s);
                     (**s).to_owned()
                 } else {
-                    let _ = visited.insert(a);
-                    let mut visited2 = HashSet::new();
                     let mut addrs = Vec::new();
                     let la;
                     {
+                        let mut visited2 = HashSet::new();
                         let mut a = a;
                         loop {
                             if visited2.contains(&a)
@@ -1110,7 +1117,7 @@ impl Machine {
                             let _ = visited2.insert(a);
                             a = match *self.store(a) {
                                 Cell::Lis(v) => {
-                                    addrs.push(self.deref(Addr::Heap(v)));
+                                    addrs.push((a, self.deref(Addr::Heap(v))));
                                     self.deref(Addr::Heap(v + 1))
                                 }
                                 Cell::Fn(_) => unreachable!(),
@@ -1119,8 +1126,17 @@ impl Machine {
                                     break;
                                 }
                             };
+                            if visited.contains_key(&a)
+                                || visited.keys().any(|&a0| {
+                                    self.term_cmp(a0, a) == Ordering::Equal
+                                })
+                            {
+                                la = a;
+                                break;
+                            }
                         }
                     }
+                    *visited.entry(a).or_insert(0) += 1;
                     let mut ops = match self.ops.get(".") {
                         Some(ops) => ops
                             .as_slice()
@@ -1136,16 +1152,16 @@ impl Machine {
                             Cell::Con(Constant::Atom(s)) => &**s == "[]",
                             _ => false,
                         }
-                        && addrs.iter().all(|&a| match self.store(a) {
+                        && addrs.iter().all(|&(_, a)| match self.store(a) {
                             Cell::Con(Constant::Atom(s)) => {
                                 s.chars().count() == 1
                             }
                             _ => false,
                         });
-                    if can_be_str {
+                    let fmt = if can_be_str {
                         if quote {
                             let _ = write!(stream, "\"");
-                            for a in addrs {
+                            for (_, a) in addrs {
                                 let s0 = match self.store(a) {
                                     Cell::Con(Constant::Atom(s)) => s,
                                     _ => unreachable!(),
@@ -1177,7 +1193,7 @@ impl Machine {
                             String::from("\"")
                         } else {
                             let mut s = String::with_capacity(addrs.len());
-                            for a in addrs {
+                            for (_, a) in addrs {
                                 match self.store(a) {
                                     Cell::Con(Constant::Atom(s0)) => {
                                         s.push_str(s0)
@@ -1315,7 +1331,8 @@ impl Machine {
                     } else {
                         let _ = write!(stream, "[");
                         let mut first = true;
-                        for a in addrs {
+                        for &(a, a0) in addrs.iter() {
+                            *visited.entry(a).or_insert(0) += 1;
                             if !first {
                                 let _ = write!(stream, ",");
                             } else {
@@ -1329,7 +1346,7 @@ impl Machine {
                                 Priority::try_from(999).unwrap(),
                                 None,
                                 String::from(" "),
-                                a,
+                                a0,
                             );
                         }
                         match self.store(la) {
@@ -1349,28 +1366,43 @@ impl Machine {
                                 );
                             }
                         }
+                        for (a, _) in addrs {
+                            let n = visited.get_mut(&a).unwrap();
+                            *n -= 1;
+                            if *n == 0 {
+                                visited.remove(&a);
+                            }
+                        }
                         let _ = write!(stream, "]");
-                        let _ = visited.remove(&a);
                         String::from("]")
+                    };
+                    let n = visited.get_mut(&a).unwrap();
+                    *n -= 1;
+                    if *n == 0 {
+                        visited.remove(&a);
                     }
+                    fmt
                 }
             }
             Cell::Str(v) => {
-                if visited.contains(&a)
+                let choice = if visited.contains_key(&a)
                     || visited
-                        .iter()
+                        .keys()
                         .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
                 {
-                    let (_, s) = refs
-                        .iter()
-                        .find(|&&(a0, _)| {
-                            self.term_cmp(a0, a) == Ordering::Equal
-                        })
-                        .unwrap();
-                    let _ = write!(stream, "{}", s);
+                    // TODO: Investigate this leap of faith.
+                    refs.iter().find(|&&(a0, _)| {
+                        self.term_cmp(a0, a) == Ordering::Equal
+                    })
+                } else {
+                    None
+                };
+                if let Some((_, s)) = choice {
+                    let ss = sep(&last, &**s);
+                    let _ = write!(stream, "{}{}", ss, s);
                     (**s).to_owned()
                 } else {
-                    let _ = visited.insert(a);
+                    *visited.entry(a).or_insert(0) += 1;
                     let Pi(atom, arity) = match self.heap[v] {
                         Cell::Fn(ref pi) => pi.clone(),
                         _ => unreachable!(),
@@ -1666,7 +1698,11 @@ impl Machine {
                         let _ = write!(stream, ")");
                         String::from(")")
                     };
-                    let _ = visited.remove(&a);
+                    let n = visited.get_mut(&a).unwrap();
+                    *n -= 1;
+                    if *n == 0 {
+                        visited.remove(&a);
+                    }
                     fmt
                 }
             }
