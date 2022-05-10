@@ -1371,7 +1371,7 @@ impl Machine {
                     std::process::exit(code)
                 }
                 ("acyclic_term", 1) => {
-                    self.fail = !self.acyclic_term(Addr::Reg(0))
+                    self.fail = !self.term_acyclic(Addr::Reg(0))
                 }
                 ("copy_term", 2) => {
                     self.registers[2] = self.copy_term(false, Addr::Reg(0));

@@ -406,7 +406,7 @@ impl Machine {
         refs
     }
 
-    pub(super) fn acyclic_term(&self, a0: Addr) -> bool {
+    pub(super) fn term_acyclic(&self, a0: Addr) -> bool {
         let mut stack = Vec::new();
         let mut visited = HashSet::new();
         let mut pdl = vec![a0];
