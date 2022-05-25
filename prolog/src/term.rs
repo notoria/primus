@@ -128,16 +128,6 @@ impl Term {
     where
         F: FnMut(&Term),
     {
-        /*
-        f(self);
-        match self {
-            Term::Variable(..) => (),
-            Term::Atomic(..) => (),
-            Term::Compound(.., args) => {
-                args.iter().for_each(|arg| arg.pre_order_walk_by_ref(f))
-            }
-        }
-        // */
         let mut terms = vec![self];
         while let Some(term) = terms.pop() {
             f(term);
@@ -181,44 +171,6 @@ impl Term {
         PostOrderIter::new(self)
     }
 }
-
-/*
-fn unfold_by_pi(
-    term: Term,
-    pi: (&str, usize),
-    mut terms: Vec<Term>,
-) -> Vec<Term> {
-    match term {
-        Term::Compound(atom, subterms)
-            if &*atom == pi.0 && subterms.len() == pi.1 =>
-        {
-            for term in subterms.into_iter() {
-                terms = unfold_by_pi(term, pi, terms);
-            }
-        }
-        term => terms.push(term),
-    }
-    terms
-}
-
-fn unfold_by_pi_ref<'term>(
-    term: &'term Term,
-    pi: (&str, usize),
-    mut terms: Vec<&'term Term>,
-) -> Vec<&'term Term> {
-    match term {
-        Term::Compound(atom, subterms)
-            if &**atom == pi.0 && subterms.len() == pi.1 =>
-        {
-            for term in subterms.into_iter() {
-                terms = unfold_by_pi_ref(term, pi, terms);
-            }
-        }
-        term => terms.push(term),
-    }
-    terms
-}
-// */
 
 pub struct PostOrderIter<'term> {
     stack: Vec<&'term Term>,
