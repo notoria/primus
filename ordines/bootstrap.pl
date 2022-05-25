@@ -843,3 +843,6 @@ start :-
     repl.
 
 ?- start.
+
+% If this can be printed then you are in luck.
+?- '$write_atomic'(user_output, 'system_error\n').
