@@ -3,37 +3,43 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 use crossterm::terminal;
 use prolog::ops::{Priority, Specifier};
-use prolog::stream::{EndOfStream, EofAction, Mode, StreamTy};
-use prolog::{
-    self, lexer, Atom, Constant, Num, Number, RawStream, Stream, Term,
-};
+use prolog::stream::{self, EndOfStream, EofAction};
+use prolog::{self, lexer, Atom, Constant, Num, Number, Stream, Term};
 
 use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
-use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::Write;
-use std::rc::Rc;
+
+pub(super) enum Mode {
+    Read,
+    Write,
+}
 
 impl Machine {
     pub(super) fn stream_get(
         &mut self,
         a: Addr,
-        mode: Option<fn(&Mode) -> bool>,
+        mode: Option<Mode>,
         pi: Pi,
     ) -> Result<(Stream, usize), Cell> {
+        // Order of check:
+        // Instantiation error.
+        // Domain error.
+        // Existence error.
+        // Permission error.
         let domain_err = |m: &mut Machine, culprit, pi| -> Cell {
             let domain = Constant::Atom(Atom::from("stream_or_alias"));
             m.domain_error(domain, culprit, pi)
         };
         let (term, stream_id) = match *self.store(a) {
             Cell::Ref(_) => return Err(self.instantiation_error(pi)),
-            Cell::Con(Constant::Atom(ref atom)) => {
+            ref cell @ Cell::Con(Constant::Atom(ref atom)) => {
                 let stream_id = self.alias_stream.get(&**atom).cloned();
-                (Cell::Con(Constant::Atom(atom.clone())), stream_id)
+                (cell.clone(), stream_id)
             }
             ref cell @ Cell::Con(_) => {
                 let cell = cell.clone();
@@ -42,10 +48,9 @@ impl Machine {
             Cell::Lis(a) => return Err(domain_err(self, Cell::Lis(a), pi)),
             Cell::Str(a) => {
                 match &self.heap[a] {
-                    Cell::Fn(_pi) => {
-                        if _pi.pair() != ("stream", 1) {
-                            return Err(domain_err(self, Cell::Str(a), pi));
-                        }
+                    Cell::Fn(pi) if pi.pair() == ("stream", 1) => (),
+                    Cell::Fn(_) => {
+                        return Err(domain_err(self, Cell::Str(a), pi))
                     }
                     _ => unreachable!(),
                 }
@@ -76,17 +81,20 @@ impl Machine {
             },
             None => return Err(existence_err(self, term, pi)),
         };
-        if let Some(test) = mode {
-            match stream.mode() {
-                mode @ Mode::Read if !test(&mode) => {
-                    let operation = Constant::Atom(Atom::from("output"));
+        if let Some(mode) = mode {
+            let permission_err =
+                |m: &mut Machine, operation, culprit, pi| -> Cell {
                     let ty = Constant::Atom(Atom::from("stream"));
-                    return Err(self.permission_error(operation, ty, term, pi));
-                }
-                mode @ Mode::Write(_) if !test(&mode) => {
+                    m.permission_error(operation, ty, culprit, pi)
+                };
+            match mode {
+                Mode::Read if !stream.is_read() => {
                     let operation = Constant::Atom(Atom::from("input"));
-                    let ty = Constant::Atom(Atom::from("stream"));
-                    return Err(self.permission_error(operation, ty, term, pi));
+                    return Err(permission_err(self, operation, term, pi));
+                }
+                Mode::Write if !stream.is_write() => {
+                    let operation = Constant::Atom(Atom::from("output"));
+                    return Err(permission_err(self, operation, term, pi));
                 }
                 _ => (),
             }
@@ -98,21 +106,30 @@ impl Machine {
         let pi = Pi(Atom::from("$stream_mode"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = self.stream_get(a0, None, pi)?;
-        let constant = match stream.mode() {
-            Mode::Read => Constant::Atom(Atom::from("read")),
-            Mode::Write(false) => Constant::Atom(Atom::from("write")),
-            Mode::Write(true) => Constant::Atom(Atom::from("append")),
-        };
+        let test_modes: &[(for<'r> fn(&'r _) -> _, _)] = &[
+            (Stream::is_read, "read"),
+            (Stream::is_truncate, "write"),
+            (Stream::is_append, "append"),
+        ];
+        let emptylist = Constant::Atom(Atom::from("[]"));
+        let mut list = Cell::Con(emptylist.clone());
+        for (test, mode) in test_modes.iter().rev() {
+            if test(&stream) {
+                let h = self.h;
+                self.heap.push(Cell::Con(Constant::Atom(Atom::from(*mode))));
+                self.heap.push(list);
+                self.h += 2;
+                list = Cell::Lis(h);
+            }
+        }
 
-        self.registers[2] = Cell::Con(constant);
+        self.registers[2] = list;
 
         self.unify(Addr::Reg(1), Addr::Reg(2));
         Ok(())
     }
 
     pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
-        use std::fs::{self, OpenOptions};
-
         let pi = Pi(Atom::from("$open_stream_from_file"), 7);
         let a0 = self.deref(Addr::Reg(0)); // Path.
         let a1 = self.deref(Addr::Reg(1)); // Mode.
@@ -120,63 +137,84 @@ impl Machine {
         let a3 = self.deref(Addr::Reg(3)); // Reposition.
         let a4 = self.deref(Addr::Reg(4)); // EOF Action.
         let a5 = self.deref(Addr::Reg(5)); // Alias.
-        let path = match self.store(a0) {
-            Cell::Con(Constant::Atom(atom)) => atom.clone(),
-            _ => unreachable!(),
+        let path = {
+            let mut chars = String::new();
+            let mut a = a0;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(s))
+                                if s.chars().count() == 1 =>
+                            {
+                                chars.push_str(s)
+                            }
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            chars
         };
-        let mode = match self.store(a1) {
-            Cell::Con(Constant::Atom(atom)) => atom,
-            _ => unreachable!(),
-        };
-        let mode = match &**mode {
-            "read" => Mode::Read,
-            "write" => Mode::Write(false),
-            "append" => Mode::Write(true),
-            _ => unreachable!(),
-        };
+        let (mut read, mut truncate, mut append) = (false, false, false);
+        {
+            let mut a = a1;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(s)) => match &**s {
+                                "read" => read = true,
+                                "truncate" => truncate = true,
+                                "append" => append = true,
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+        assert!(
+            read || truncate || append,
+            "Attempt to create a stream without a mode"
+        );
         let ty = match self.store(a2) {
-            Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(atom)) => Some(atom),
-            _ => unreachable!(),
-        };
-        let ty = match ty {
-            None => StreamTy::Text,
-            Some(ty) => match &**ty {
-                "text" => StreamTy::Text,
-                "binary" => StreamTy::Binary,
+            Cell::Con(Constant::Atom(s)) => match &**s {
+                "text" => stream::Type::Text,
+                "binary" => stream::Type::Binary,
                 _ => unreachable!(),
             },
-        };
-        let reposition = match self.store(a3) {
-            Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(atom)) => Some(atom),
             _ => unreachable!(),
         };
-        let reposition = match reposition {
-            None => false,
-            Some(reposition) => match &**reposition {
+        let reposition = match self.store(a3) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
                 "true" => true,
                 "false" => false,
                 _ => unreachable!(),
             },
-        };
-        let eof_action = match self.store(a4) {
-            Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(atom)) => Some(atom),
             _ => unreachable!(),
         };
-        let eof_action = match eof_action {
-            None => EofAction::EofCode,
-            Some(eof_action) => match &**eof_action {
+        let eof_action = match self.store(a4) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
                 "error" => EofAction::Error,
                 "eof_code" => EofAction::EofCode,
                 "reset" => EofAction::Reset,
                 _ => unreachable!(),
             },
+            _ => unreachable!(),
         };
         let alias = match self.store(a5) {
             Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(atom)) => Some(atom.clone()),
+            Cell::Con(Constant::Atom(s)) => Some(s.clone()),
             _ => unreachable!(),
         };
         let permission_err = |m: &mut Machine, culprit| -> Cell {
@@ -199,54 +237,25 @@ impl Machine {
             }
             _ => (),
         }
-        let mut file = OpenOptions::new();
-        match mode {
-            Mode::Read => file.read(true),
-            Mode::Write(true) => file.append(true),
-            Mode::Write(false) => file.write(true),
-        };
-        match fs::metadata(&*path) {
-            Ok(metadata) => {
-                if !metadata.is_file() {
-                    let path = self.store(a0).clone();
-                    return Err(permission_err(self, path));
-                }
-                if let Mode::Write(_) = mode {
-                    let permissions = metadata.permissions();
-                    if permissions.readonly() {
-                        let path = self.store(a0).clone();
-                        return Err(permission_err(self, path));
-                    }
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let category = Constant::Atom(Atom::from("source_sink"));
-                let path = self.store(a0).clone();
-                return Err(self.existence_error(category, path, pi));
-            }
-            Err(e) => panic!("fs::metadata: {:?}", e),
-        }
-        match file.open(&*path) {
-            Ok(file) => {
-                let mut stream = Stream {
-                    inner: RawStream::File(Rc::new(RefCell::new(file))),
-                    name: Some(String::from(&*path)),
-                    mode,
-                    ty,
-                    reposition,
-                    eof_action,
-                    end_of_stream: EndOfStream::Not,
-                };
-                stream.update_end_of_stream();
-                let mut id = 0;
-                loop {
+        match Stream::options()
+            .read(read)
+            .truncate(truncate)
+            .append(append)
+            .ty(ty)
+            .reposition(reposition)
+            .eof_action(eof_action)
+            .open_file(&*path)
+        {
+            Ok(stream) => {
+                let mut id = 3;
+                while id < usize::MAX {
                     if self.streams.get(&id).is_none() {
                         self.streams.insert(id, stream);
                         break;
-                    } else {
-                        id += 1;
                     }
+                    id += 1;
                 }
+                assert!(id < usize::MAX);
                 if let Some(alias) = alias {
                     self.alias_stream.insert(String::from(&*alias), id);
                 }
@@ -278,7 +287,7 @@ impl Machine {
             Err(e) if e.kind() == io::ErrorKind::Other => {
                 panic!("Other: {:?}", e)
             }
-            Err(e) => panic!("Unknown error: {:?}", e),
+            Err(e) => panic!("Unknown error: {:?}, {:?}", e, e.to_string()),
         }
     }
 
@@ -288,17 +297,12 @@ impl Machine {
         let a1 = self.deref(Addr::Reg(1));
         let (mut stream, stream_id) = self.stream_get(a0, None, pi.clone())?;
         let force = match self.store(a1) {
-            Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(atom)) => Some(atom),
-            _ => unreachable!(),
-        };
-        let force = match force {
-            None => false,
-            Some(force) => match &**force {
+            Cell::Con(Constant::Atom(s)) => match &**s {
                 "true" => true,
                 "false" => false,
                 _ => unreachable!(),
             },
+            _ => unreachable!(),
         };
         match stream.close() {
             Err(e) if !force => {
@@ -337,11 +341,38 @@ impl Machine {
         let pi = Pi(Atom::from("get_single_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
-        let c = match stream.inner {
-            RawStream::Stdin => {
-                use prolog::stream;
-
+            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    let err = self.permission_error(operation, ty, term, pi);
+                    return Err(err);
+                }
+                EofAction::EofCode => {
+                    let constant = Constant::Atom(Atom::from("end_of_file"));
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let c = match stream.kind() {
+            stream::Kind::Stdin => {
                 let stdin = stream::stdin();
                 let mut handle = stdin.lock();
                 #[cfg(not(any(
@@ -370,30 +401,34 @@ impl Machine {
                             if let Err(e) = terminal::disable_raw_mode() {
                                 panic!("failed to disable raw mode: {:?}", e);
                             }
-                            let ctrl_c = KeyEvent {
-                                code: KeyCode::Char('c'),
-                                modifiers: KeyModifiers::CONTROL,
-                            };
-                            if key == ctrl_c {
-                                #[cfg(all(
-                                    not(target_arch = "wasm32"),
-                                    feature = "interrupt"
-                                ))]
-                                {
-                                    return Err(self.interruption_error(pi));
+                            match key {
+                                KeyEvent {
+                                    code: KeyCode::Char('c'),
+                                    modifiers: KeyModifiers::CONTROL,
+                                } => {
+                                    #[cfg(all(
+                                        not(target_arch = "wasm32"),
+                                        feature = "interrupt"
+                                    ))]
+                                    {
+                                        return Err(self.interruption_error(pi));
+                                    }
+                                    #[cfg(any(
+                                        target_arch = "wasm32",
+                                        not(feature = "interrupt")
+                                    ))]
+                                    Some(Ok('c')) // Ignore.
                                 }
-                                #[cfg(any(
-                                    target_arch = "wasm32",
-                                    not(feature = "interrupt")
-                                ))]
-                                None
-                            } else {
-                                match key.code {
+                                KeyEvent {
+                                    code: KeyCode::Char('d'),
+                                    modifiers: KeyModifiers::CONTROL,
+                                } => None,
+                                KeyEvent { code, .. } => match code {
                                     KeyCode::Enter => Some(Ok('\n')),
                                     KeyCode::Tab => Some(Ok('\t')),
                                     KeyCode::Char(c) => Some(Ok(c)),
                                     _ => unreachable!(),
-                                }
+                                },
                             }
                         } else {
                             eprintln!("failed to enable raw mode");
@@ -409,11 +444,12 @@ impl Machine {
                 #[cfg(any(target_arch = "wasm32", target_os = "android"))]
                 {
                     handle.next_char()
+                    // drop(handle);
+                    // stream.next_char()
                 }
             }
             _ => stream.next_char(),
         };
-        // */
         stream.update_end_of_stream();
         match c {
             Some(Ok(c)) => {
@@ -423,8 +459,11 @@ impl Machine {
             }
             // TODO: Handle the error.
             Some(Err(e)) => panic!("{:?}", e),
-            // TODO: FIXME.
-            None => panic!("get_single_char"),
+            None => {
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
         }
         Ok(())
     }
@@ -433,54 +472,52 @@ impl Machine {
         let pi = Pi(Atom::from("get_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
-        loop {
-            match stream.end_of_stream() {
-                EndOfStream::Not => (),
-                EndOfStream::At => {
-                    stream.set_end_of_stream(EndOfStream::Past);
+            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    let err = self.permission_error(operation, ty, term, pi);
+                    return Err(err);
+                }
+                EofAction::EofCode => {
                     let constant = Constant::Atom(Atom::from("end_of_file"));
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
-                    break;
+                    return Ok(());
                 }
-                EndOfStream::Past => match stream.eof_action() {
-                    EofAction::Error => {
-                        let operation = Constant::Atom(Atom::from("input"));
-                        let ty =
-                            Constant::Atom(Atom::from("past_end_of_stream"));
-                        let term = self.store(a0).clone();
-                        let err =
-                            self.permission_error(operation, ty, term, pi);
-                        return Err(err);
-                    }
-                    EofAction::EofCode => {
-                        let constant =
-                            Constant::Atom(Atom::from("end_of_file"));
-                        self.registers[2] = Cell::Con(constant);
-                        self.unify(Addr::Reg(1), Addr::Reg(2));
-                        break;
-                    }
-                    EofAction::Reset => {
-                        // FIXME: Handle the `Err`or.
-                        let _ = stream.reset();
-                    }
-                },
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let c = stream.next_char();
+        stream.update_end_of_stream();
+        match c {
+            Some(Ok(c)) => {
+                let constant = Constant::Atom(Atom::from(String::from(c)));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
             }
-            match stream.next_char() {
-                Some(Ok(c)) => {
-                    stream.update_end_of_stream();
-                    let constant = Constant::Atom(Atom::from(String::from(c)));
-                    self.registers[2] = Cell::Con(constant);
-                    self.unify(Addr::Reg(1), Addr::Reg(2));
-                }
-                Some(Err(e)) => panic!("get_char: {:?}", e),
-                None => {
-                    stream.set_end_of_stream(EndOfStream::Past);
-                    continue;
-                }
+            Some(Err(e)) => panic!("get_char: {:?}", e),
+            None => {
+                // TODO: Is this the right way?
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
             }
-            break;
         }
         Ok(())
     }
@@ -489,57 +526,56 @@ impl Machine {
         let pi = Pi(Atom::from("get_byte"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
-        loop {
-            match stream.end_of_stream() {
-                EndOfStream::Not => (),
-                EndOfStream::At => {
-                    stream.set_end_of_stream(EndOfStream::Past);
+            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    let err = self.permission_error(operation, ty, term, pi);
+                    return Err(err);
+                }
+                EofAction::EofCode => {
                     let num = Num::from(Number::from(-1));
                     let constant = Constant::Number(num);
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
-                    break;
+                    return Ok(());
                 }
-                EndOfStream::Past => match stream.eof_action() {
-                    EofAction::Error => {
-                        let operation = Constant::Atom(Atom::from("input"));
-                        let ty =
-                            Constant::Atom(Atom::from("past_end_of_stream"));
-                        let term = self.store(a0).clone();
-                        let err =
-                            self.permission_error(operation, ty, term, pi);
-                        return Err(err);
-                    }
-                    EofAction::EofCode => {
-                        let num = Num::from(Number::from(-1));
-                        let constant = Constant::Number(num);
-                        self.registers[2] = Cell::Con(constant);
-                        self.unify(Addr::Reg(1), Addr::Reg(2));
-                        break;
-                    }
-                    EofAction::Reset => {
-                        // FIXME: Handle the `Err`or.
-                        let _ = stream.reset();
-                    }
-                },
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let b = stream.next_byte();
+        stream.update_end_of_stream();
+        match b {
+            Some(Ok(b)) => {
+                let b: usize = b.try_into().unwrap();
+                let num = Num::from(Number::from(b));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
             }
-            match stream.next_byte() {
-                Some(Ok(b)) => {
-                    stream.update_end_of_stream();
-                    let b: usize = b.try_into().unwrap();
-                    let num = Num::from(Number::from(b));
-                    let constant = Constant::Number(num);
-                    self.registers[2] = Cell::Con(constant);
-                    self.unify(Addr::Reg(1), Addr::Reg(2));
-                }
-                Some(Err(e)) => panic!("get_byte: {:?}", e),
-                None => {
-                    stream.set_end_of_stream(EndOfStream::Past);
-                    continue;
-                }
+            Some(Err(e)) => panic!("get_byte: {:?}", e),
+            None => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
             }
-            break;
         }
         Ok(())
     }
@@ -548,49 +584,45 @@ impl Machine {
         let pi = Pi(Atom::from("$read_from_stream"), 5);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
-
-        let term;
-        loop {
-            match stream.end_of_stream() {
-                EndOfStream::Not => {
-                    term = prolog::read_term(
-                        &mut stream,
-                        &self.ops,
-                        self.flags.double_quotes,
-                    );
-                    stream.update_end_of_stream();
-                }
-                EndOfStream::At => {
-                    stream.set_end_of_stream(EndOfStream::Past);
-                    let constant = Constant::Atom(Atom::from("end_of_file"));
-                    term = Ok(Term::Atomic(constant))
-                }
-                EndOfStream::Past => match stream.eof_action() {
-                    EofAction::Error => {
-                        let operation = Constant::Atom(Atom::from("input"));
-                        let ty =
-                            Constant::Atom(Atom::from("past_end_of_stream"));
-                        let term = self.store(a0).clone();
-                        let err =
-                            self.permission_error(operation, ty, term, pi);
-                        return Err(err);
-                    }
-                    EofAction::EofCode => {
-                        let constant =
-                            Constant::Atom(Atom::from("end_of_file"));
-                        term = Ok(Term::Atomic(constant))
-                    }
-                    EofAction::Reset => {
-                        // FIXME: Handle the `Err`or.
-                        let _ = stream.reset();
-                        continue;
-                    }
-                },
+            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let term = match stream.end_of_stream() {
+            EndOfStream::Not => None,
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                Some(Ok(Term::Atomic(constant)))
             }
-            break;
-        }
-
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    let err = self.permission_error(operation, ty, term, pi);
+                    return Err(err);
+                }
+                EofAction::EofCode => {
+                    let constant = Constant::Atom(Atom::from("end_of_file"));
+                    Some(Ok(Term::Atomic(constant)))
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                    None
+                }
+            },
+        };
+        let term = match term {
+            Some(term) => term,
+            None => {
+                let term = prolog::read_term(
+                    &mut stream,
+                    &self.ops,
+                    self.flags.double_quotes,
+                );
+                stream.update_end_of_stream();
+                term
+            }
+        };
         let term = match term {
             Ok(term) => term,
             Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
@@ -732,7 +764,7 @@ impl Machine {
             Cell::Con(Constant::Atom(atom)) => atom.clone(),
             _ => unreachable!(),
         };
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
         stream.write_all(atom.as_bytes()).unwrap();
         Ok(())
     }
@@ -741,8 +773,8 @@ impl Machine {
     pub(super) fn flush_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$flush_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
-        stream.flush().unwrap();
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
+        let _ = stream.flush();
         Ok(())
     }
 
@@ -751,7 +783,7 @@ impl Machine {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let cell = self.store(a1).clone();
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
         match cell {
             Cell::Con(Constant::Atom(s)) => write!(stream, "{}", s).unwrap(),
             Cell::Con(Constant::Number(n)) => write!(stream, "{}", n).unwrap(),
@@ -769,7 +801,7 @@ impl Machine {
         let a2 = self.deref(Addr::Reg(2)); // quoted
         let a3 = self.deref(Addr::Reg(3)); // ops
         let a4 = self.deref(Addr::Reg(4)); // term
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::is_write), pi)?;
+        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
         // The order in `refs` is important.
         let mut refs = Vec::new();
         match *self.store(a1) {
@@ -779,7 +811,7 @@ impl Machine {
                 match *self.store(addr) {
                     Cell::Str(a) => {
                         match self.heap[a] {
-                            Cell::Fn(ref pi) => assert!(pi.pair() == ("=", 2)),
+                            Cell::Fn(ref pi) if pi.pair() == ("=", 2) => (),
                             _ => unreachable!(),
                         };
                         let a0 = self.deref(Addr::Heap(a + 2));

@@ -983,7 +983,9 @@ impl Machine {
                         }
                         number.push('.');
                         let constant = {
-                            let mut stream = Stream::read_from_string(number);
+                            let mut stream = Stream::options()
+                                .read(true)
+                                .open_with_bytes(number);
                             let term = prolog::read_term(
                                 &mut stream,
                                 &self.ops,

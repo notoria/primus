@@ -3,7 +3,7 @@ pub extern crate prolog_number as number;
 pub extern crate prolog_stream as stream;
 
 pub use number::{Number, OrderedFloat, PInteger, PRational};
-pub use stream::{RawStream, Stream};
+pub use stream::Stream;
 
 pub mod lexer;
 pub mod ops;

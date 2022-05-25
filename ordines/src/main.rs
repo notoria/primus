@@ -20,11 +20,14 @@ use crate::predicate::Clause;
 
 fn main() {
     let mut m = Machine::new();
-    // let mut stream =
-    //     Stream::read_from_string(include_str!("../bootstrap.pl").to_owned());
+    // let mut stream = Stream::options()
+    //     .read(true)
+    //     .open_with_bytes(include_str!("../bootstrap.pl"));
     //*
     let mut stream = if let Some(text) = std::env::args().nth(1) {
-        Stream::read_from_string(text.to_owned())
+        Stream::options()
+            .read(true)
+            .open_with_bytes(text)
     } else {
         Stream::stdin()
     };

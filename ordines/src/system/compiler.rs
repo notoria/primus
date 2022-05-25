@@ -1,4 +1,3 @@
-use prolog::stream::Mode;
 use prolog::{self, lexer, Atom, Constant, Num, Number, Term};
 
 use crate::codegen;
@@ -7,6 +6,7 @@ use crate::instructions::{
 };
 use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::{Clause, Pi};
+use crate::system::stream::Mode;
 
 use std::collections::HashMap;
 
@@ -921,7 +921,7 @@ impl Machine {
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::is_read), pi.clone())?;
+            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
         let mut clauses = Vec::with_capacity(16);
         let term;
         loop {

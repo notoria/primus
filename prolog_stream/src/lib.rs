@@ -1,9 +1,12 @@
 #![feature(once_cell)]
+mod raw;
+
 use std::cell::RefCell;
 use std::error;
 use std::fmt::{self, Debug, Display};
-use std::fs::File;
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom, Write};
+use std::path::Path;
 use std::rc::Rc;
 use std::str;
 
@@ -56,8 +59,9 @@ impl error::Error for BadUtf8Error {}
 // TODO: Finish or remove this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Error {
-    Mode(Mode),
     EofAction(EofAction),
+    NotAFile,
+    ReadOnly,
     // EndOfFile,
 }
 
@@ -81,7 +85,7 @@ pub enum EndOfStream {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum StreamTy {
+pub enum Type {
     Binary,
     Text,
 }
@@ -94,105 +98,244 @@ pub enum EofAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Mode {
-    Read,
-    Write(bool), // Can append?
-}
-
-impl Mode {
-    pub fn is_read(&self) -> bool {
-        match self {
-            Mode::Read => true,
-            Mode::Write(_) => false,
-        }
-    }
-
-    pub fn is_write(&self) -> bool {
-        match self {
-            Mode::Read => false,
-            Mode::Write(_) => true,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum RawStream {
-    // BoxedRead(Rc<RefCell<BufReader<Box<dyn Read + 'static>>>>),
-    // BoxedWrite(Rc<RefCell<Box<dyn Write + 'static>>>),
-    Cursor(Rc<RefCell<Cursor<Vec<u8>>>>),
-    File(Rc<RefCell<File>>),
+pub enum Kind {
+    Cursor,
+    File,
     Stdin,
     Stdout,
     Stderr,
 }
 
 #[derive(Debug, Clone)]
+pub struct StreamOptions {
+    name: Option<String>,
+    read: bool,
+    truncate: bool,
+    append: bool,
+    ty: Type,
+    reposition: bool,
+    eof_action: EofAction,
+}
+
+impl StreamOptions {
+    pub fn new() -> StreamOptions {
+        StreamOptions {
+            name: None,
+            read: false,
+            truncate: false,
+            append: false,
+            ty: Type::Binary,
+            reposition: false,
+            eof_action: EofAction::EofCode,
+        }
+    }
+
+    pub fn read(&mut self, read: bool) -> &mut StreamOptions {
+        self.read = read;
+        self
+    }
+
+    pub fn truncate(&mut self, truncate: bool) -> &mut StreamOptions {
+        self.truncate = truncate;
+        self
+    }
+
+    pub fn append(&mut self, append: bool) -> &mut StreamOptions {
+        self.append = append;
+        self
+    }
+
+    pub fn ty(&mut self, ty: Type) -> &mut StreamOptions {
+        self.ty = ty;
+        self
+    }
+
+    pub fn reposition(&mut self, reposition: bool) -> &mut StreamOptions {
+        self.reposition = reposition;
+        self
+    }
+
+    pub fn eof_action(&mut self, eof_action: EofAction) -> &mut StreamOptions {
+        self.eof_action = eof_action;
+        self
+    }
+
+    fn with_raw(&self, inner: raw::Stream) -> Stream {
+        if !(self.read || self.truncate || self.append) {
+            panic!("Attempt to create a stream without a mode");
+        }
+        let state = State {
+            inner,
+            eos: EndOfStream::Not,
+        };
+        let mut stream = Stream {
+            state: Rc::new(RefCell::new(state)),
+            name: self.name.clone(),
+            read: self.read,
+            truncate: self.truncate,
+            append: self.append,
+            ty: self.ty,
+            reposition: self.reposition,
+            eof_action: self.eof_action,
+        };
+        stream.update_end_of_stream();
+        stream
+    }
+
+    pub fn open_file<P: AsRef<Path>>(
+        &mut self,
+        path: P,
+    ) -> Result<Stream, io::Error> {
+        let path = path.as_ref();
+        self._open_file(path)
+    }
+
+    fn _open_file(&mut self, path: &Path) -> Result<Stream, io::Error> {
+        let create_write = self.truncate | self.append;
+        // Permission issue.
+        match fs::metadata(path) {
+            Ok(metadata) => {
+                if !metadata.is_file() {
+                    let kind = io::ErrorKind::PermissionDenied;
+                    let err = Error::NotAFile;
+                    // let err = "not a file";
+                    return Err(io::Error::new(kind, err));
+                }
+                if create_write {
+                    let permissions = metadata.permissions();
+                    if permissions.readonly() {
+                        let kind = io::ErrorKind::PermissionDenied;
+                        let err = Error::ReadOnly;
+                        // let err = "read only";
+                        return Err(io::Error::new(kind, err));
+                    }
+                }
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+            e => panic!("{:?}", e),
+        }
+        match OpenOptions::new()
+            .read(self.read)
+            .create(create_write)
+            .write(create_write)
+            .truncate(self.truncate)
+            .append(self.append)
+            .open(path)
+        {
+            Ok(file) => {
+                self.name = match path.to_str() {
+                    Some(name) => Some(name.to_owned()),
+                    None => None,
+                };
+                Ok(self.with_raw(raw::Stream::File(file)))
+            }
+            // Resource issue.
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn open_with_bytes<B: Into<Vec<u8>>>(&self, bytes: B) -> Stream {
+        let bytes = bytes.into();
+        self._open_with_bytes(bytes)
+    }
+
+    fn _open_with_bytes(&self, mut bytes: Vec<u8>) -> Stream {
+        if self.truncate {
+            bytes.clear();
+        }
+        self.with_raw(raw::Stream::Cursor(Cursor::new(bytes)))
+    }
+}
+
+#[derive(Debug)]
+struct State {
+    inner: raw::Stream,
+    eos: EndOfStream,
+}
+
+#[derive(Debug, Clone)]
 pub struct Stream {
-    // Use `StreamKind` instead?
-    pub inner: RawStream,
-    pub name: Option<String>,
-    pub mode: Mode,
-    pub ty: StreamTy,
-    pub reposition: bool,
-    pub eof_action: EofAction,
-    pub end_of_stream: EndOfStream,
+    state: Rc<RefCell<State>>,
+    name: Option<String>,
+    // create: bool,   // create(true)
+    // read: bool,     // read(true)
+    // write: bool,    // write(true)
+    // append: bool,   // write(true).append(true)
+    // truncate: bool, // write(true).truncate(true)
+    read: bool,     // read(true)
+    truncate: bool, // create(true).write(true).truncate(true)
+    append: bool,   // create(true).write(true).append(true)
+    ty: Type,
+    reposition: bool,
+    eof_action: EofAction,
 }
 
 impl Stream {
     pub fn stdin() -> Stream {
-        Stream {
-            inner: RawStream::Stdin,
-            name: None,
-            mode: Mode::Read,
-            ty: StreamTy::Text,
-            reposition: false,
-            eof_action: EofAction::Reset,
-            end_of_stream: EndOfStream::Not,
-        }
+        StreamOptions::new()
+            .read(true)
+            .ty(Type::Text)
+            .reposition(false)
+            .eof_action(EofAction::Reset)
+            .with_raw(raw::Stream::Stdin)
     }
 
     pub fn stdout() -> Stream {
-        Stream {
-            inner: RawStream::Stdout,
-            name: None,
-            mode: Mode::Write(true),
-            ty: StreamTy::Text,
-            reposition: false,
-            eof_action: EofAction::Reset,
-            end_of_stream: EndOfStream::Not,
-        }
+        StreamOptions::new()
+            .append(true)
+            .ty(Type::Text)
+            .reposition(false)
+            .eof_action(EofAction::Reset)
+            .with_raw(raw::Stream::Stdout)
     }
 
     pub fn stderr() -> Stream {
-        Stream {
-            inner: RawStream::Stderr,
-            name: None,
-            mode: Mode::Write(true),
-            ty: StreamTy::Text,
-            reposition: false,
-            eof_action: EofAction::Reset,
-            end_of_stream: EndOfStream::Not,
+        StreamOptions::new()
+            .append(true)
+            .ty(Type::Text)
+            .reposition(false)
+            .eof_action(EofAction::Reset)
+            .with_raw(raw::Stream::Stderr)
+    }
+
+    pub fn options() -> StreamOptions {
+        StreamOptions::new()
+    }
+
+    pub fn kind(&self) -> Kind {
+        match self.state.borrow().inner {
+            raw::Stream::Cursor(_) => Kind::Cursor,
+            raw::Stream::File(_) => Kind::File,
+            raw::Stream::Stdin => Kind::Stdin,
+            raw::Stream::Stdout => Kind::Stdout,
+            raw::Stream::Stderr => Kind::Stderr,
         }
     }
 
-    pub fn read_from_string(s: String) -> Stream {
-        let vec = s.into_bytes();
-        Stream {
-            inner: RawStream::Cursor(Rc::new(RefCell::new(Cursor::new(vec)))),
-            name: None,
-            mode: Mode::Read,
-            ty: StreamTy::Text,
-            reposition: false,
-            eof_action: EofAction::Reset,
-            end_of_stream: EndOfStream::Not,
+    pub fn is_read(&self) -> bool {
+        self.read
+    }
+
+    pub fn is_write(&self) -> bool {
+        self.truncate | self.append
+    }
+
+    pub fn is_truncate(&self) -> bool {
+        self.truncate
+    }
+
+    pub fn is_append(&self) -> bool {
+        self.append
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        match &self.name {
+            Some(s) => Some(s.as_str()),
+            None => None,
         }
     }
 
-    pub fn mode(&self) -> Mode {
-        self.mode
-    }
-
-    pub fn ty(&self) -> StreamTy {
+    pub fn ty(&self) -> Type {
         self.ty
     }
 
@@ -201,29 +344,27 @@ impl Stream {
     }
 
     pub fn position(&mut self) -> Option<u64> {
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => Some(cursor.borrow_mut().position()),
-            RawStream::File(file) => {
-                file.borrow_mut().seek(SeekFrom::Current(0)).ok()
-            }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => Some(cursor.position()),
+            raw::Stream::File(file) => file.seek(SeekFrom::Current(0)).ok(),
             _ => None,
         }
     }
 
     pub fn end_of_stream(&self) -> EndOfStream {
-        self.end_of_stream
+        self.state.borrow().eos
     }
 
     pub fn set_end_of_stream(&mut self, eos: EndOfStream) {
-        self.end_of_stream = eos;
+        self.state.borrow_mut().eos = eos;
     }
 
     pub fn update_end_of_stream(&mut self) {
         use std::cmp::Ordering;
 
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let cursor = cursor.borrow();
+        let mut state = self.state.borrow_mut();
+        match &mut state.inner {
+            raw::Stream::Cursor(cursor) => {
                 let pos = cursor.position();
                 let len = cursor.get_ref().len();
                 let eos = match pos.cmp(&(len as u64)) {
@@ -231,10 +372,9 @@ impl Stream {
                     Ordering::Equal => EndOfStream::At,
                     Ordering::Greater => EndOfStream::Past,
                 };
-                self.end_of_stream = eos;
+                state.eos = eos;
             }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
+            raw::Stream::File(file) => {
                 let metadata = file.metadata().unwrap();
                 match file.seek(SeekFrom::Current(0)) {
                     Ok(pos) => {
@@ -243,12 +383,14 @@ impl Stream {
                             Ordering::Equal => EndOfStream::At,
                             Ordering::Greater => EndOfStream::Past,
                         };
-                        self.end_of_stream = eos;
+                        state.eos = eos;
                     }
                     Err(_) => (), // Ignore this?
                 }
             }
-            _ => (),
+            raw::Stream::Stdin | raw::Stream::Stdout | raw::Stream::Stderr => {
+                state.eos = EndOfStream::Not
+            }
         }
     }
 
@@ -259,105 +401,89 @@ impl Stream {
     pub fn reset(&mut self) -> io::Result<()> {
         match self.eof_action() {
             EofAction::Reset => (),
-            eof_action => {
-                // Permission?
-                let kind = io::ErrorKind::PermissionDenied;
-                let err = Error::EofAction(eof_action);
-                return Err(io::Error::new(kind, err));
-            }
+            _ => unreachable!(),
         }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                cursor.borrow_mut().set_position(0);
-                // let _ = cursor.borrow_mut().seek(pos),
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
+                cursor.set_position(0);
+                // let pos = SeekFrom::Start(0);
+                // cursor.seek(pos),
             }
-            RawStream::File(file) => {
+            raw::Stream::File(file) => {
                 let pos = SeekFrom::Start(0);
-                let _ = file.borrow_mut().seek(pos)?;
+                file.seek(pos)?;
             }
-            RawStream::Stdin => (),
-            RawStream::Stdout => (),
-            RawStream::Stderr => (),
+            raw::Stream::Stdin => (),
+            raw::Stream::Stdout => (),
+            raw::Stream::Stderr => (),
         }
         self.update_end_of_stream();
         Ok(())
     }
 
     pub fn next_byte(&mut self) -> Option<io::Result<u8>> {
-        match self.mode {
-            Mode::Read => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Some(Err(io::Error::new(kind, Error::Mode(mode))));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
-                (&mut *cursor).bytes().next()
-            }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
-                (&mut *file).bytes().next()
-            }
-            RawStream::Stdin => {
+        assert!(self.is_read(), "The stream must be readable");
+        // if !self.is_read() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Write(false);
+        //     return Some(Err(io::Error::new(kind, Error::Mode(mode))));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => cursor.bytes().next(),
+            raw::Stream::File(file) => file.bytes().next(),
+            raw::Stream::Stdin => {
                 let stdin = stdin();
                 let mut handle = stdin.lock();
                 handle.next_byte()
             }
-            RawStream::Stdout => unreachable!(),
-            RawStream::Stderr => unreachable!(),
+            raw::Stream::Stdout => unreachable!(),
+            raw::Stream::Stderr => unreachable!(),
         }
     }
 
     pub fn peek_byte(&mut self) -> Option<io::Result<u8>> {
-        match self.mode {
-            Mode::Read => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Some(Err(io::Error::new(kind, Error::Mode(mode))));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let cursor = cursor.borrow();
+        assert!(self.is_read(), "The stream must be readable");
+        // if !self.is_read() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Write(false);
+        //     return Some(Err(io::Error::new(kind, Error::Mode(mode))));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
                 let pos = cursor.position() as usize;
                 cursor.get_ref()[pos..].first().cloned().map(Ok)
             }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
+            raw::Stream::File(file) => {
                 let pos = match file.seek(SeekFrom::Current(0)) {
                     Ok(pos) => pos,
                     Err(e) => return Some(Err(e)),
                 };
-                let option = (&mut *file).bytes().next();
+                let option = file.bytes().next();
                 // Ignore this error?
                 let _ = file.seek(SeekFrom::Start(pos));
                 option
             }
-            RawStream::Stdin => {
+            raw::Stream::Stdin => {
                 let stdin = stdin();
                 let mut handle = stdin.lock();
                 handle.peek_byte()
             }
-            RawStream::Stdout => unreachable!(),
-            RawStream::Stderr => unreachable!(),
+            raw::Stream::Stdout => unreachable!(),
+            raw::Stream::Stderr => unreachable!(),
         }
     }
 
     pub fn next_char(&mut self) -> Option<io::Result<char>> {
-        match self.mode {
-            Mode::Read => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Some(Err(io::Error::new(kind, Error::Mode(mode))));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
+        assert!(self.is_read(), "The stream must be readable");
+        // if !self.is_read() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Write(false);
+        //     return Some(Err(io::Error::new(kind, Error::Mode(mode))));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
                 let pos = cursor.position();
-                match read_char((&mut *cursor).bytes()) {
+                match read_char(cursor.bytes()) {
                     Some(Ok(c)) => Some(Ok(c)),
                     Some(Err(e)) => {
                         cursor.set_position(pos + 1);
@@ -366,13 +492,12 @@ impl Stream {
                     None => None,
                 }
             }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
+            raw::Stream::File(file) => {
                 let pos = match file.seek(SeekFrom::Current(0)) {
                     Ok(pos) => pos,
                     Err(e) => return Some(Err(e)),
                 };
-                match read_char((&mut *file).bytes()) {
+                match read_char(file.bytes()) {
                     Some(Ok(c)) => Some(Ok(c)),
                     Some(Err(e)) => {
                         // Ignore this error?
@@ -382,122 +507,112 @@ impl Stream {
                     None => None,
                 }
             }
-            RawStream::Stdin => {
+            raw::Stream::Stdin => {
                 let stdin = stdin();
                 let mut handle = stdin.lock();
                 handle.next_char()
             }
-            RawStream::Stdout => unreachable!(),
-            RawStream::Stderr => unreachable!(),
+            raw::Stream::Stdout => unreachable!(),
+            raw::Stream::Stderr => unreachable!(),
         }
     }
 
     pub fn peek_char(&mut self) -> Option<io::Result<char>> {
-        match self.mode {
-            Mode::Read => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Some(Err(io::Error::new(kind, Error::Mode(mode))));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
+        assert!(self.is_read(), "The stream must be readable");
+        // if !self.is_read() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Write(false);
+        //     return Some(Err(io::Error::new(kind, Error::Mode(mode))));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
                 let pos = cursor.position();
-                let option = read_char((&mut *cursor).bytes());
+                let option = read_char(cursor.bytes());
                 cursor.set_position(pos);
                 option
             }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
+            raw::Stream::File(file) => {
                 let pos = match file.seek(SeekFrom::Current(0)) {
                     Ok(pos) => pos,
                     Err(e) => return Some(Err(e)),
                 };
-                let option = read_char((&mut *file).bytes());
+                let option = read_char(file.bytes());
                 // Ignore this error?
                 let _ = file.seek(SeekFrom::Start(pos));
                 option
             }
-            RawStream::Stdin => {
+            raw::Stream::Stdin => {
                 let stdin = stdin();
                 let mut handle = stdin.lock();
                 handle.peek_char()
             }
-            RawStream::Stdout => unreachable!(),
-            RawStream::Stderr => unreachable!(),
+            raw::Stream::Stdout => unreachable!(),
+            raw::Stream::Stderr => unreachable!(),
         }
     }
 
     pub fn close(&mut self) -> io::Result<()> {
-        match self.mode {
-            Mode::Read => (),
-            Mode::Write(_) => self.flush()?,
+        if self.is_write() {
+            self.flush()?
         }
-        match &mut self.inner {
-            RawStream::Cursor(_) => Ok(()),
-            RawStream::File(file) => file.borrow().sync_all(),
-            RawStream::Stdin => Ok(()),
-            RawStream::Stdout => Ok(()),
-            RawStream::Stderr => Ok(()),
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(_) => Ok(()),
+            raw::Stream::File(file) => file.sync_all(),
+            raw::Stream::Stdin => Ok(()),
+            raw::Stream::Stdout => Ok(()),
+            raw::Stream::Stderr => Ok(()),
         }
     }
 }
 
 impl Read for Stream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        match self.mode {
-            Mode::Read => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Err(io::Error::new(kind, Error::Mode(mode)));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
-                cursor.read(buf)
-            }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
-                file.read(buf)
-            }
-            RawStream::Stdin => {
+        assert!(self.is_read(), "The stream must be readable");
+        // if !self.is_read() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Write(false);
+        //     return Err(io::Error::new(kind, Error::Mode(mode)));
+        //     return Err(io::Error::new(kind, "input"));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => cursor.read(buf),
+            raw::Stream::File(file) => file.read(buf),
+            raw::Stream::Stdin => {
                 let stdin = stdin();
                 let mut handle = stdin.lock();
                 handle.read(buf)
             }
-            RawStream::Stdout => unreachable!(),
-            RawStream::Stderr => unreachable!(),
+            raw::Stream::Stdout => unreachable!(),
+            raw::Stream::Stderr => unreachable!(),
         }
     }
 }
 
 impl Write for Stream {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        match self.mode {
-            Mode::Write(_) => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Err(io::Error::new(kind, Error::Mode(mode)));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
+        assert!(self.is_write(), "The stream must be writable");
+        // if !self.is_write() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Read;
+        //     return Err(io::Error::new(kind, Error::Mode(mode)));
+        //     return Err(io::Error::new(kind, "output"));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
+                if self.append {
+                    let pos = cursor.get_ref().len();
+                    cursor.set_position(pos.try_into().unwrap());
+                }
                 cursor.write(buf)
             }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
-                file.write(buf)
-            }
-            RawStream::Stdin => unreachable!(),
-            RawStream::Stdout => {
+            raw::Stream::File(file) => file.write(buf),
+            raw::Stream::Stdin => unreachable!(),
+            raw::Stream::Stdout => {
                 let stdout = io::stdout();
                 let mut handle = stdout.lock();
                 handle.write(buf)
             }
-            RawStream::Stderr => {
+            raw::Stream::Stderr => {
                 let stderr = io::stderr();
                 let mut handle = stderr.lock();
                 handle.write(buf)
@@ -506,29 +621,23 @@ impl Write for Stream {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        match self.mode {
-            Mode::Write(_) => (),
-            mode => {
-                let kind = io::ErrorKind::PermissionDenied;
-                return Err(io::Error::new(kind, Error::Mode(mode)));
-            }
-        }
-        match &mut self.inner {
-            RawStream::Cursor(cursor) => {
-                let mut cursor = cursor.borrow_mut();
-                cursor.flush()
-            }
-            RawStream::File(file) => {
-                let mut file = file.borrow_mut();
-                file.flush()
-            }
-            RawStream::Stdin => unreachable!(),
-            RawStream::Stdout => {
+        assert!(self.is_write(), "The stream must be writable");
+        // if !self.is_write() {
+        //     let kind = io::ErrorKind::PermissionDenied;
+        //     let mode = Mode::Read;
+        //     return Err(io::Error::new(kind, Error::Mode(mode)));
+        //     return Err(io::Error::new(kind, "output"));
+        // }
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => cursor.flush(),
+            raw::Stream::File(file) => file.flush(),
+            raw::Stream::Stdin => unreachable!(),
+            raw::Stream::Stdout => {
                 let stdout = io::stdout();
                 let mut handle = stdout.lock();
                 handle.flush()
             }
-            RawStream::Stderr => {
+            raw::Stream::Stderr => {
                 let stderr = io::stderr();
                 let mut handle = stderr.lock();
                 handle.flush()
