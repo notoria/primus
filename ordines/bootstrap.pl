@@ -718,6 +718,7 @@ terms_equations(E, _, Terms, VNs) :-
 
 remake_equation(A=T, V=T, A=V).
 
+/*
 print_terms(Terms, VNs, Cs) :-
     print_goal(Terms, VNs, Cs),
     '$write_atomic'(user_output, '   '),
@@ -735,6 +736,55 @@ print_goal_(VNs, Append, Term, Cs) :-
     once(write_term_to_chars0(Term, Settings, Cs0)),
     % phrase(print_(Term, Settings, [], _, _), Cs0),
     append(Cs0, Append, Cs).
+% */
+
+% /*
+print_terms(Terms, VNs, [C]) :-
+    open_stream_from_chars(
+        "   ",
+        [read, append],
+        [type(text), reposition(false), eof_action(reset)],
+        Stream
+    ),
+    print_goal(Terms, VNs, Stream),
+    '$get_char'(Stream, end_of_file), % Reset stream.
+    get_last(Stream, C),
+    transfer(Stream, user_output),
+    '$flush_stream'(user_output),
+    '$close_stream'(Stream, false).
+
+print_goal([], _, S) :-
+    '$write_atomic'(S, true).
+print_goal([Term|Terms], VNs, S) :-
+    print_goal_(Terms, Term, VNs, S).
+
+print_goal_([], Term, VNs, S) :-
+    write_to_stream(S, [variable_names(VNs),quoted(true),ops(true)], Term).
+print_goal_([Term|Terms], Term0, VNs, S) :-
+    write_to_stream(S, [variable_names(VNs),quoted(true),ops(true)], Term0),
+    '$write_atomic'(S, ', '),
+    print_goal_(Terms, Term, VNs, S).
+
+get_last(S, C) :-
+    get_char(S, C0),
+    get_last_(S, C0, C0, C), !.
+
+get_last_(S, C, end_of_file, C).
+get_last_(S, _, C0, C) :-
+    get_char(S, C1),
+    get_last_(S, C0, C1, C).
+
+transfer(S0, S) :-
+    repeat,
+    get_char(S0, C),
+    write_(S, C),
+    !.
+
+write_(_, end_of_file).
+write_(S, C) :-
+    '$write_atomic'(S, C),
+    false.
+% */
 
 /*
  * This predicate removes the first equations like `'A'=A` and permutes the
