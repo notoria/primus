@@ -129,6 +129,152 @@ impl Machine {
         Ok(())
     }
 
+    pub(super) fn open_stream_from_chars(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("$open_stream_from_chars"), 7);
+        let a0 = self.deref(Addr::Reg(0)); // Chars.
+        let a1 = self.deref(Addr::Reg(1)); // Mode.
+        let a2 = self.deref(Addr::Reg(2)); // Type.
+        let a3 = self.deref(Addr::Reg(3)); // Reposition.
+        let a4 = self.deref(Addr::Reg(4)); // EOF Action.
+        let a5 = self.deref(Addr::Reg(5)); // Alias.
+        let chars = {
+            let mut chars = String::new();
+            let mut a = a0;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(s))
+                                if s.chars().count() == 1 =>
+                            {
+                                chars.push_str(s)
+                            }
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            chars
+        };
+        let (mut read, mut truncate, mut append) = (false, false, false);
+        {
+            let mut a = a1;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(s)) => match &**s {
+                                "read" => read = true,
+                                "truncate" => truncate = true,
+                                "append" => append = true,
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+        assert!(
+            read || truncate || append,
+            "Attempt to create a stream without a mode"
+        );
+        let ty = match self.store(a2) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
+                "text" => stream::Type::Text,
+                "binary" => stream::Type::Binary,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let reposition = match self.store(a3) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
+                "true" => true,
+                "false" => false,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let eof_action = match self.store(a4) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
+                "error" => EofAction::Error,
+                "eof_code" => EofAction::EofCode,
+                "reset" => EofAction::Reset,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let alias = match self.store(a5) {
+            Cell::Ref(_) => None,
+            Cell::Con(Constant::Atom(s)) => Some(s.clone()),
+            _ => unreachable!(),
+        };
+        let permission_err = |m: &mut Machine, culprit| -> Cell {
+            let operation = Constant::Atom(Atom::from("open"));
+            let ty = Constant::Atom(Atom::from("source_sink"));
+            let pi = pi.clone();
+            m.permission_error(operation, ty, culprit, pi)
+        };
+        match alias {
+            Some(alias) if self.alias_stream.contains_key(&*alias) => {
+                let h = self.h;
+                let cell = Cell::Str(h + 1);
+                self.heap.push(cell.clone());
+                self.heap.push(Cell::Fn(Pi(Atom::from("alias"), 1)));
+                self.h += 2;
+                let alias = self.store(a5).clone();
+                self.heap.push(alias);
+                self.h += 1;
+                return Err(permission_err(self, cell));
+            }
+            _ => (),
+        }
+        let stream = Stream::options()
+            .read(read)
+            .truncate(truncate)
+            .append(append)
+            .ty(ty)
+            .reposition(reposition)
+            .eof_action(eof_action)
+            .open_with_bytes(chars);
+        let mut id = 3;
+        while id < usize::MAX {
+            if self.streams.get(&id).is_none() {
+                self.streams.insert(id, stream);
+                break;
+            }
+            id += 1;
+        }
+        assert!(id < usize::MAX);
+        if let Some(alias) = alias {
+            self.alias_stream.insert(String::from(&*alias), id);
+        }
+        let num = Num::from(Number::from(id));
+        let constant = Constant::Number(num);
+
+        let stream_atom = Atom::from("stream");
+        let h = self.h;
+        self.heap.push(Cell::Str(h + 1));
+        self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
+        self.h += 2;
+
+        self.heap.push(Cell::Con(constant));
+        self.h += 1;
+
+        self.registers[7] = Cell::Str(h + 1);
+        self.unify(Addr::Reg(6), Addr::Reg(7));
+
+        Ok(())
+    }
+
     pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$open_stream_from_file"), 7);
         let a0 = self.deref(Addr::Reg(0)); // Path.

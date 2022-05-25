@@ -340,23 +340,7 @@ char_type(C, T) :-
     Stream.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
-% open_stream_from_chars(Cs, Modes, Options0, Stream) :-
-%     % Mode: [read, write, create, append, truncate]
-%     reverse(
-%         [type(text),reposition(false),eof_action(eof_code),alias(_)|Options0],
-%         Options
-%     ),
-%     element(Options, type(T)),
-%     element(Options, reposition(R)),
-%     element(Options, eof_action(EoS)),
-%     element(Options, alias(A)), !,
-%     catch(
-%         '$open_stream_from_chars'(Cs, Modes, T, R, EoS, A, Stream),
-%         error(E, _),
-%         throw(error(E, open_stream_from_chars/4))
-%     ).
-
-open_stream_from_file(Path, Mode, Options0, Stream) :-
+open_stream_from_chars(Cs, Modes, Options0, Stream) :-
     % Mode: [read, write, create, append, truncate]
     reverse(
         [type(text),reposition(false),eof_action(eof_code),alias(_)|Options0],
@@ -367,7 +351,23 @@ open_stream_from_file(Path, Mode, Options0, Stream) :-
     element(Options, eof_action(EoS)),
     element(Options, alias(A)), !,
     catch(
-        '$open_stream_from_file'(Path, Mode, T, R, EoS, A, Stream),
+        '$open_stream_from_chars'(Cs, Modes, T, R, EoS, A, Stream),
+        error(E, _),
+        throw(error(E, open_stream_from_chars/4))
+    ).
+
+open_stream_from_file(Path, Modes, Options0, Stream) :-
+    % Mode: [read, write, create, append, truncate]
+    reverse(
+        [type(text),reposition(false),eof_action(eof_code),alias(_)|Options0],
+        Options
+    ),
+    element(Options, type(T)),
+    element(Options, reposition(R)),
+    element(Options, eof_action(EoS)),
+    element(Options, alias(A)), !,
+    catch(
+        '$open_stream_from_file'(Path, Modes, T, R, EoS, A, Stream),
         error(E, _),
         throw(error(E, open_stream_from_file/4))
     ).
