@@ -55,12 +55,10 @@ impl Term {
         let mut terms = Vec::new();
         while let Some(term) = pdl.pop() {
             match term {
-                Term::Compound(atom, mut subterms)
+                Term::Compound(atom, subterms)
                     if &*atom == pi.0 && subterms.len() == pi.1 =>
                 {
-                    subterms.reverse();
-                    subterms.extend(pdl);
-                    pdl = subterms
+                    pdl.extend(subterms.into_iter().rev())
                 }
                 term => terms.push(term),
             }
@@ -76,7 +74,7 @@ impl Term {
                 Term::Compound(atom, subterms)
                     if &**atom == pi.0 && subterms.len() == pi.1 =>
                 {
-                    pdl = subterms.iter().rev().chain(pdl).collect()
+                    pdl.extend(subterms.iter().rev())
                 }
                 term => terms.push(term),
             }
@@ -128,13 +126,13 @@ impl Term {
     where
         F: FnMut(&Term),
     {
-        let mut terms = vec![self];
-        while let Some(term) = terms.pop() {
+        let mut pdl = vec![self];
+        while let Some(term) = pdl.pop() {
             f(term);
             match term {
                 Term::Variable(..) => (),
                 Term::Atomic(..) => (),
-                Term::Compound(.., args) => terms.extend(args.iter().rev()),
+                Term::Compound(.., args) => pdl.extend(args.iter().rev()),
             }
         }
     }
