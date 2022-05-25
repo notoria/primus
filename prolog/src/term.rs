@@ -33,6 +33,16 @@ pub enum Term {
 }
 
 impl Term {
+    pub fn drop(term: Term) {
+        let mut pdl = vec![term];
+        while let Some(term) = pdl.pop() {
+            match term {
+                Term::Variable(_) | Term::Atomic(_) => (),
+                Term::Compound(_, args) => pdl.extend(args.into_iter().rev()),
+            }
+        }
+    }
+
     pub fn name(&self) -> Option<&Atom> {
         match self {
             Term::Atomic(Constant::Atom(atom)) | Term::Compound(atom, _) => {

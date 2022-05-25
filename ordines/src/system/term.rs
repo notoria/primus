@@ -612,6 +612,7 @@ impl Machine {
                         }
                     }
                 }
+                Term::drop(term);
                 assert!(cells.len() == 1);
                 cells.pop().unwrap()
             }
