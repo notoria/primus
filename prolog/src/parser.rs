@@ -598,8 +598,7 @@ impl<'ops> Parser<'ops> {
             ExSpecifier::Delimiter,
             Term::Atomic(Constant::Atom(Atom::from("["))),
         );
-        let mut list;
-        match self.stack.iter().rev().nth(1) {
+        let mut list = match self.stack.iter().rev().nth(1) {
             Some(Xterm(TermType::HtSep, p, ExSpecifier::Delimiter, _))
                 if *p == 1000 =>
             {
@@ -613,10 +612,10 @@ impl<'ops> Parser<'ops> {
                     _ => return Err(Error::IncompleteReduction),
                 }
                 let _ = self.stack.pop();
-                list = term.3;
+                term.3
             }
-            _ => list = Term::Atomic(Constant::Atom(Atom::from("[]"))),
-        }
+            _ => Term::Atomic(Constant::Atom(Atom::from("[]"))),
+        };
         loop {
             let term = match self.stack.pop() {
                 Some(term) => term,

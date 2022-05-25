@@ -784,7 +784,7 @@ where
                             term: &_|
      -> bool {
         match term {
-            TermIr::Variable(_, name) if singletons.contains(&name) => {
+            TermIr::Variable(_, name) if singletons.contains(name) => {
                 match instr {
                     None => *instr = Some(Unify::Void(1)),
                     Some(Unify::Void(ref mut n)) => *n += 1,
@@ -805,7 +805,7 @@ where
     };
     for (i, term) in iter.enumerate() {
         match term {
-            TermIr::Variable(_, name) if singletons.contains(&name) => (),
+            TermIr::Variable(_, name) if singletons.contains(name) => (),
             TermIr::Variable(id, name) => {
                 let v = match ys.iter().position(|n| n == name) {
                     Some(n) => Ku::Known(Rg::Y(n)),
@@ -893,7 +893,7 @@ where
     let mut wcode = Vec::new();
     for (i, term) in iter.enumerate() {
         match term {
-            TermIr::Variable(_, name) if singletons.contains(&name) => {
+            TermIr::Variable(_, name) if singletons.contains(name) => {
                 let instr = Instr::from(Put::Variable(Rg::X(i), i));
                 wcode.push(Wir::Instr(instr));
             }
@@ -984,7 +984,7 @@ fn set_void_instr(
     term: &TermIr,
 ) -> bool {
     match term {
-        TermIr::Variable(_, name) if singletons.contains(&name) => {
+        TermIr::Variable(_, name) if singletons.contains(name) => {
             match void {
                 None => *void = Some(Set::Void(1)),
                 Some(Set::Void(ref mut n)) => *n += 1,
