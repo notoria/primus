@@ -941,65 +941,84 @@ impl Machine {
                 }
                 // Number chars.
                 ("$number_chars", 2) => {
-                    use prolog::{Stream, Term};
+                    use prolog::{Stream, Token};
 
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
-                        let a = match *self.store(a1) {
-                            Cell::Con(Constant::Atom(ref atom))
-                                if &**atom == "[]" =>
-                            {
-                                None
-                            }
-                            Cell::Lis(a) => Some(a),
-                            _ => unreachable!(),
-                        };
-                        let mut number = String::new();
-                        if let Some(mut a) = a {
+                        let addrs = {
+                            let mut a = a1;
+                            let mut addrs = Vec::new();
                             loop {
-                                let addr = self.deref(Addr::Heap(a));
-                                match *self.store(addr) {
-                                    Cell::Con(Constant::Atom(ref atom)) => {
-                                        if atom.chars().count() != 1 {
-                                            self.fail = true;
-                                            return;
-                                        }
-                                        number.push_str(&**atom)
-                                    }
-                                    _ => unreachable!(),
-                                }
-                                let addr = self.deref(Addr::Heap(a + 1));
-                                a = match *self.store(addr) {
-                                    Cell::Lis(a) => a,
-                                    Cell::Con(Constant::Atom(ref atom))
-                                        if &**atom == "[]" =>
+                                match *self.store(a) {
+                                    Cell::Con(Constant::Atom(ref s))
+                                        if &**s == "[]" =>
                                     {
                                         break
                                     }
+                                    Cell::Lis(v) => {
+                                        addrs.push(self.deref(Addr::Heap(v)));
+                                        a = self.deref(Addr::Heap(v + 1))
+                                    }
                                     _ => unreachable!(),
-                                };
+                                }
                             }
-                        }
-                        number.push('.');
+                            addrs
+                        };
+                        let number: String = addrs
+                            .into_iter()
+                            .map(|a| match self.store(a) {
+                                Cell::Con(Constant::Atom(s)) => {
+                                    assert!(s.chars().count() == 1);
+                                    &**s
+                                }
+                                _ => unreachable!(),
+                            })
+                            .collect();
                         let constant = {
+                            let syntax_err = |m: &mut Machine, error| {
+                                let pi = Pi(Atom::from("number_chars"), 2);
+                                // let error = Atom::from("incomplete_reduction");
+                                // let error = Constant::Atom(error);
+                                m.syntax_error(error, pi)
+                            };
                             let mut stream = Stream::options()
                                 .read(true)
                                 .open_with_bytes(number);
-                            let term = prolog::read_term(
-                                &mut stream,
-                                &self.ops,
-                                self.flags.double_quotes,
-                            );
-                            let syntax_err = |m: &mut Machine, atom| -> Cell {
-                                let constant = Constant::Atom(atom);
-                                let pi = Pi(Atom::from("number_chars"), 2);
-                                m.syntax_error(constant, pi)
-                            };
-                            match term {
-                                Ok(Term::Atomic(n @ Constant::Number(_))) => n,
+                            let mut lexer = prolog::Lexer::new(&mut stream);
+                            match lexer.token() {
+                                Ok(Token::Number(n)) if lexer.eof() => {
+                                    Constant::Number(Num::from(n))
+                                }
+                                Ok(Token::Atom(s)) if &*s == "-" => match lexer
+                                    .token()
+                                {
+                                    Ok(Token::Number(n)) if lexer.eof() => {
+                                        let n = (-&*n).unwrap();
+                                        Constant::Number(Num::from(n))
+                                    }
+                                    Ok(_) => {
+                                        let error =
+                                            Atom::from("incomplete_reduction");
+                                        let error = Constant::Atom(error);
+                                        let cell = syntax_err(self, error);
+                                        self.registers[0] = cell;
+                                        pi = Pi(Atom::from("throw"), 1);
+                                        continue;
+                                    }
+                                    Err(e) => {
+                                        let error = Atom::from(e.to_string());
+                                        let error = Constant::Atom(error);
+                                        let cell = syntax_err(self, error);
+                                        self.registers[0] = cell;
+                                        pi = Pi(Atom::from("throw"), 1);
+                                        continue;
+                                    }
+                                },
                                 Ok(_) => {
-                                    let error = Atom::from("not_a_number");
+                                    let error =
+                                        Atom::from("incomplete_reduction");
+                                    let error = Constant::Atom(error);
                                     let cell = syntax_err(self, error);
                                     self.registers[0] = cell;
                                     pi = Pi(Atom::from("throw"), 1);
@@ -1007,6 +1026,7 @@ impl Machine {
                                 }
                                 Err(e) => {
                                     let error = Atom::from(e.to_string());
+                                    let error = Constant::Atom(error);
                                     let cell = syntax_err(self, error);
                                     self.registers[0] = cell;
                                     pi = Pi(Atom::from("throw"), 1);
