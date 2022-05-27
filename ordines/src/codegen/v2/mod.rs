@@ -181,23 +181,30 @@ where
 }
 // */
 
+/// First instantiated index consecutively over clauses.
 fn first_instantiated_index(predicate: &Predicate) -> Option<usize> {
     let mut index = None;
     match predicate.first() {
         Some(clause) if clause.args().is_some() => (),
         Some(_) | None => return index,
     }
+    let mut map = HashMap::new();
     for clause in predicate.iter() {
         let args = clause.args().unwrap();
         for (i, arg) in args.iter().enumerate() {
-            if let Some(index) = index {
-                if i >= index {
-                    break;
-                }
+            match index {
+                Some(index) if i >= index => break,
+                Some(_) | None => (),
             }
+            let j = map.entry(i).or_insert(0);
             match *arg {
-                Term::Variable(..) => (),
+                Term::Variable(..) => *j = 0,
                 _ => {
+                    *j += 1;
+                    if *j < 2 {
+                        continue;
+                    }
+                    map.retain(|&k, _| k < i);
                     index = Some(i);
                     break;
                 }
