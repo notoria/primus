@@ -11,8 +11,7 @@ mul(s(X), Y, Z) :-
 
 rem(X, s(Y), X) :-
     less(X, s(Y)).
-rem(A, s(X), 0) :-
-    A = s(X).
+rem(s(X), s(X), 0).
 rem(X, s(Y), Z) :-
     greater(X, s(Y)),
     add(s(Y), X0, X),
@@ -59,4 +58,4 @@ q(N) :-
 % indivisible_from_2_to_(s(s(X)), s(X)) :-
 
 % Run the benchmark:
-% $ time (echo "[is]. ['benches/prime']. q(N), N > 800, halt." | cargo run --release -- "$(cat toplevel.pl )")
+% $ time (echo "[is]. ['benches/prime']. q(N), N > 800, halt." | cargo run --release -- "$(cat bootstrap.pl )")
