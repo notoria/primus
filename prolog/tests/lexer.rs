@@ -18,31 +18,23 @@ fn lexer() {
     ];
     for s0 in input.iter() {
         let s: String = s0.chars().chain(iter::once('.')).collect();
-        let mut stream0 = Stream::read_from_string(s);
-        let token0 = Lexer::new(&mut stream0)
-            .tokens()
-            .unwrap()
-            .first()
-            .unwrap()
-            .clone();
+        let mut stream0 = Stream::options().read(true).open_with_bytes(s);
+        let token0 = Lexer::new(&mut stream0).token().unwrap();
         for s1 in input.iter() {
             if s1 == s0 {
                 continue;
             }
             let s: String = s1.chars().chain(iter::once('.')).collect();
-            let mut stream1 = Stream::read_from_string(s);
-            let token1 = Lexer::new(&mut stream1)
-                .tokens()
-                .unwrap()
-                .first()
-                .unwrap()
-                .clone();
+            let mut stream1 = Stream::options().read(true).open_with_bytes(s);
+            let token1 = Lexer::new(&mut stream1).token().unwrap();
             let s: String = s0
                 .chars()
                 .chain(s1.chars().chain(iter::once('.')))
                 .collect();
-            let mut stream = Stream::read_from_string(s);
-            let tokens = Lexer::new(&mut stream).tokens().unwrap();
+            let mut stream = Stream::options().read(true).open_with_bytes(s);
+            let tokens: Vec<_> = iter::repeat(())
+                .scan(Lexer::new(&mut stream), |lexer, _| lexer.token().ok())
+                .collect();
             // eprintln!("{:?} {:?} {:?}", tokens, token0, token1);
             assert_eq!(tokens, [token0.clone(), token1, Token::End]);
         }
@@ -56,13 +48,8 @@ fn atom() {
     assert!(input.len() == output.len());
     for (s, out) in input.iter().zip(output.iter()) {
         let s: String = s.chars().chain(iter::once('.')).collect();
-        let mut stream = Stream::read_from_string(s);
-        let token = Lexer::new(&mut stream)
-            .tokens()
-            .unwrap()
-            .first()
-            .unwrap()
-            .clone();
+        let mut stream = Stream::options().read(true).open_with_bytes(s);
+        let token = Lexer::new(&mut stream).token().unwrap();
         assert_eq!(token, Token::Atom(Atom::from(*out)));
     }
 }
@@ -85,14 +72,8 @@ fn integer() {
     assert!(input.len() == output.len());
     for (s, out) in input.iter().zip(output.iter()) {
         let s: String = s.chars().chain(iter::once('.')).collect();
-        eprintln!("{:?}", s);
-        let mut stream = Stream::read_from_string(s);
-        let token = Lexer::new(&mut stream)
-            .tokens()
-            .unwrap()
-            .first()
-            .unwrap()
-            .clone();
+        let mut stream = Stream::options().read(true).open_with_bytes(s);
+        let token = Lexer::new(&mut stream).token().unwrap();
         assert_eq!(token, Token::Number(Num::from(out.clone())));
     }
 }
@@ -104,13 +85,8 @@ fn double_quoted_list() {
     assert!(input.len() == output.len());
     for (s, &out) in input.iter().zip(output.iter()) {
         let s: String = s.chars().chain(iter::once('.')).collect();
-        let mut stream = Stream::read_from_string(s);
-        let token = Lexer::new(&mut stream)
-            .tokens()
-            .unwrap()
-            .first()
-            .unwrap()
-            .clone();
+        let mut stream = Stream::options().read(true).open_with_bytes(s);
+        let token = Lexer::new(&mut stream).token().unwrap();
         assert_eq!(token, Token::DoubleQuotedList(out.to_owned()));
     }
 }

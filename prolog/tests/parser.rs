@@ -15,7 +15,7 @@ fn parser() {
     // let input = "a.";
     // let input = "a, b.";
     let input = "a, 1.";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     // assert_eq!(term, Term::Atomic(Constant::Atom(Atom::from("a"))));
     let args = vec![
@@ -31,7 +31,7 @@ fn comment() {
     let ops = ops::default();
     let dquotes = DoubleQuotes::default();
     let input = "/* */ true.";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     assert_eq!(term, Term::Atomic(Constant::Atom(Atom::from("true"))));
 }
@@ -41,7 +41,7 @@ fn list() {
     let ops = ops::default();
     let dquotes = DoubleQuotes::default();
     let input = "[]. [a]. [a|b].";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     assert_eq!(term, Term::Atomic(Constant::Atom(Atom::from("[]"))));
     let dot = Atom::from(".");
@@ -79,7 +79,7 @@ fn disjonction() {
         OpAs::from((Specifier::XFY, Priority::from(1100u16))),
     );
     let input = "(a;b).";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     assert_eq!(
         term,
@@ -108,7 +108,7 @@ fn disjonction2() {
         OpAs::from((Specifier::XFY, Priority::from(1050u16))),
     );
     let input = "(a->b;c).";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     assert_eq!(
         term,
@@ -138,7 +138,7 @@ fn not_not() {
         OpAs::from((Specifier::FY, Priority::from(900u16))),
     );
     let input = "\\+ \\+ true.";
-    let mut stream = Stream::read_from_string(input.to_owned());
+    let mut stream = Stream::options().read(true).open_with_bytes(input);
     let term = prolog::read_term(&mut stream, &ops, dquotes).unwrap();
     assert_eq!(
         term,

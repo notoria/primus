@@ -13,7 +13,7 @@ pub enum Error {
     UnexpectedEof,
 
     BackQuotedString,
-    ExpectedSingleQuote,
+    // ExpectedSingleQuote,
     FloatOverflow,
     InvalidFloat,
     InvalidCharacterCode,
@@ -29,9 +29,9 @@ impl Display for Error {
             Error::BackQuotedString => {
                 f.debug_tuple("back_quoted_string").finish()
             }
-            Error::ExpectedSingleQuote => {
-                f.debug_tuple("expected_single_quote").finish()
-            }
+            // Error::ExpectedSingleQuote => {
+            //     f.debug_tuple("expected_single_quote").finish()
+            // }
             Error::FloatOverflow => f.debug_tuple("float_overflow").finish(),
             Error::InvalidFloat => f.debug_tuple("invalid_float").finish(),
             Error::InvalidCharacterCode => {
@@ -69,282 +69,194 @@ pub enum Token {
 
 #[derive(Debug)]
 pub struct Lexer<'read> {
+    stack: Vec<char>,
     stream: &'read mut Stream,
 }
 
 impl<'read> Lexer<'read> {
     pub fn new(stream: &'read mut Stream) -> Lexer<'read> {
-        Lexer { stream }
+        let stack = Vec::new();
+        Lexer { stack, stream }
     }
 
     fn next_char(&mut self) -> Result<char, Error> {
-        match self.stream.next_char() {
-            Some(Ok(c)) => Ok(c),
-            Some(Err(e)) => Err(Error::Io(e)),
-            None => Err(Error::UnexpectedEof),
+        match self.stack.pop() {
+            Some(c) => Ok(c),
+            None => match self.stream.next_char() {
+                Some(Ok(c)) => Ok(c),
+                Some(Err(e)) => Err(Error::Io(e)),
+                None => Err(Error::UnexpectedEof),
+            },
         }
     }
 
     fn peek_char(&mut self) -> Result<Option<char>, Error> {
-        match self.stream.peek_char() {
-            Some(Ok(c)) => Ok(Some(c)),
-            Some(Err(e)) => Err(Error::Io(e)),
-            None => Ok(None),
+        match self.stack.last() {
+            Some(c) => Ok(Some(*c)),
+            None => match self.stream.peek_char() {
+                Some(Ok(c)) => Ok(Some(c)),
+                Some(Err(e)) => Err(Error::Io(e)),
+                None => Ok(None),
+            },
         }
     }
 
-    pub fn tokens(&mut self) -> Result<Vec<Token>, Error> {
-        let mut tokens = Vec::new();
+    pub fn empty_stack(&self) -> bool {
+        self.stack.is_empty()
+    }
+
+    pub fn eof(&mut self) -> bool {
+        self.stack.is_empty() && self.stream.peek_char().is_none()
+    }
+
+    pub fn token(&mut self) -> Result<Token, Error> {
         let mut c = self.next_char()?;
+        let mut peek;
+        let mut layout = false;
+        /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+            Layout text.
+        - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
         loop {
-            let mut peek;
-            let mut layout = false;
-            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                Layout text.
-            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-            loop {
-                peek = self.peek_char()?;
-                match (c, peek) {
-                    (c0, Some(ch)) if layout_char(c0) => {
-                        layout = true;
-                        let _ = self.next_char();
-                        c = ch;
-                        continue;
-                    }
-                    (c0, None) if layout_char(c0) => {
-                        return Err(Error::UnexpectedEof)
-                    }
-                    (c0, _) if end_line_comment_char(c0) => {
-                        layout = true;
-                        self.single_line_comment()?;
-                        c = self.next_char()?;
-                    }
-                    (c0, Some(c1)) if comment_open(c0, c1) => {
-                        layout = true;
-                        let _ = self.next_char();
-                        self.bracketed_comment()?;
-                        c = self.next_char()?;
-                    }
-                    _ => break,
-                }
-            }
+            peek = self.peek_char()?;
             match (c, peek) {
-                (c, Some(ch)) if end_char(c) && layout_char(ch) => {
+                (c0, Some(ch)) if layout_char(c0) => {
+                    layout = true;
                     let _ = self.next_char();
-                    tokens.push(Token::End);
-                    break;
+                    c = ch;
+                    continue;
                 }
-                (c, Some(ch)) if end_char(c) && end_line_comment_char(ch) => {
-                    tokens.push(Token::End);
-                    break;
+                (c0, None) if layout_char(c0) => {
+                    return Err(Error::UnexpectedEof)
                 }
-                (c, None) if end_char(c) => {
-                    tokens.push(Token::End);
-                    break;
+                (c0, _) if end_line_comment_char(c0) => {
+                    layout = true;
+                    self.single_line_comment()?;
+                    c = self.next_char()?;
                 }
-                /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                    Names.
-                - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-                (c, _) if small_letter_char(c) => {
-                    tokens.push(self.letter_digit_token(c)?)
-                }
-                (c, _) if graphic_token_char(c) => {
-                    tokens.push(self.graphic_token(c)?)
-                }
-                (c, _) if single_quote_char(c) => {
-                    tokens.push(self.quoted_token()?)
-                }
-                (c, _) if semicolon_char(c) => {
-                    tokens.push(Token::Atom(Atom::from(";")))
-                }
-                (c, _) if cut_char(c) => {
-                    tokens.push(Token::Atom(Atom::from("!")))
-                }
-                /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                    Variable.
-                - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-                (c, _)
-                    if capital_letter_char(c) || variable_indicator_char(c) =>
-                {
-                    tokens.push(self.variable_token(c)?)
-                }
-                /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                    Integer numbers.
-                - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-                (c, Some(ch)) if c == '0' && single_quote_char(ch) => {
+                (c0, Some(c1)) if comment_open(c0, c1) => {
+                    layout = true;
                     let _ = self.next_char();
-                    let c0;
-                    let c = self.next_char()?;
-                    if let Some(ch) = self.non_quote_char(c)? {
-                        c0 = ch;
-                    } else {
-                        match c {
-                            // c if let Some(c) = self.non_quote_char(c)? => Ok(c),
-                            c if single_quote_char(c) => {
-                                match self.peek_char()? {
-                                    Some(ch) if single_quote_char(ch) => {
-                                        let _ = self.next_char();
-                                        c0 = c;
-                                    }
-                                    _ => {
-                                        return Err(Error::ExpectedSingleQuote)
-                                    }
-                                }
-                            }
-                            c if double_quote_char(c) => c0 = c,
-                            c if back_quote_char(c) => c0 = c,
-                            c => return Err(Error::UnexpectedChar(c)),
-                        }
-                    }
-                    let n = Number::from(c0 as u32);
-                    tokens.push(Token::Number(Num::from(n)))
+                    self.bracketed_comment()?;
+                    c = self.next_char()?;
                 }
-                (c, Some(ch)) if binary_constant_indicator(c, ch) => {
-                    let _ = self.next_char();
-                    tokens.push(self.integer_token(2, binary_digit_char)?)
-                }
-                (c, Some(ch)) if octal_constant_indicator(c, ch) => {
-                    let _ = self.next_char();
-                    tokens.push(self.integer_token(8, octal_digit_char)?)
-                }
-                (c, Some(ch)) if hexadecimal_constant_indicator(c, ch) => {
-                    let _ = self.next_char();
-                    tokens.push(self.integer_token(16, hexadecimal_digit_char)?)
-                }
-                (c0, _) if decimal_digit_char(c0) => {
-                    // TODO: number_token(&mut self, c0: char) -> Result<(Token, char), Error>
-                    let mut num = String::new();
-                    num.push(c0);
-                    loop {
-                        match self.peek_char()? {
-                            Some(c) if decimal_digit_char(c) => num.push(c),
-                            _ => break,
-                        }
-                        let _ = self.next_char();
-                    }
-                    match self.peek_char()? {
-                        Some(c0) if decimal_point_char(c0) => {
-                            let c0 = self.next_char()?;
-                            match self.peek_char()? {
-                                Some(c1) if decimal_digit_char(c1) => {
-                                    num.push(c0);
-                                    loop {
-                                        match self.peek_char()? {
-                                            Some(c)
-                                                if decimal_digit_char(c) =>
-                                            {
-                                                num.push(c)
-                                            }
-                                            _ => break,
-                                        }
-                                        let _ = self.next_char();
-                                    }
-                                }
-                                Some(_) | None => {
-                                    let n: PInteger = num.parse().unwrap();
-                                    let n = Number::from(n);
-                                    tokens.push(Token::Number(Num::from(n)));
-                                    c = c0;
-                                    continue;
-                                }
-                            }
-                            match self.peek_char()? {
-                                Some(c0) if exponent_char(c0) => {
-                                    let _ = self.next_char();
-                                    num.push(c0);
-                                    match self.peek_char()? {
-                                        Some(c) if sign_char(c) => (),
-                                        Some(c) if decimal_digit_char(c) => (),
-                                        _ => {
-                                            c = num.pop().unwrap();
-                                            let f =
-                                                match num.parse::<f64>() {
-                                                    Ok(f) if f.is_finite() => f,
-                                                    Ok(_) => return Err(
-                                                        Error::FloatOverflow,
-                                                    ),
-                                                    Err(_) => {
-                                                        return Err(
-                                                            Error::InvalidFloat,
-                                                        )
-                                                    }
-                                                };
-                                            let n = Number::from(f);
-                                            tokens.push(Token::Number(
-                                                Num::from(n),
-                                            ));
-                                            continue;
-                                        }
-                                    }
-                                    match self.peek_char()? {
-                                        Some(c) if sign_char(c) => {
-                                            let _ = self.next_char();
-                                            num.push(c)
-                                        }
-                                        Some(_) | None => (),
-                                    }
-                                    loop {
-                                        match self.peek_char()? {
-                                            Some(c)
-                                                if decimal_digit_char(c) =>
-                                            {
-                                                num.push(c)
-                                            }
-                                            _ => break,
-                                        }
-                                        let _ = self.next_char();
-                                    }
-                                }
-                                Some(_) | None => (),
-                            }
-                            let f = match num.parse::<f64>() {
-                                Ok(f) if f.is_finite() => f,
-                                Ok(_) => return Err(Error::FloatOverflow),
-                                Err(_) => return Err(Error::InvalidFloat),
-                            };
-                            let n = Number::from(f);
-                            tokens.push(Token::Number(Num::from(n)))
-                        }
-                        Some(_) | None => {
-                            let n: PInteger = num.parse().unwrap();
-                            let n = Number::from(n);
-                            tokens.push(Token::Number(Num::from(n)))
-                        }
-                    }
-                }
-                /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                    Quoted characters.
-                - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-                (c, _) if double_quote_char(c) => {
-                    tokens.push(self.double_quoted_list_token()?)
-                }
-                (c, _) if back_quote_char(c) => {
-                    tokens.push(self.back_quoted_string()?)
-                }
-                /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-                    Other tokens.
-                - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-                (c, _) if open_char(c) => {
-                    if layout {
-                        tokens.push(Token::Open)
-                    } else {
-                        tokens.push(Token::OpenCt)
-                    }
-                }
-                (c, _) if close_char(c) => tokens.push(Token::Close),
-                (c, _) if open_list_char(c) => tokens.push(Token::OpenList),
-                (c, _) if close_list_char(c) => tokens.push(Token::CloseList),
-                (c, _) if open_curly_char(c) => tokens.push(Token::OpenCurly),
-                (c, _) if close_curly_char(c) => tokens.push(Token::CloseCurly),
-                (c, _) if head_tail_separator_char(c) => {
-                    tokens.push(Token::HtSep)
-                }
-                (c, _) if comma_char(c) => tokens.push(Token::Comma),
-                (c, _) => return Err(Error::UnexpectedChar(c)),
+                _ => break,
             }
-            c = self.next_char()?;
         }
-        Ok(tokens)
+        let token = match (c, peek) {
+            (c, Some(ch)) if end_char(c) && layout_char(ch) => {
+                let _ = self.next_char();
+                Token::End
+            }
+            (c, Some(ch)) if end_char(c) && end_line_comment_char(ch) => {
+                Token::End
+            }
+            (c, None) if end_char(c) => Token::End,
+            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+                Names.
+            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+            (c, _) if small_letter_char(c) => self.letter_digit_token(c)?,
+            (c, _) if graphic_token_char(c) => self.graphic_token(c)?,
+            (c, _) if single_quote_char(c) => self.quoted_token()?,
+            (c, _) if semicolon_char(c) => Token::Atom(Atom::from(";")),
+            (c, _) if cut_char(c) => Token::Atom(Atom::from("!")),
+            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+                Variable.
+            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+            (c, _) if capital_letter_char(c) || variable_indicator_char(c) => {
+                self.variable_token(c)?
+            }
+            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+                Numbers.
+            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+            (c, Some(ch)) if c == '0' && single_quote_char(ch) => {
+                let _ = self.next_char();
+                let c0;
+                let c = self.next_char()?;
+                if let Some(ch) = self.non_quote_char(c)? {
+                    c0 = ch;
+                } else {
+                    match c {
+                        // c if let Some(c) = self.non_quote_char(c)? => Ok(c),
+                        c if single_quote_char(c) => match self.peek_char()? {
+                            Some(ch) if single_quote_char(ch) => {
+                                let _ = self.next_char();
+                                c0 = c;
+                            }
+                            // _ => return Err(Error::ExpectedSingleQuote),
+                            _ => {
+                                c0 = 0 as char;
+                                self.stack.extend(['\'', '\'']);
+                            }
+                        },
+                        c if double_quote_char(c) => c0 = c,
+                        c if back_quote_char(c) => c0 = c,
+                        c => return Err(Error::UnexpectedChar(c)),
+                    }
+                }
+                let n = Number::from(c0 as u32);
+                Token::Number(Num::from(n))
+            }
+            (c, Some(ch)) if binary_constant_indicator(c, ch) => {
+                let _ = self.next_char();
+                match self.integer_token(2, binary_digit_char) {
+                    Ok(token) => token,
+                    Err(_) => {
+                        self.stack.push(ch);
+                        let n = Num::from(Number::from(0));
+                        Token::Number(n)
+                    }
+                }
+            }
+            (c, Some(ch)) if octal_constant_indicator(c, ch) => {
+                let _ = self.next_char();
+                match self.integer_token(8, binary_digit_char) {
+                    Ok(token) => token,
+                    Err(_) => {
+                        self.stack.push(ch);
+                        let n = Num::from(Number::from(0));
+                        Token::Number(n)
+                    }
+                }
+            }
+            (c, Some(ch)) if hexadecimal_constant_indicator(c, ch) => {
+                let _ = self.next_char();
+                match self.integer_token(16, binary_digit_char) {
+                    Ok(token) => token,
+                    Err(_) => {
+                        self.stack.push(ch);
+                        let n = Num::from(Number::from(0));
+                        Token::Number(n)
+                    }
+                }
+            }
+            (c0, _) if decimal_digit_char(c0) => self.number_token(c0)?,
+            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+                Quoted characters.
+            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+            (c, _) if double_quote_char(c) => {
+                self.double_quoted_list_token()?
+            }
+            (c, _) if back_quote_char(c) => self.back_quoted_string()?,
+            /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+                Other tokens.
+            - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+            (c, _) if open_char(c) => {
+                if layout {
+                    Token::Open
+                } else {
+                    Token::OpenCt
+                }
+            }
+            (c, _) if close_char(c) => Token::Close,
+            (c, _) if open_list_char(c) => Token::OpenList,
+            (c, _) if close_list_char(c) => Token::CloseList,
+            (c, _) if open_curly_char(c) => Token::OpenCurly,
+            (c, _) if close_curly_char(c) => Token::CloseCurly,
+            (c, _) if head_tail_separator_char(c) => Token::HtSep,
+            (c, _) if comma_char(c) => Token::Comma,
+            (c, _) => return Err(Error::UnexpectedChar(c)),
+        };
+        Ok(token)
     }
 
     fn single_line_comment(&mut self) -> Result<(), Error> {
@@ -400,6 +312,89 @@ impl<'read> Lexer<'read> {
             let _ = self.next_char();
         }
         Ok(Token::Atom(Atom::from(s)))
+    }
+
+    fn number_token(&mut self, c0: char) -> Result<Token, Error> {
+        let mut num = String::with_capacity(16);
+        num.push(c0);
+        let decimal_digits = |lexer: &mut Lexer, num: &mut String| {
+            let mut n = 0;
+            loop {
+                match lexer.peek_char()? {
+                    Some(c) if decimal_digit_char(c) => num.push(c),
+                    Some(_) | None => break,
+                }
+                let _ = lexer.next_char();
+                n += 1;
+            }
+            Ok(n)
+        };
+        let undo = |lexer: &mut Lexer, num: &mut String| loop {
+            let c = num.pop().unwrap();
+            if decimal_digit_char(c) {
+                num.push(c);
+                break;
+            }
+            lexer.stack.push(c);
+        };
+
+        let mut integer = true;
+        loop {
+            let _ = decimal_digits(self, &mut num)?;
+            match self.peek_char()? {
+                Some(c) if decimal_point_char(c) => {
+                    let _ = self.next_char()?;
+                    num.push(c);
+                }
+                Some(_) | None => break,
+            }
+            match decimal_digits(self, &mut num)? {
+                0 => {
+                    // Undo the point.
+                    undo(self, &mut num);
+                    // self.stack.push(num.pop().unwrap());
+                    break;
+                }
+                _ => (),
+            }
+            integer = false;
+            match self.peek_char()? {
+                Some(c) if exponent_char(c) => {
+                    let _ = self.next_char();
+                    num.push(c);
+                    match self.peek_char()? {
+                        Some(c) if sign_char(c) => {
+                            let _ = self.next_char();
+                            num.push(c);
+                        }
+                        Some(_) | None => (),
+                    }
+                }
+                Some(_) | None => break,
+            }
+            match decimal_digits(self, &mut num)? {
+                0 => {
+                    // Undo the exponent and also the sign if present.
+                    undo(self, &mut num);
+                    // self.stack.push(num.pop().unwrap());
+                }
+                _ => (),
+            }
+            break;
+        }
+        if integer {
+            let n: PInteger = num.parse().unwrap();
+            let n = Number::from(n);
+            return Ok(Token::Number(Num::from(n)));
+        } else {
+            let f = match num.parse::<f64>() {
+                Ok(f) if f.is_finite() => f,
+                Ok(_) => return Err(Error::FloatOverflow),
+                Err(_) => return Err(Error::InvalidFloat),
+            };
+            let n = Number::from(f);
+            Ok(Token::Number(Num::from(n)))
+        }
     }
 
     /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -603,8 +598,6 @@ impl<'read> Lexer<'read> {
     /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
         Back quoted strings.
     - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-
-    #[allow(dead_code)]
     fn back_quoted_string(&mut self) -> Result<Token, Error> {
         let mut s = String::new();
         loop {
@@ -699,14 +692,14 @@ const fn hexadecimal_constant_indicator(c0: char, c1: char) -> bool {
 }
 
 pub const fn sign_char(c: char) -> bool {
-    c == '+' || c == '-'
+    positive_sign_char(c) || negative_sign_char(c)
 }
-// pub const fn positive_sign_char(c: char) -> bool {
-//     c == '+'
-// }
-// pub const fn negative_sign_char(c: char) -> bool {
-//     c == '-'
-// }
+pub const fn positive_sign_char(c: char) -> bool {
+    c == '+'
+}
+pub const fn negative_sign_char(c: char) -> bool {
+    c == '-'
+}
 pub const fn decimal_point_char(c: char) -> bool {
     c == '.'
 }

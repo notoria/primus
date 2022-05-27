@@ -90,8 +90,11 @@ impl<'ops> Parser<'ops> {
     }
 
     pub fn read_term(&mut self) -> Result<Term, Error> {
+        match self.tokens.last() {
+            Some(Token::End) => (),
+            _ => return Err(Error::IncompleteReduction),
+        }
         self.tokens.reverse();
-        assert!(Token::End == self.tokens[0]);
         while self.shift()? {}
         self.reduce(1400);
         if self.stack.len() == 1 {

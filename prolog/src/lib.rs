@@ -38,10 +38,24 @@ pub fn read_term(
     dq: DoubleQuotes,
 ) -> Result<Term, Error> {
     let mut lexer = Lexer::new(stream);
-    let tokens = match lexer.tokens() {
-        Ok(tokens) => tokens,
-        Err(e) => return Err(Error::Lexer(e)),
-    };
+    let mut tokens = Vec::new();
+    loop {
+        match lexer.token() {
+            Ok(token) if token == Token::End => {
+                tokens.push(token);
+                break;
+            }
+            Ok(token) => tokens.push(token),
+            Err(e @ lexer::Error::UnexpectedEof) => {
+                if tokens.is_empty() {
+                    return Err(Error::Lexer(e));
+                } else {
+                    break;
+                }
+            }
+            Err(e) => return Err(Error::Lexer(e)),
+        }
+    }
     let mut parser = Parser::new(ops, dq, tokens);
     match parser.read_term() {
         Ok(term) => Ok(term),
