@@ -49,7 +49,7 @@ impl Display for Error {
 
 impl error::Error for Error {}
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Token {
     Atom(Atom),
     Variable(Var),
