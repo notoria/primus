@@ -36,6 +36,7 @@ enum TermType {
     OpenList,
     OpenCurly,
     HtSep,
+    Comma,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,7 +99,21 @@ impl<'ops> Parser<'ops> {
         while self.shift()? {}
         self.reduce(1400);
         if self.stack.len() == 1 {
-            Ok(self.stack.pop().unwrap().3)
+            match self.stack.pop().unwrap() {
+                Xterm(_, _, ExSpecifier::Delimiter, _) => {
+                    Err(Error::IncompleteReduction)
+                }
+                Xterm(
+                    TermType::Atom
+                    | TermType::Number
+                    | TermType::Variable
+                    | TermType::Compound,
+                    _,
+                    _,
+                    term,
+                ) => Ok(term),
+                _ => Err(Error::IncompleteReduction),
+            }
         } else {
             Err(Error::IncompleteReduction)
         }
@@ -116,15 +131,16 @@ impl<'ops> Parser<'ops> {
                             (
                                 Xterm(_, p0, ExSpecifier::Term(_), _),
                                 Xterm(
-                                    TermType::Atom,
+                                    TermType::Atom | TermType::Comma,
                                     p1,
                                     ExSpecifier::Specifier(spec),
                                     Term::Atomic(Constant::Atom(atom)),
                                 ),
                                 Xterm(_, p2, ExSpecifier::Term(side), _),
                             ) => {
-                                match validate2(p, *spec, *p0, *p1, *p2, *side)
-                                {
+                                match validate_zfz(
+                                    p, *spec, *p0, *p1, *p2, *side,
+                                ) {
                                     Some(side) => {
                                         let args = vec![t2.3, t0.3];
                                         let term = Xterm(
@@ -152,7 +168,7 @@ impl<'ops> Parser<'ops> {
                                 Term::Atomic(Constant::Atom(atom)),
                             ),
                             Xterm(_, p1, ExSpecifier::Term(side), _),
-                        ) => match validate1(p, *spec, *p0, *p1, *side) {
+                        ) => match validate_zf(p, *spec, *p0, *p1, *side) {
                             Some(side) => {
                                 let term = Xterm(
                                     TermType::Compound,
@@ -173,7 +189,7 @@ impl<'ops> Parser<'ops> {
                                 ExSpecifier::Specifier(spec),
                                 Term::Atomic(Constant::Atom(atom)),
                             ),
-                        ) => match validate1(p, *spec, *p1, *p0, *side) {
+                        ) => match validate_fz(p, *spec, *p0, *side, *p1) {
                             Some(side) => {
                                 let term = Xterm(
                                     TermType::Compound,
@@ -440,7 +456,7 @@ impl<'ops> Parser<'ops> {
             Token::Comma => {
                 self.reduce(1000);
                 let term = Xterm(
-                    TermType::Atom,
+                    TermType::Comma,
                     Priority::try_from(1000).unwrap(),
                     ExSpecifier::Specifier(Specifier::XFY),
                     Term::Atomic(Constant::Atom(Atom::from(","))),
@@ -455,7 +471,7 @@ impl<'ops> Parser<'ops> {
     fn reduce_compound(&mut self) -> Result<bool, Error> {
         self.reduce(1000);
         let comma = Xterm(
-            TermType::Atom,
+            TermType::Comma,
             Priority::try_from(1000).unwrap(),
             ExSpecifier::Specifier(Specifier::XFY),
             Term::Atomic(Constant::Atom(Atom::from(","))),
@@ -590,7 +606,7 @@ impl<'ops> Parser<'ops> {
         self.reduce(1000);
         let dot = Atom::from(".");
         let comma = Xterm(
-            TermType::Atom,
+            TermType::Comma,
             Priority::try_from(1000).unwrap(),
             ExSpecifier::Specifier(Specifier::XFY),
             Term::Atomic(Constant::Atom(Atom::from(","))),
@@ -676,6 +692,13 @@ impl<'ops> Parser<'ops> {
                 if let ExSpecifier::Delimiter = term.2 {
                     return Err(Error::IncompleteReduction);
                 }
+                match term.0 {
+                    TermType::Atom
+                    | TermType::Number
+                    | TermType::Variable
+                    | TermType::Compound => (),
+                    _ => return Err(Error::IncompleteReduction),
+                }
                 let term = Xterm(
                     TermType::Compound,
                     Priority::try_from(0).unwrap(),
@@ -691,7 +714,13 @@ impl<'ops> Parser<'ops> {
     }
 }
 
-fn validate2(
+/*
+    Stack:
+    |0|: term
+    |1|: operator
+    |2|: term
+*/
+fn validate_zfz(
     p: usize,
     spec: Specifier,
     p0: Priority,
@@ -706,7 +735,7 @@ fn validate2(
         }
         (p, Specifier::YFX, p0, p1, p2, s2)
             if p1 <= p
-                && (p2 < p1 || s2 == Side::Left && p2 == p1)
+                && (p2 < p1 || (s2 == Side::Left && p2 == p1))
                 && p0 < p1 =>
         {
             Some(Side::Left)
@@ -718,7 +747,12 @@ fn validate2(
     }
 }
 
-fn validate1(
+/*
+    Stack:
+    |0|: operator
+    |1|: term
+*/
+fn validate_zf(
     p: usize,
     spec: Specifier,
     p0: Priority,
@@ -733,10 +767,28 @@ fn validate1(
             Some(Side::Left)
         }
         (_, Specifier::XF, p0, p1, _) if p1 < p0 => Some(Side::Left),
-        (p, Specifier::FY, p0, p1, _) if p0 < p && p1 <= p0 => {
+        _ => None,
+    }
+}
+
+/*
+    Stack:
+    |0|: term
+    |1|: operator
+*/
+fn validate_fz(
+    p: usize,
+    spec: Specifier,
+    p0: Priority,
+    s0: Side,
+    p1: Priority,
+) -> Option<Side> {
+    let p = Priority::try_from(p).unwrap();
+    match (p, spec, p0, s0, p1) {
+        (p, Specifier::FY, p0, _, p1) if p1 < p && p0 <= p1 => {
             Some(Side::Right)
         }
-        (p, Specifier::FX, p0, p1, _) if p0 <= p && p1 < p0 => Some(Side::Left),
+        (p, Specifier::FX, p0, _, p1) if p1 <= p && p0 < p1 => Some(Side::Left),
         _ => None,
     }
 }

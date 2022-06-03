@@ -17,6 +17,10 @@ pub enum Error {
     FloatOverflow,
     InvalidFloat,
     InvalidCharacterCode,
+    UnclosedComment,
+    UnclosedBackQuote,
+    UnclosedDoubleQuote,
+    UnclosedSingleQuote,
     UnexpectedChar(char),
     UnknownEscapeSequence,
 }
@@ -36,6 +40,18 @@ impl Display for Error {
             Error::InvalidFloat => f.debug_tuple("invalid_float").finish(),
             Error::InvalidCharacterCode => {
                 f.debug_tuple("invalid_character_code").finish()
+            }
+            Error::UnclosedComment => {
+                f.debug_tuple("unclosed_comment").finish()
+            }
+            Error::UnclosedBackQuote => {
+                f.debug_tuple("unclosed_back_quote").finish()
+            }
+            Error::UnclosedDoubleQuote => {
+                f.debug_tuple("unclosed_double_quote").finish()
+            }
+            Error::UnclosedSingleQuote => {
+                f.debug_tuple("unclosed_single_quote").finish()
             }
             Error::UnexpectedChar(_) => {
                 f.debug_tuple("unexpected_char").finish()
@@ -171,27 +187,40 @@ impl<'read> Lexer<'read> {
             (c, Some(ch)) if c == '0' && single_quote_char(ch) => {
                 let _ = self.next_char();
                 let c0;
-                let c = self.next_char()?;
-                if let Some(ch) = self.non_quote_char(c)? {
-                    c0 = ch;
-                } else {
-                    match c {
-                        // c if let Some(c) = self.non_quote_char(c)? => Ok(c),
-                        c if single_quote_char(c) => match self.peek_char()? {
-                            Some(ch) if single_quote_char(ch) => {
-                                let _ = self.next_char();
-                                c0 = c;
+                loop {
+                    let c = match self.peek_char()? {
+                        Some(c) => c,
+                        None => {
+                            c0 = 0 as char;
+                            self.stack.push('\'');
+                            break;
+                        }
+                    };
+                    let _ = self.next_char();
+                    if let Some(ch) = self.non_quote_char(c)? {
+                        c0 = ch;
+                    } else {
+                        match c {
+                            // c if let Some(c) = self.non_quote_char(c)? => Ok(c),
+                            c if single_quote_char(c) => {
+                                match self.peek_char()? {
+                                    Some(ch) if single_quote_char(ch) => {
+                                        let _ = self.next_char();
+                                        c0 = c;
+                                    }
+                                    // _ => return Err(Error::ExpectedSingleQuote),
+                                    _ => {
+                                        c0 = 0 as char;
+                                        self.stack.extend(['\'', '\'']);
+                                    }
+                                }
                             }
-                            // _ => return Err(Error::ExpectedSingleQuote),
-                            _ => {
-                                c0 = 0 as char;
-                                self.stack.extend(['\'', '\'']);
-                            }
-                        },
-                        c if double_quote_char(c) => c0 = c,
-                        c if back_quote_char(c) => c0 = c,
-                        c => return Err(Error::UnexpectedChar(c)),
+                            c if double_quote_char(c) => c0 = c,
+                            c if back_quote_char(c) => c0 = c,
+                            c => return Err(Error::UnexpectedChar(c)),
+                        }
                     }
+                    break;
                 }
                 let n = Number::from(c0 as u32);
                 Token::Number(Num::from(n))
@@ -209,7 +238,7 @@ impl<'read> Lexer<'read> {
             }
             (c, Some(ch)) if octal_constant_indicator(c, ch) => {
                 let _ = self.next_char();
-                match self.integer_token(8, binary_digit_char) {
+                match self.integer_token(8, octal_digit_char) {
                     Ok(token) => token,
                     Err(_) => {
                         self.stack.push(ch);
@@ -220,7 +249,7 @@ impl<'read> Lexer<'read> {
             }
             (c, Some(ch)) if hexadecimal_constant_indicator(c, ch) => {
                 let _ = self.next_char();
-                match self.integer_token(16, binary_digit_char) {
+                match self.integer_token(16, hexadecimal_digit_char) {
                     Ok(token) => token,
                     Err(_) => {
                         self.stack.push(ch);
@@ -271,19 +300,22 @@ impl<'read> Lexer<'read> {
     }
 
     fn bracketed_comment(&mut self) -> Result<(), Error> {
-        let mut c = self.next_char()?;
         loop {
+            let c = match self.peek_char()? {
+                Some(c) => c,
+                None => return Err(Error::UnclosedComment),
+            };
+            let _ = self.next_char();
             let peek = self.peek_char()?;
             match (c, peek) {
                 (c, Some(ch)) if comment_close(c, ch) => {
                     let _ = self.next_char();
                     break;
                 }
-                (c0, Some(ch)) if comment_text(c0) => c = ch,
-                (_, None) => return Err(Error::UnexpectedEof),
+                (c0, Some(_)) if comment_text(c0) => (),
+                (_, None) => return Err(Error::UnclosedComment),
                 (c, _) => return Err(Error::UnexpectedChar(c)),
             }
-            let _ = self.next_char();
         }
         Ok(())
     }
@@ -343,7 +375,7 @@ impl<'read> Lexer<'read> {
             let _ = decimal_digits(self, &mut num)?;
             match self.peek_char()? {
                 Some(c) if decimal_point_char(c) => {
-                    let _ = self.next_char()?;
+                    let _ = self.next_char();
                     num.push(c);
                 }
                 Some(_) | None => break,
@@ -408,7 +440,12 @@ impl<'read> Lexer<'read> {
         let mut buffer = String::with_capacity(16);
         // This loop could be finite.
         loop {
-            match self.next_char()? {
+            let c = match self.peek_char()? {
+                Some(c) => c,
+                None => return Err(Error::InvalidCharacterCode),
+            };
+            let _ = self.next_char();
+            match c {
                 c if f(c) => buffer.push(c),
                 c if backslash_char(c) => break,
                 // c => return Err(Error::UnexpectedChar(c)),
@@ -476,7 +513,11 @@ impl<'read> Lexer<'read> {
     fn quoted_token(&mut self) -> Result<Token, Error> {
         let mut s = String::new();
         loop {
-            let c = self.next_char()?;
+            let c = match self.peek_char()? {
+                Some(c) => c,
+                None => return Err(Error::UnclosedSingleQuote),
+            };
+            let _ = self.next_char();
             if let Some(ch) = self.non_quote_char(c)? {
                 s.push(ch);
                 continue;
@@ -499,12 +540,14 @@ impl<'read> Lexer<'read> {
                     s.push(c);
                     continue;
                 }
-                c if backslash_char(c) => {
-                    let c = self.next_char()?;
-                    if new_line_char(c) {
+                c if backslash_char(c) => match self.peek_char()? {
+                    Some(c) if new_line_char(c) => {
+                        let _ = self.next_char();
                         continue;
                     }
-                }
+                    Some(c) => return Err(Error::UnexpectedChar(c)),
+                    None => return Err(Error::UnclosedSingleQuote),
+                },
                 _ => (),
             }
             return Err(Error::UnexpectedChar(c));
@@ -559,7 +602,11 @@ impl<'read> Lexer<'read> {
     fn double_quoted_list_token(&mut self) -> Result<Token, Error> {
         let mut s = String::new();
         loop {
-            let c = self.next_char()?;
+            let c = match self.peek_char()? {
+                Some(c) => c,
+                None => return Err(Error::UnclosedDoubleQuote),
+            };
+            let _ = self.next_char();
             if let Some(ch) = self.non_quote_char(c)? {
                 s.push(ch);
                 continue;
@@ -582,12 +629,14 @@ impl<'read> Lexer<'read> {
                     s.push(c);
                     continue;
                 }
-                c if backslash_char(c) => {
-                    let c = self.next_char()?;
-                    if new_line_char(c) {
+                c if backslash_char(c) => match self.peek_char()? {
+                    Some(c) if new_line_char(c) => {
+                        let _ = self.next_char();
                         continue;
                     }
-                }
+                    Some(c) => return Err(Error::UnexpectedChar(c)),
+                    None => return Err(Error::UnclosedDoubleQuote),
+                },
                 _ => (),
             }
             return Err(Error::UnexpectedChar(c));
@@ -601,7 +650,11 @@ impl<'read> Lexer<'read> {
     fn back_quoted_string(&mut self) -> Result<Token, Error> {
         let mut s = String::new();
         loop {
-            let c = self.next_char()?;
+            let c = match self.peek_char()? {
+                Some(c) => c,
+                None => return Err(Error::UnclosedBackQuote),
+            };
+            let _ = self.next_char();
             if let Some(ch) = self.non_quote_char(c)? {
                 s.push(ch);
                 continue;
@@ -624,12 +677,14 @@ impl<'read> Lexer<'read> {
                     }
                     _ => break,
                 },
-                c if backslash_char(c) => {
-                    let c = self.next_char()?;
-                    if new_line_char(c) {
+                c if backslash_char(c) => match self.peek_char()? {
+                    Some(c) if new_line_char(c) => {
+                        let _ = self.next_char();
                         continue;
                     }
-                }
+                    Some(c) => return Err(Error::UnexpectedChar(c)),
+                    None => return Err(Error::UnclosedDoubleQuote),
+                },
                 _ => (),
             }
             return Err(Error::UnexpectedChar(c));
