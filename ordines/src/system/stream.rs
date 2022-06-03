@@ -1605,7 +1605,15 @@ impl Machine {
                         } else {
                             (atom, false)
                         };
-                        let last = if p > priority {
+                        let minus = last == "-"
+                            && match s {
+                                Specifier::FX | Specifier::FY => false,
+                                _ => match operand_of {
+                                    Some(Specifier::FX | Specifier::FY) => true,
+                                    _ => false,
+                                },
+                            };
+                        let last = if p > priority || minus {
                             let s = match operand_of {
                                 Some(Specifier::FX | Specifier::FY) => " ",
                                 _ => "",
@@ -1822,7 +1830,7 @@ impl Machine {
                                 }
                             }
                         };
-                        if p > priority {
+                        if p > priority || minus {
                             let _ = write!(stream, ")");
                             String::from(")")
                         } else {
