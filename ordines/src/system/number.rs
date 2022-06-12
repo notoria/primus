@@ -83,16 +83,21 @@ impl Machine {
                 },
                 _ => unreachable!(),
             };
-            let (n, d) = n0.into();
-            let num = Num::from(Number::from(n));
-            self.registers[3] = Cell::Con(Constant::Number(num));
-            self.unify(Addr::Reg(1), Addr::Reg(3));
-            if self.fail {
-                return Ok(());
+            let (n, d) = {
+                let (n, d) = n0.into();
+                (Num::from(Number::from(n)), Num::from(Number::from(d)))
+            };
+            let data = [
+                (Addr::Reg(1), Cell::Con(Constant::Number(n))),
+                (Addr::Reg(2), Cell::Con(Constant::Number(d))),
+            ];
+            for (addr, cell) in data {
+                self.registers[3] = cell;
+                self.unify(addr, Addr::Reg(3));
+                if self.fail {
+                    break;
+                }
             }
-            let num = Num::from(Number::from(d));
-            self.registers[3] = Cell::Con(Constant::Number(num));
-            self.unify(Addr::Reg(2), Addr::Reg(3));
         }
         Ok(())
     }
@@ -176,15 +181,17 @@ impl Machine {
         };
         match n0.div_rem_floor(&n1) {
             Ok((q, r)) => {
-                let num = Num::from(q);
-                self.registers[4] = Cell::Con(Constant::Number(num));
-                self.unify(Addr::Reg(2), Addr::Reg(4));
-                if self.fail {
-                    return Ok(());
+                let data = [
+                    (Addr::Reg(2), Cell::Con(Constant::Number(Num::from(q)))),
+                    (Addr::Reg(3), Cell::Con(Constant::Number(Num::from(r)))),
+                ];
+                for (addr, cell) in data {
+                    self.registers[4] = cell;
+                    self.unify(addr, Addr::Reg(4));
+                    if self.fail {
+                        break;
+                    }
                 }
-                let num = Num::from(r);
-                self.registers[4] = Cell::Con(Constant::Number(num));
-                self.unify(Addr::Reg(3), Addr::Reg(4));
                 Ok(())
             }
             Err(e) => Err(self.number_error(e)),
@@ -527,18 +534,18 @@ impl Machine {
             Cell::Con(Constant::Number(n)) => n.clone(),
             _ => unreachable!(),
         };
-        let n = match n0.to_f64() {
-            Some(f) if f.is_finite() => Ok(Number::from(f.exp())),
-            _ => Err(number::Error::FloatOverflow),
+        let f0 = match n0.to_f64() {
+            Some(f) if f.is_finite() => f,
+            _ => return Err(self.number_error(number::Error::FloatOverflow)),
         };
-        match n {
-            Ok(n) => {
-                let num = Num::from(n);
+        match f0.exp() {
+            f if f.is_finite() => {
+                let num = Num::from(Number::from(f));
                 self.registers[2] = Cell::Con(Constant::Number(num));
                 self.unify(Addr::Reg(1), Addr::Reg(2));
                 Ok(())
             }
-            Err(e) => Err(self.number_error(e)),
+            _ => Err(self.number_error(number::Error::FloatOverflow)),
         }
     }
 
@@ -587,9 +594,7 @@ impl Machine {
             },
             _ => unreachable!(),
         };
-        if n1 < PInteger::from(0) {
-            panic!()
-        }
+        assert!(n1 >= PInteger::from(0));
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {
@@ -635,9 +640,7 @@ impl Machine {
             },
             _ => unreachable!(),
         };
-        if n1 < PInteger::from(0) {
-            panic!()
-        }
+        assert!(n1 >= PInteger::from(0));
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {

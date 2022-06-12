@@ -298,6 +298,8 @@ impl<'ops> Parser<'ops> {
                 self.stack.push(term)
             }
             Token::Number(n0) => {
+                let negate_number =
+                    |n: Num| Num::from((-(*n).clone()).unwrap());
                 let n = match self.stack.last() {
                     Some(Xterm(TermType::Atom, _, xspec, atom))
                         if &**atom.name().unwrap() == "-" =>
@@ -790,12 +792,5 @@ fn validate_fz(
         }
         (p, Specifier::FX, p0, _, p1) if p1 <= p && p0 < p1 => Some(Side::Left),
         _ => None,
-    }
-}
-
-fn negate_number(n: Num) -> Num {
-    match Num::try_unwrap(n) {
-        Ok(n) => Num::from((-n).unwrap()),
-        Err(n) => Num::from((-(*n).clone()).unwrap()),
     }
 }
