@@ -75,25 +75,26 @@ impl Machine {
             };
             Pi(atom, arity)
         };
+        let addrs_from = |mut a: Addr| -> Vec<Addr> {
+            let mut addrs = Vec::new();
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        addrs.push(self.deref(Addr::Heap(v)));
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            addrs
+        };
 
         let a0 = self.deref(Addr::Reg(0));
         let pi = pi_from(a0);
         let a1 = self.deref(Addr::Reg(1));
-        let mut a = match *self.store(a1) {
-            Cell::Lis(a) => a,
-            _ => unreachable!(),
-        };
-        let mut addrs = Vec::new();
-        loop {
-            addrs.push(self.deref(Addr::Heap(a)));
-            let addr = self.deref(Addr::Heap(a + 1));
-            a = match *self.store(addr) {
-                Cell::Lis(a) => a,
-                Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => break,
-                _ => unreachable!(),
-            };
-        }
-
+        let addrs = addrs_from(a1);
+        assert!(!addrs.is_empty());
         let mut code = Vec::with_capacity(addrs.len());
         for addr in addrs {
             let h = match *self.store(addr) {
@@ -365,24 +366,8 @@ impl Machine {
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
                             let addr = self.deref(Addr::Heap(a + 2));
-                            let mut a = match *self.store(addr) {
-                                Cell::Lis(a) => a,
-                                _ => unreachable!(),
-                            };
-                            let mut addrs = Vec::new();
-                            loop {
-                                addrs.push(self.deref(Addr::Heap(a)));
-                                let addr = self.deref(Addr::Heap(a + 1));
-                                a = match *self.store(addr) {
-                                    Cell::Lis(a) => a,
-                                    Cell::Con(Constant::Atom(ref atom))
-                                        if &**atom == "[]" =>
-                                    {
-                                        break
-                                    }
-                                    _ => unreachable!(),
-                                };
-                            }
+                            let addrs = addrs_from(addr);
+                            assert!(!addrs.is_empty());
                             let mut table = HashMap::new();
                             for addr in addrs.into_iter() {
                                 let h = match *self.store(addr) {
@@ -411,24 +396,8 @@ impl Machine {
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
                             let addr = self.deref(Addr::Heap(a + 2));
-                            let mut a = match *self.store(addr) {
-                                Cell::Lis(a) => a,
-                                _ => unreachable!(),
-                            };
-                            let mut addrs = Vec::new();
-                            loop {
-                                addrs.push(self.deref(Addr::Heap(a)));
-                                let addr = self.deref(Addr::Heap(a + 1));
-                                a = match *self.store(addr) {
-                                    Cell::Lis(a) => a,
-                                    Cell::Con(Constant::Atom(ref atom))
-                                        if &**atom == "[]" =>
-                                    {
-                                        break
-                                    }
-                                    _ => unreachable!(),
-                                };
-                            }
+                            let addrs = addrs_from(addr);
+                            assert!(!addrs.is_empty());
                             let mut table = HashMap::new();
                             for addr in addrs.into_iter() {
                                 let h = match *self.store(addr) {
@@ -977,8 +946,7 @@ impl Machine {
         }
 
         {
-            let pi_code = codegen::compile_predicates_from_clauses(clauses);
-            pi_code
+            codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
                 // .inspect(|pair| eprintln!("{:?}", pair))
                 .for_each(|(pi, code)| {
@@ -1003,34 +971,27 @@ impl Machine {
     }
 
     pub(super) fn compile_predicates_from_clauses(&mut self, a0: Addr) {
-        let a = self.deref(a0);
-        let mut a = match *self.store(a) {
-            Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => return,
-            Cell::Lis(a) => a,
-            _ => unreachable!(),
+        let mut a = self.deref(a0);
+        let addrs = {
+            let mut addrs = Vec::new();
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        addrs.push(self.deref(Addr::Heap(v)));
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            addrs
         };
-        let mut addrs = Vec::new();
-        loop {
-            addrs.push(self.deref(Addr::Heap(a)));
-            let addr = self.deref(Addr::Heap(a + 1));
-            a = match *self.store(addr) {
-                Cell::Lis(a) => a,
-                Cell::Con(Constant::Atom(ref atom)) if &**atom == "[]" => break,
-                _ => unreachable!(),
-            };
-        }
-        let mut terms = Vec::with_capacity(addrs.len());
-        for addr in addrs {
-            terms.push(self.term_from_heap(addr));
-        }
-
-        let clauses = terms
+        let clauses = addrs
             .into_iter()
-            .map(|term| Clause::try_from(term).unwrap())
+            .map(|a| Clause::try_from(self.term_from_heap(a)).unwrap())
             .collect();
         {
-            let pi_code = codegen::compile_predicates_from_clauses(clauses);
-            pi_code
+            codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
                 // .inspect(|pair| eprintln!("{:?}", pair))
                 .for_each(|(pi, code)| {
