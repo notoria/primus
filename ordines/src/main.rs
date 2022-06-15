@@ -33,14 +33,10 @@ fn main() {
     };
     // */
     let mut clauses = Vec::new();
-
     loop {
-        let clause = {
-            let term = match prolog::read_term(
-                &mut stream,
-                &m.ops,
-                m.flags.double_quotes,
-            ) {
+        let term =
+            match prolog::read_term(&mut stream, &m.ops, m.flags.double_quotes)
+            {
                 Ok(term) => term,
                 Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => break,
                 Err(e) => {
@@ -48,42 +44,65 @@ fn main() {
                     continue;
                 }
             };
-            // println!("Term: {:?}", term);
-            match Clause::try_from(term) {
-                Ok(clause) => clause,
-                Err(Term::Compound(atom, args))
-                    if &*atom == ":-" && args.len() == 2 =>
-                {
-                    eprintln!("Error: Inadmissible rule.");
-                    continue;
-                }
-                Err(Term::Compound(atom, args))
-                    if &*atom == "?-" && args.len() == 1 =>
-                {
-                    eprintln!("Error: Inadmissible query.");
-                    continue;
-                }
-                _ => {
-                    eprintln!("Error: Inadmissible fact.");
-                    continue;
-                }
+        let clause = match Clause::try_from(term) {
+            Ok(clause) => clause,
+            Err(Term::Compound(atom, args))
+                if &*atom == ":-" && args.len() == 2 =>
+            {
+                eprintln!("Error: Inadmissible rule.");
+                continue;
+            }
+            Err(Term::Compound(atom, args))
+                if &*atom == "?-" && args.len() == 1 =>
+            {
+                eprintln!("Error: Inadmissible query.");
+                continue;
+            }
+            _ => {
+                eprintln!("Error: Inadmissible fact.");
+                continue;
             }
         };
-        // println!("Clause: {:?}", clause);
         m.reset();
         // eprintln!("{:?}", m);
-        match clause {
+        let (predicate, query) = match clause {
             Clause::Fact(Term::Compound(ref atom, ref args))
                 if &**atom == "?-" && args.len() == 1 =>
             {
-                let pi_code = codegen::compile_predicates_from_clauses(clauses);
-                pi_code
+                if clauses.is_empty() {
+                    (None, Some(clause))
+                } else {
+                    let option = Some(clauses);
+                    clauses = Vec::new();
+                    (option, Some(clause))
+                }
+            }
+            clause => match clauses.last() {
+                None => {
+                    clauses.push(clause);
+                    (None, None)
+                }
+                Some(cl)
+                    if cl.name() == clause.name()
+                        && cl.arity() == clause.arity() =>
+                {
+                    clauses.push(clause);
+                    (None, None)
+                }
+                Some(_) => {
+                    let option = Some(clauses);
+                    clauses = vec![clause];
+                    (option, None)
+                }
+            },
+        };
+        match predicate {
+            Some(clauses) => {
+                codegen::compile_predicates_from_clauses(clauses)
                     .into_iter()
-                    // .inspect(|pair| {
-                    //     eprintln!("{:?}", pair.0);
-                    //     pair.1
-                    //         .iter()
-                    //         .for_each(|instr| eprintln!("{:?}", instr));
+                    // .inspect(|(pi, code)| {
+                    //     eprintln!("{:?}", pi);
+                    //     code.iter().for_each(|instr| eprintln!("{:?}", instr));
                     // })
                     .for_each(|(pi, code)| {
                         let code_addr = m.codes.len();
@@ -99,14 +118,16 @@ fn main() {
                         }
                         m.p = m.codes.len();
                     });
-                clauses = Vec::new();
-
-                // eprintln!("clause: {:?}", clause);
+            }
+            None => (),
+        }
+        match query {
+            Some(clause) => {
                 let code = codegen::compile_clause(clause);
                 // eprintln!("code: {:?}", code);
                 m.query(&code);
             }
-            clause => clauses.push(clause),
+            None => (),
         }
     }
 }
