@@ -1434,23 +1434,44 @@ impl Machine {
                         unreachable!()
                     }
                     let specifier = match self.store(a1) {
-                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                        _ => unreachable!(),
-                    };
-                    let specifier = match &*specifier {
-                        "xfx" => Specifier::XFX,
-                        "xfy" => Specifier::XFY,
-                        "yfx" => Specifier::YFX,
-                        "fy" => Specifier::FY,
-                        "fx" => Specifier::FX,
-                        "xf" => Specifier::XF,
-                        "yf" => Specifier::YF,
+                        Cell::Con(Constant::Atom(atom)) => match &**atom {
+                            "xfx" => Specifier::XFX,
+                            "xfy" => Specifier::XFY,
+                            "yfx" => Specifier::YFX,
+                            "fy" => Specifier::FY,
+                            "fx" => Specifier::FX,
+                            "xf" => Specifier::XF,
+                            "yf" => Specifier::YF,
+                            _ => unreachable!(),
+                        },
                         _ => unreachable!(),
                     };
                     let operator = match self.store(a2) {
-                        Cell::Con(Constant::Atom(atom)) if &**atom != "," => {
-                            atom.clone()
-                        }
+                        Cell::Con(Constant::Atom(atom)) => match &**atom {
+                            "," => {
+                                let operation =
+                                    Constant::Atom(Atom::from("modify"));
+                                let ty = Constant::Atom(Atom::from("operator"));
+                                let term = self.store(a2).clone();
+                                let cell = self
+                                    .permission_error(operation, ty, term, pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                            "[]" | "{}" => {
+                                let operation =
+                                    Constant::Atom(Atom::from("create"));
+                                let ty = Constant::Atom(Atom::from("operator"));
+                                let term = self.store(a2).clone();
+                                let cell = self
+                                    .permission_error(operation, ty, term, pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                            _ => atom.clone(),
+                        },
                         _ => unreachable!(),
                     };
                     if priority != 0 {
