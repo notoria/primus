@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::Write;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
     Read,
     Write,
@@ -24,6 +25,7 @@ impl Machine {
         &mut self,
         a: Addr,
         mode: Option<Mode>,
+        ty: Option<stream::Type>,
         pi: Pi,
     ) -> Result<(Stream, usize), Cell> {
         // Order of check:
@@ -99,13 +101,40 @@ impl Machine {
                 _ => (),
             }
         }
+        // This shouldn't loop.
+        while let Some(ty) = ty {
+            let operation = match mode {
+                Some(Mode::Read) => Constant::Atom(Atom::from("input")),
+                Some(Mode::Write) => Constant::Atom(Atom::from("output")),
+                None => break,
+            };
+            let permission_err = |m: &mut Machine, ty, culprit, pi| -> Cell {
+                m.permission_error(operation, ty, culprit, pi)
+            };
+            match ty {
+                stream::Type::Binary if stream.ty() != ty => {
+                    let ty = Constant::Atom(Atom::from("text_stream"));
+                    return Err(permission_err(self, ty, term, pi));
+                }
+                stream::Type::Text if stream.ty() != ty => {
+                    let ty = Constant::Atom(Atom::from("binary_stream"));
+                    return Err(permission_err(self, ty, term, pi));
+                }
+                _ => (),
+            }
+            break;
+        }
         Ok((stream, id))
     }
 
     pub(super) fn stream_mode(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$stream_mode"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (stream, _) = self.stream_get(a0, None, pi)?;
+        let (stream, _) = {
+            let mode = None;
+            let ty = None;
+            self.stream_get(a0, mode, ty, pi)?
+        };
         let test_modes: &[(for<'r> fn(&'r _) -> _, _)] = &[
             (Stream::is_read, "read"),
             (Stream::is_truncate, "write"),
@@ -441,7 +470,11 @@ impl Machine {
         let pi = Pi(Atom::from("$close_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
-        let (mut stream, stream_id) = self.stream_get(a0, None, pi.clone())?;
+        let (mut stream, stream_id) = {
+            let mode = None;
+            let ty = None;
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         let force = match self.store(a1) {
             Cell::Con(Constant::Atom(s)) => match &**s {
                 "true" => true,
@@ -486,8 +519,11 @@ impl Machine {
     pub(super) fn get_single_char(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("get_single_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         match stream.end_of_stream() {
             EndOfStream::Not => (),
             EndOfStream::At => {
@@ -617,8 +653,11 @@ impl Machine {
     pub(super) fn get_char(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("get_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         match stream.end_of_stream() {
             EndOfStream::Not => (),
             EndOfStream::At => {
@@ -671,8 +710,11 @@ impl Machine {
     pub(super) fn get_byte(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("get_byte"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Binary);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         match stream.end_of_stream() {
             EndOfStream::Not => (),
             EndOfStream::At => {
@@ -729,8 +771,11 @@ impl Machine {
     pub(super) fn read_from_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$read_from_stream"), 5);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         let term = match stream.end_of_stream() {
             EndOfStream::Not => None,
             EndOfStream::At => {
@@ -910,7 +955,11 @@ impl Machine {
             Cell::Con(Constant::Atom(atom)) => atom.clone(),
             _ => unreachable!(),
         };
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi)?
+        };
         stream.write_all(atom.as_bytes()).unwrap();
         Ok(())
     }
@@ -919,7 +968,11 @@ impl Machine {
     pub(super) fn flush_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$flush_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = None;
+            self.stream_get(a0, mode, ty, pi)?
+        };
         let _ = stream.flush();
         Ok(())
     }
@@ -929,7 +982,11 @@ impl Machine {
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let cell = self.store(a1).clone();
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = None;
+            self.stream_get(a0, mode, ty, pi)?
+        };
         match cell {
             Cell::Con(Constant::Atom(s)) => write!(stream, "{}", s).unwrap(),
             Cell::Con(Constant::Number(n)) => write!(stream, "{}", n).unwrap(),
@@ -947,7 +1004,11 @@ impl Machine {
         let a2 = self.deref(Addr::Reg(2)); // quoted
         let a3 = self.deref(Addr::Reg(3)); // ops
         let a4 = self.deref(Addr::Reg(4)); // term
-        let (mut stream, _) = self.stream_get(a0, Some(Mode::Write), pi)?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi)?
+        };
         // The order in `refs` is important.
         let mut refs = Vec::new();
         match *self.store(a1) {

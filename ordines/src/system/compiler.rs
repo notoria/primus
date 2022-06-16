@@ -889,8 +889,11 @@ impl Machine {
     pub(super) fn compile_from_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) =
-            self.stream_get(a0, Some(Mode::Read), pi.clone())?;
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = None;
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
         let mut clauses = Vec::with_capacity(16);
         let term;
         loop {
