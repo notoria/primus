@@ -466,7 +466,7 @@ impl Machine {
                 self.h += 1;
                 *vs0.entry(cell.clone()).or_insert(0) += 1;
                 if &*v != "_" {
-                    vns.insert(v.clone(), cell.clone());
+                    vns.insert(v, cell.clone());
                 }
                 cell
             }
@@ -630,9 +630,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     stack.push((atom, arity, output.len()));
-                    pdl.extend(
-                        (1..arity + 1).map(|i| Addr::Heap(h + i)).rev(),
-                    );
+                    pdl.extend((1..arity + 1).map(|i| Addr::Heap(h + i)).rev())
                 }
                 _ => unreachable!(),
             }
