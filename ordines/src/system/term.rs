@@ -409,12 +409,14 @@ impl Machine {
     pub(super) fn term_acyclic(&self, a0: Addr) -> bool {
         let mut stack = Vec::new();
         let mut visited = HashSet::new();
+        let mut acyclic = HashSet::new();
         let mut pdl = vec![a0];
         loop {
             match stack.last_mut() {
                 Some((arity, v)) => {
                     if *arity == 0 {
                         visited.remove(v);
+                        acyclic.insert(*v);
                         stack.pop();
                         continue;
                     } else {
@@ -430,6 +432,9 @@ impl Machine {
             match *self.store(a) {
                 Cell::Ref(_) | Cell::Con(_) => (),
                 Cell::Lis(v) => {
+                    if acyclic.contains(&v) {
+                        continue;
+                    }
                     if !visited.insert(v) {
                         return false;
                     }
@@ -437,11 +442,14 @@ impl Machine {
                     pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
                 }
                 Cell::Str(v) => {
+                    if acyclic.contains(&v) {
+                        continue;
+                    }
                     if !visited.insert(v) {
                         return false;
                     }
-                    let &Pi(_, arity) = match self.heap[v] {
-                        Cell::Fn(ref pi) => pi,
+                    let arity = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi.arity(),
                         _ => unreachable!(),
                     };
                     stack.push((arity, v));
