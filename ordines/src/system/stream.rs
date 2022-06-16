@@ -4,15 +4,15 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers};
 use crossterm::terminal;
 use prolog::ops::{Priority, Specifier};
 use prolog::stream::{self, EndOfStream, EofAction};
-use prolog::{self, lexer, Atom, Constant, Num, Number, Stream, Term};
+use prolog::{self, Atom, Constant, Num, Number, Stream, Term};
 
 use crate::machine::{Addr, Cell, Machine};
 use crate::predicate::Pi;
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::io;
-use std::io::Write;
+use std::fmt::Write as _;
+use std::io::{self, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
@@ -141,7 +141,7 @@ impl Machine {
             (Stream::is_append, "append"),
         ];
         let emptylist = Constant::Atom(Atom::from("[]"));
-        let mut list = Cell::Con(emptylist.clone());
+        let mut list = Cell::Con(emptylist);
         for (test, mode) in test_modes.iter().rev() {
             if test(&stream) {
                 let h = self.h;
@@ -769,6 +769,8 @@ impl Machine {
     }
 
     pub(super) fn read_from_stream(&mut self) -> Result<(), Cell> {
+        use prolog::lexer;
+
         let pi = Pi(Atom::from("$read_from_stream"), 5);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
@@ -879,7 +881,7 @@ impl Machine {
         let pi = Cell::Fn(Pi(Atom::from("="), 2));
         for v in vs.iter().rev() {
             let (atom, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
-                Some((atom, v)) => (atom.clone(), v),
+                Some((name, v)) => (Atom::from(&**name), v),
                 None => continue,
             };
             // PutStructure
@@ -916,7 +918,7 @@ impl Machine {
         // let pi = Cell::Fn(Pi(Atom::from("="), 2));
         for v in vs.iter().rev() {
             let (atom, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
-                Some((atom, v)) => ((*atom).clone(), (*v).clone()),
+                Some((name, v)) => (Atom::from(&***name), (*v).clone()),
                 None => continue,
             };
             let h = self.h;
@@ -931,7 +933,7 @@ impl Machine {
             cells.push(cell);
         }
 
-        let mut list = Cell::Con(emptylist.clone());
+        let mut list = Cell::Con(emptylist);
         for cell in cells {
             let h = self.h;
             self.heap.push(cell);
@@ -1082,6 +1084,7 @@ impl Machine {
         quote: bool,
         a: Addr,
     ) {
+        let acyclic = self.term_acyclic(a);
         let mut visited = HashMap::new();
         let mut stack = Vec::new();
         let mut pdl = vec![a];
@@ -1124,15 +1127,14 @@ impl Machine {
                     }
                 },
                 Cell::Lis(v) => {
-                    let choice = if visited.contains_key(&a)
-                        || visited
-                            .keys()
-                            .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                    let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
+                    let choice = if !acyclic
+                        && !self.term_acyclic(a)
+                        && (visited.contains_key(&a)
+                            || visited.keys().any(|&a0| eq(a0, a)))
                     {
                         // TODO: Investigate this leap of faith.
-                        refs.iter().find(|&&(a0, _)| {
-                            self.term_cmp(a0, a) == Ordering::Equal
-                        })
+                        refs.iter().find(|&&(a0, _)| eq(a0, a))
                     } else {
                         None
                     };
@@ -1151,15 +1153,14 @@ impl Machine {
                     }
                 }
                 Cell::Str(v) => {
-                    let choice = if visited.contains_key(&a)
-                        || visited
-                            .keys()
-                            .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                    let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
+                    let choice = if !acyclic
+                        && !self.term_acyclic(a)
+                        && (visited.contains_key(&a)
+                            || visited.keys().any(|&a0| eq(a0, a)))
                     {
                         // TODO: Investigate this leap of faith.
-                        refs.iter().find(|&&(a0, _)| {
-                            self.term_cmp(a0, a) == Ordering::Equal
-                        })
+                        refs.iter().find(|&&(a0, _)| eq(a0, a))
                     } else {
                         None
                     };
@@ -1263,6 +1264,7 @@ impl Machine {
                 }
             }
         };
+        let acyclic = self.term_acyclic(a);
         let a = self.deref(a);
         match *self.store(a) {
             Cell::Ref(a) => {
@@ -1323,15 +1325,13 @@ impl Machine {
                 }
             },
             Cell::Lis(v) => {
-                let choice = if visited.contains_key(&a)
-                    || visited
-                        .keys()
-                        .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
+                let choice = if !acyclic
+                    && (visited.contains_key(&a)
+                        || visited.keys().any(|&a0| eq(a0, a)))
                 {
                     // TODO: Investigate this leap of faith.
-                    refs.iter().find(|&&(a0, _)| {
-                        self.term_cmp(a0, a) == Ordering::Equal
-                    })
+                    refs.iter().find(|&&(a0, _)| eq(a0, a))
                 } else {
                     None
                 };
@@ -1347,9 +1347,7 @@ impl Machine {
                         let mut a = a;
                         loop {
                             if visited2.contains(&a)
-                                || visited2.iter().any(|&a0| {
-                                    self.term_cmp(a0, a) == Ordering::Equal
-                                })
+                                || visited2.iter().any(|&a0| eq(a0, a))
                             {
                                 la = a;
                                 break;
@@ -1367,9 +1365,7 @@ impl Machine {
                                 }
                             };
                             if visited.contains_key(&a)
-                                || visited.keys().any(|&a0| {
-                                    self.term_cmp(a0, a) == Ordering::Equal
-                                })
+                                || visited.keys().any(|&a0| eq(a0, a))
                             {
                                 la = a;
                                 break;
@@ -1417,10 +1413,8 @@ impl Machine {
                                         '\n' => s.push_str("\\n"),
                                         '\x0b' => s.push_str("\\v"),
                                         c if !prolog::lexer::prolog_char(c) => {
-                                            s.push_str(&format!(
-                                                "\\x{:x}\\",
-                                                c as u32
-                                            ));
+                                            write!(s, "\\x{:x}\\", c as u32)
+                                                .unwrap();
                                         }
                                         '"' => s.push_str("\"\""),
                                         '\\' => s.push_str("\\\\"),
@@ -1625,10 +1619,10 @@ impl Machine {
                 }
             }
             Cell::Str(v) => {
-                let choice = if visited.contains_key(&a)
-                    || visited
-                        .keys()
-                        .any(|&a0| self.term_cmp(a0, a) == Ordering::Equal)
+                let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
+                let choice = if !acyclic
+                    && (visited.contains_key(&a)
+                        || visited.keys().any(|&a0| eq(a0, a)))
                 {
                     // TODO: Investigate this leap of faith.
                     refs.iter().find(|&&(a0, _)| {
@@ -1662,7 +1656,7 @@ impl Machine {
                     };
                     let fmt = if let Some(&(s, p)) = ops.first() {
                         let (atom, quoted) = if quote && &*atom != "," {
-                            quoted(atom.clone())
+                            quoted(atom)
                         } else {
                             (atom, false)
                         };
@@ -1912,11 +1906,8 @@ impl Machine {
                         let _ = write!(stream, "}}");
                         String::from("}")
                     } else {
-                        let (atom, quoted) = if quote {
-                            quoted(atom.clone())
-                        } else {
-                            (atom, quote)
-                        };
+                        let (atom, quoted) =
+                            if quote { quoted(atom) } else { (atom, quote) };
                         if quoted {
                             let s = sep(&last, "'");
                             let _ = write!(stream, "{}'{}'(", s, atom);
@@ -1978,7 +1969,7 @@ fn quoted(atom: Atom) -> (Atom, bool) {
                 '\n' => s.push_str("\\n"),
                 '\x0b' => s.push_str("\\v"),
                 c if !prolog::lexer::prolog_char(c) => {
-                    s.push_str(&format!("\\x{:x}\\", c as u32));
+                    write!(s, "\\x{:x}\\", c as u32).unwrap();
                 }
                 '\'' => s.push_str("''"),
                 '\\' => s.push_str("\\\\"),
