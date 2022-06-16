@@ -79,8 +79,7 @@ impl Machine {
     pub(crate) fn call(&mut self, mut pi: Pi) {
         #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
         if self.interrupt.load(AtomicOrdering::SeqCst) {
-            let repl_pi = Pi(Atom::from("repl"), 0);
-            let cell = self.interruption_error(repl_pi);
+            let cell = self.interruption_error(pi);
             self.registers[0] = cell;
             pi = Pi(Atom::from("throw"), 1);
         }
@@ -458,12 +457,14 @@ impl Machine {
                             }
                             Cell::Con(Constant::Atom(atom)) => {
                                 if &**atom == "." && arity == 2 {
-                                    // SetValue
+                                    // SetVoid
                                     let h = self.h;
-                                    self.heap.push(Cell::Ref(Addr::Heap(h)));
-                                    self.heap
-                                        .push(Cell::Ref(Addr::Heap(h + 1)));
-                                    self.h += 2;
+                                    self.heap.extend(
+                                        (0..arity).map(|i| {
+                                            Cell::Ref(Addr::Heap(h + i))
+                                        }),
+                                    );
+                                    self.h += arity;
 
                                     // PutList
                                     self.registers[3] = Cell::Lis(h);
@@ -538,27 +539,30 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
-                        let mut a = match *self.store(a1) {
+                        let a = match *self.store(a1) {
                             Cell::Lis(a) => a,
                             _ => unreachable!(),
                         };
                         let addr = self.deref(Addr::Heap(a));
-                        let mut addrs = Vec::new();
-                        loop {
-                            let addr = self.deref(Addr::Heap(a + 1));
-                            a = match *self.store(addr) {
-                                Cell::Lis(a) => {
-                                    addrs.push(self.deref(Addr::Heap(a)));
-                                    a
+                        let addrs = {
+                            let mut a = self.deref(Addr::Heap(a + 1));
+                            let mut addrs = Vec::new();
+                            loop {
+                                match *self.store(a) {
+                                    Cell::Con(Constant::Atom(ref s))
+                                        if &**s == "[]" =>
+                                    {
+                                        break
+                                    }
+                                    Cell::Lis(v) => {
+                                        addrs.push(self.deref(Addr::Heap(v)));
+                                        a = self.deref(Addr::Heap(v + 1))
+                                    }
+                                    _ => unreachable!(),
                                 }
-                                Cell::Con(Constant::Atom(ref atom))
-                                    if &**atom == "[]" =>
-                                {
-                                    break
-                                }
-                                _ => unreachable!(),
-                            };
-                        }
+                            }
+                            addrs
+                        };
                         let arity = addrs.len();
                         let h = self.h;
                         match self.store(addr) {
@@ -665,41 +669,35 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
-                        let a = match *self.store(a1) {
-                            Cell::Con(Constant::Atom(ref atom))
-                                if &**atom == "[]" =>
-                            {
-                                None
-                            }
-                            Cell::Lis(a) => Some(a),
-                            _ => unreachable!(),
-                        };
-                        let mut atom = String::new();
-                        if let Some(mut a) = a {
+                        let addrs = {
+                            let mut a = a1;
+                            let mut addrs = Vec::new();
                             loop {
-                                let addr = self.deref(Addr::Heap(a));
-                                match *self.store(addr) {
-                                    Cell::Con(Constant::Atom(ref a)) => {
-                                        if a.chars().count() != 1 {
-                                            unreachable!()
-                                        }
-                                        atom.push_str(&**a)
-                                    }
-                                    _ => unreachable!(),
-                                }
-                                let addr = self.deref(Addr::Heap(a + 1));
-                                a = match *self.store(addr) {
-                                    Cell::Lis(a) => a,
-                                    Cell::Con(Constant::Atom(ref atom))
-                                        if &**atom == "[]" =>
+                                match *self.store(a) {
+                                    Cell::Con(Constant::Atom(ref s))
+                                        if &**s == "[]" =>
                                     {
                                         break
                                     }
+                                    Cell::Lis(v) => {
+                                        addrs.push(self.deref(Addr::Heap(v)));
+                                        a = self.deref(Addr::Heap(v + 1))
+                                    }
                                     _ => unreachable!(),
-                                };
+                                }
                             }
-                        }
-
+                            addrs
+                        };
+                        let atom: String = addrs
+                            .into_iter()
+                            .map(|a| match self.store(a) {
+                                Cell::Con(Constant::Atom(s)) => {
+                                    assert!(s.chars().count() == 1);
+                                    &**s
+                                }
+                                _ => unreachable!(),
+                            })
+                            .collect();
                         let atom = Atom::from(atom);
                         let constant = Constant::Atom(atom);
 
@@ -764,7 +762,9 @@ impl Machine {
                             '\n' => s.push_str("\\n"),
                             '\x0b' => s.push_str("\\v"),
                             c if !prolog::lexer::prolog_char(c) => {
-                                s.push_str(&format!("\\x{:x}\\", c as u32));
+                                use std::fmt::Write;
+
+                                write!(s, "\\x{:x}\\", c as u32).unwrap();
                             }
                             '\'' => s.push_str("''"),
                             '\\' => s.push_str("\\\\"),
@@ -988,7 +988,7 @@ impl Machine {
                             let mut lexer = prolog::Lexer::new(&mut stream);
                             match lexer.token() {
                                 Ok(Token::Number(n)) if lexer.eof() => {
-                                    Constant::Number(Num::from(n))
+                                    Constant::Number(n)
                                 }
                                 Ok(Token::Atom(s)) if &*s == "-" => match lexer
                                     .token()
