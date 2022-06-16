@@ -1310,7 +1310,13 @@ impl Machine {
                         continue;
                     }
                 }
-                /* Redundant with `$write_atomic`.
+                ("$put_byte", 2) => {
+                    if let Err(cell) = self.put_byte() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 ("$put_char", 2) => {
                     if let Err(cell) = self.put_char() {
                         self.registers[0] = cell;
@@ -1318,7 +1324,6 @@ impl Machine {
                         continue;
                     }
                 }
-                // */
                 ("$flush_stream", 1) => {
                     if let Err(cell) = self.flush_stream() {
                         self.registers[0] = cell;

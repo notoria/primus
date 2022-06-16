@@ -412,6 +412,12 @@ nl :-
 flush_stream(S) :-
     '$flush_stream'(S).
 
+put_byte(S, B) :-
+    '$put_byte'(S, B).
+
+put_char(S, C) :-
+    '$put_char'(S, C).
+
 get_byte(S, B) :-
     % '$get_n_bytes'(S, 1, [B], []).
     '$get_byte'(S, B).

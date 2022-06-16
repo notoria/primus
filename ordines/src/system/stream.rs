@@ -948,13 +948,35 @@ impl Machine {
         Ok(())
     }
 
-    /*
+    pub(super) fn put_byte(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("put_byte"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let byte = match self.store(a1) {
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => n.to_u8().unwrap(),
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = Some(stream::Type::Binary);
+            self.stream_get(a0, mode, ty, pi)?
+        };
+        stream.write_all(&[byte]).unwrap();
+        Ok(())
+    }
+
     pub(super) fn put_char(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$put_char"), 2);
+        let pi = Pi(Atom::from("put_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let atom = match self.store(a1) {
-            Cell::Con(Constant::Atom(atom)) => atom.clone(),
+            Cell::Con(Constant::Atom(atom)) => {
+                assert!(atom.chars().count() == 1);
+                atom.clone()
+            }
             _ => unreachable!(),
         };
         let (mut stream, _) = {
@@ -965,7 +987,6 @@ impl Machine {
         stream.write_all(atom.as_bytes()).unwrap();
         Ok(())
     }
-    // */
 
     pub(super) fn flush_stream(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("$flush_stream"), 2);
