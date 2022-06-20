@@ -14,7 +14,7 @@ use std::cmp::Ordering;
 use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl Machine {
-    pub(super) fn meta_call(&mut self, mut pi: Pi) -> Result<Pi, (Pi, Cell)> {
+    pub(super) fn meta_call(&mut self, mut pi: Pi) -> Result<Pi, Cell> {
         // Meta-predicates `call/N` and `$exec/N`.
         loop {
             match pi.pair() {
@@ -26,7 +26,12 @@ impl Machine {
             let a = self.deref(Addr::Reg(0));
             let cell = self.store(a).clone();
             let (atom, arity) = match cell {
+                Cell::Ref(_) => return Err(self.instantiation_error(pi)),
                 Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
+                culprit @ Cell::Con(_) => {
+                    let ty = Constant::Atom(Atom::from("callable"));
+                    return Err(self.type_error(ty, culprit, pi));
+                }
                 Cell::Lis(_) => (Atom::from("."), 2),
                 Cell::Str(a) => {
                     // let Pi(atom, &arity) = self.heap[a].functor().unwrap();
@@ -38,12 +43,11 @@ impl Machine {
                         unreachable!()
                     }
                 }
-                cell => return Err((pi, cell)),
+                Cell::Fn(_) => unreachable!(),
             };
             if arity + n > self.registers.len() {
                 let flag = Constant::Atom(Atom::from("max_arity"));
-                let cell = self.representation_error(flag, pi.clone());
-                return Err((pi, cell));
+                return Err(self.representation_error(flag, pi.clone()));
             }
             if n > 0 {
                 if arity == 0 {
@@ -68,8 +72,7 @@ impl Machine {
                     self.registers[..arity]
                         .clone_from_slice(&self.heap[a + 1..][..arity]);
                 }
-                // This should be unreachable.
-                cell => return Err((pi, cell)),
+                _ => unreachable!(),
             }
             pi = Pi(atom, arity + n);
         }
@@ -175,18 +178,10 @@ impl Machine {
                 }
                 // Control.
                 ("fail" | "false", 0) => self.fail = true,
-                ("call", arity) | ("$exec", arity) if arity > 0 => {
+                ("call" | "$exec", arity) if arity > 0 => {
                     pi = match self.meta_call(pi) {
                         Ok(pi) => pi,
-                        Err((pi, cell)) => {
-                            let cell = match cell {
-                                Cell::Ref(_) => self.instantiation_error(pi),
-                                culprit => {
-                                    let ty =
-                                        Constant::Atom(Atom::from("callable"));
-                                    self.type_error(ty, culprit, pi)
-                                }
-                            };
+                        Err(cell) => {
                             self.registers[0] = cell;
                             Pi(Atom::from("throw"), 1)
                         }
