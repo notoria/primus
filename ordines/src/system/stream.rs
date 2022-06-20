@@ -516,6 +516,122 @@ impl Machine {
         }
     }
 
+    pub(super) fn get_byte(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("get_byte"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Binary);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    let num = Num::from(Number::from(-1));
+                    let constant = Constant::Number(num);
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let b = stream.next_byte();
+        stream.update_end_of_stream();
+        match b {
+            Some(Ok(b)) => {
+                let b: usize = b.try_into().unwrap();
+                let num = Num::from(Number::from(b));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            Some(Err(e)) => panic!("get_byte: {:?}", e),
+            None => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn get_char(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("get_char"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            self.stream_get(a0, mode, ty, pi.clone())?
+        };
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    let constant = Constant::Atom(Atom::from("end_of_file"));
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let c = stream.next_char();
+        stream.update_end_of_stream();
+        match c {
+            Some(Ok(c)) => {
+                let constant = Constant::Atom(Atom::from(String::from(c)));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            Some(Err(e)) => panic!("get_char: {:?}", e),
+            None => {
+                // TODO: Is this the right way?
+                stream.set_end_of_stream(EndOfStream::Past);
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn get_single_char(&mut self) -> Result<(), Cell> {
         let pi = Pi(Atom::from("get_single_char"), 2);
         let a0 = self.deref(Addr::Reg(0));
@@ -538,8 +654,7 @@ impl Machine {
                     let operation = Constant::Atom(Atom::from("input"));
                     let ty = Constant::Atom(Atom::from("past_end_of_stream"));
                     let term = self.store(a0).clone();
-                    let err = self.permission_error(operation, ty, term, pi);
-                    return Err(err);
+                    return Err(self.permission_error(operation, ty, term, pi));
                 }
                 EofAction::EofCode => {
                     let constant = Constant::Atom(Atom::from("end_of_file"));
@@ -650,124 +765,6 @@ impl Machine {
         Ok(())
     }
 
-    pub(super) fn get_char(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("get_char"), 2);
-        let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) = {
-            let mode = Some(Mode::Read);
-            let ty = Some(stream::Type::Text);
-            self.stream_get(a0, mode, ty, pi.clone())?
-        };
-        match stream.end_of_stream() {
-            EndOfStream::Not => (),
-            EndOfStream::At => {
-                stream.set_end_of_stream(EndOfStream::Past);
-                let constant = Constant::Atom(Atom::from("end_of_file"));
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-                return Ok(());
-            }
-            EndOfStream::Past => match stream.eof_action() {
-                EofAction::Error => {
-                    let operation = Constant::Atom(Atom::from("input"));
-                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
-                    let term = self.store(a0).clone();
-                    let err = self.permission_error(operation, ty, term, pi);
-                    return Err(err);
-                }
-                EofAction::EofCode => {
-                    let constant = Constant::Atom(Atom::from("end_of_file"));
-                    self.registers[2] = Cell::Con(constant);
-                    self.unify(Addr::Reg(1), Addr::Reg(2));
-                    return Ok(());
-                }
-                EofAction::Reset => {
-                    // FIXME: Handle the `Err`or.
-                    let _ = stream.reset();
-                }
-            },
-        }
-        let c = stream.next_char();
-        stream.update_end_of_stream();
-        match c {
-            Some(Ok(c)) => {
-                let constant = Constant::Atom(Atom::from(String::from(c)));
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-            }
-            Some(Err(e)) => panic!("get_char: {:?}", e),
-            None => {
-                // TODO: Is this the right way?
-                stream.set_end_of_stream(EndOfStream::Past);
-                let constant = Constant::Atom(Atom::from("end_of_file"));
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-            }
-        }
-        Ok(())
-    }
-
-    pub(super) fn get_byte(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("get_byte"), 2);
-        let a0 = self.deref(Addr::Reg(0));
-        let (mut stream, _) = {
-            let mode = Some(Mode::Read);
-            let ty = Some(stream::Type::Binary);
-            self.stream_get(a0, mode, ty, pi.clone())?
-        };
-        match stream.end_of_stream() {
-            EndOfStream::Not => (),
-            EndOfStream::At => {
-                stream.set_end_of_stream(EndOfStream::Past);
-                let num = Num::from(Number::from(-1));
-                let constant = Constant::Number(num);
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-                return Ok(());
-            }
-            EndOfStream::Past => match stream.eof_action() {
-                EofAction::Error => {
-                    let operation = Constant::Atom(Atom::from("input"));
-                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
-                    let term = self.store(a0).clone();
-                    let err = self.permission_error(operation, ty, term, pi);
-                    return Err(err);
-                }
-                EofAction::EofCode => {
-                    let num = Num::from(Number::from(-1));
-                    let constant = Constant::Number(num);
-                    self.registers[2] = Cell::Con(constant);
-                    self.unify(Addr::Reg(1), Addr::Reg(2));
-                    return Ok(());
-                }
-                EofAction::Reset => {
-                    // FIXME: Handle the `Err`or.
-                    let _ = stream.reset();
-                }
-            },
-        }
-        let b = stream.next_byte();
-        stream.update_end_of_stream();
-        match b {
-            Some(Ok(b)) => {
-                let b: usize = b.try_into().unwrap();
-                let num = Num::from(Number::from(b));
-                let constant = Constant::Number(num);
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-            }
-            Some(Err(e)) => panic!("get_byte: {:?}", e),
-            None => {
-                stream.set_end_of_stream(EndOfStream::Past);
-                let num = Num::from(Number::from(-1));
-                let constant = Constant::Number(num);
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-            }
-        }
-        Ok(())
-    }
-
     pub(super) fn read_from_stream(&mut self) -> Result<(), Cell> {
         use prolog::lexer;
 
@@ -790,8 +787,7 @@ impl Machine {
                     let operation = Constant::Atom(Atom::from("input"));
                     let ty = Constant::Atom(Atom::from("past_end_of_stream"));
                     let term = self.store(a0).clone();
-                    let err = self.permission_error(operation, ty, term, pi);
-                    return Err(err);
+                    return Err(self.permission_error(operation, ty, term, pi));
                 }
                 EofAction::EofCode => {
                     let constant = Constant::Atom(Atom::from("end_of_file"));

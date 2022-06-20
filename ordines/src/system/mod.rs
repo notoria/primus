@@ -1261,6 +1261,13 @@ impl Machine {
                 }
                 // ("$stream_reposition", 2) => self.stream_reposition(),
                 // ("$stream_position", 2) => self.stream_position(),
+                ("$get_byte", 2) => {
+                    if let Err(cell) = self.get_byte() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 ("$get_char", 2) => {
                     if let Err(cell) = self.get_char() {
                         self.registers[0] = cell;
@@ -1270,13 +1277,6 @@ impl Machine {
                 }
                 ("$get_single_char", 2) => {
                     if let Err(cell) = self.get_single_char() {
-                        self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
-                        continue;
-                    }
-                }
-                ("$get_byte", 2) => {
-                    if let Err(cell) = self.get_byte() {
                         self.registers[0] = cell;
                         pi = Pi(Atom::from("throw"), 1);
                         continue;
