@@ -777,8 +777,7 @@ impl BufRead for Buffer4 {
 }
 
 use std::io::IoSliceMut;
-use std::lazy::SyncOnceCell;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub struct StdinLock<'a> {
     inner: MutexGuard<'a, Buffer4>,
@@ -924,7 +923,7 @@ impl Read for Stdin {
 
 // TODO: Try `parking_lot`.
 pub fn stdin() -> Stdin {
-    static INSTANCE: SyncOnceCell<Mutex<Buffer4>> = SyncOnceCell::new();
+    static INSTANCE: OnceLock<Mutex<Buffer4>> = OnceLock::new();
     let inner = INSTANCE.get_or_init(|| Mutex::new(Buffer4::new()));
     Stdin { inner }
 }
