@@ -1319,7 +1319,11 @@ impl Machine {
                         (atom.clone(), quote)
                     };
                     let last = if is_op {
-                        let _ = write!(stream, "(");
+                        let s = match operand_of {
+                            Some(Specifier::FX | Specifier::FY) => " ",
+                            _ => "",
+                        };
+                        let _ = write!(stream, "{}(", s);
                         String::from("(")
                     } else {
                         last
