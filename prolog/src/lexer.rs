@@ -159,11 +159,10 @@ impl<'read> Lexer<'read> {
             }
         }
         let token = match (c, peek) {
-            (c, Some(ch)) if end_char(c) && layout_char(ch) => {
-                let _ = self.next_char();
-                Token::End
-            }
-            (c, Some(ch)) if end_char(c) && end_line_comment_char(ch) => {
+            (c, Some(ch))
+                if end_char(c)
+                    && (layout_char(ch) || end_line_comment_char(ch)) =>
+            {
                 Token::End
             }
             (c, None) if end_char(c) => Token::End,

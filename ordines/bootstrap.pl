@@ -863,7 +863,7 @@ decision(_, C) :-
     '$write_atomic'(user_output, '\n;\n'),
     '$flush_stream'(user_output).
 decision(_, C) :-
-    element(['\n', ., end_of_file], C), !,
+    element(['.', end_of_file], C), !,
     '$write_atomic'(user_output, '\n;  ... .\n'),
     '$flush_stream'(user_output),
     false.
