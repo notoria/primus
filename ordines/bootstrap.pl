@@ -98,7 +98,7 @@ unwind_stack :-
 % It must be considered undefined behaviour if the error isn't caught.
 % In this implementation, only failure happens.
 throw(Ball) :-
-    var(Ball), !,
+    var(Ball),
     throw(error(instantiation_error, throw/1)).
 throw(Ball) :-
     '$ball'(Ball),
@@ -350,6 +350,7 @@ open_stream_from_chars(Cs, Modes, Options0, Stream) :-
     element(Options, reposition(R)),
     element(Options, eof_action(EoS)),
     element(Options, alias(A)), !,
+    % '$open_stream_from_chars'(Cs, Modes, T, R, EoS, A, Stream).
     catch(
         '$open_stream_from_chars'(Cs, Modes, T, R, EoS, A, Stream),
         error(E, _),
@@ -366,6 +367,7 @@ open_stream_from_file(Path, Modes, Options0, Stream) :-
     element(Options, reposition(R)),
     element(Options, eof_action(EoS)),
     element(Options, alias(A)), !,
+    % '$open_stream_from_file'(Path, Modes, T, R, EoS, A, Stream).
     catch(
         '$open_stream_from_file'(Path, Modes, T, R, EoS, A, Stream),
         error(E, _),
@@ -375,6 +377,7 @@ open_stream_from_file(Path, Modes, Options0, Stream) :-
 close_stream(Stream, Options0) :-
     reverse([force(false)|Options0], Options),
     element(Options, force(Force)), !,
+    % '$close_stream'(Stream, Force).
     catch(
         '$close_stream'(Stream, Force),
         error(E, _),
@@ -394,11 +397,18 @@ write_to_stream(Stream, Options0, Term) :-
         '$term_cycles'(VNs0+Term, Cs),
         extend_variable_list(fabricated, Vs, VNs0, VNs1),
         extend_variable_list(numeric, Cs, VNs1, VNs), !,
+    % '$write_to_stream'(Stream, VNs, Q, I, Term).
     catch(
         '$write_to_stream'(Stream, VNs, Q, I, Term),
         error(E, _),
         throw(error(E, write_to_stream/3))
     ).
+
+put_byte(Stream, Byte) :-
+    '$put_byte'(Stream, Byte).
+
+put_char(Stream, Char) :-
+    '$put_char'(Stream, Char).
 
 write(A) :-
     '$write_atomic'(user_output, A).
@@ -409,25 +419,20 @@ writeq(A) :-
 nl :-
     '$write_atomic'(user_output, '\n').
 
-flush_stream(S) :-
-    '$flush_stream'(S).
+nl(Stream) :-
+    '$write_atomic'(Stream, '\n').
 
-put_byte(S, B) :-
-    '$put_byte'(S, B).
+flush_stream(Stream) :-
+    '$flush_stream'(Stream).
 
-put_char(S, C) :-
-    '$put_char'(S, C).
+get_byte(Stream, Byte) :-
+    '$get_byte'(Stream, Byte).
 
-get_byte(S, B) :-
-    % '$get_n_bytes'(S, 1, [B], []).
-    '$get_byte'(S, B).
+get_char(Stream, Char) :-
+    '$get_char'(Stream, Char).
 
-get_char(S, C) :-
-    % '$get_n_chars'(S, 1, [C], []).
-    '$get_char'(S, C).
-
-get_single_char(S, C) :-
-    '$get_single_char'(S, C).
+get_single_char(Stream, Char) :-
+    '$get_single_char'(Stream, Char).
 
 read_from_stream(Stream, Options0, Term) :-
     reverse(
@@ -437,6 +442,7 @@ read_from_stream(Stream, Options0, Term) :-
     element(Options, variables(Vs)),
     element(Options, variable_names(VNs)),
     element(Options, singletons(Ss)), !,
+    % '$read_from_stream'(Stream, Term, Vs, VNs, Ss).
     catch(
         '$read_from_stream'(Stream, Term, Vs, VNs, Ss),
         error(E, _),
@@ -873,14 +879,14 @@ decision(State, _) :-
 
 
 repl_error(E) :-
-    '$write_atomic'(user_output, 'caught: '),
-    '$flush_stream'(user_output),
     '$term_variables'(E, Vs),
     '$term_cycles'(E, Ds),
     extend_variable_list(fabricated, Vs, [], VNs0),
     extend_variable_list(numeric, Ds, [], VNs1),
     append(VNs0, VNs1, VNs),
     write_term_to_chars0(E, [variable_names(VNs)], Cs),
+    '$write_atomic'(user_output, 'caught: '),
+    '$flush_stream'(user_output),
     map('$write_atomic'(user_output), Cs), nl,
     '$flush_stream'(user_output).
 
