@@ -216,7 +216,11 @@ impl<'read> Lexer<'read> {
                             }
                             c if double_quote_char(c) => c0 = c,
                             c if back_quote_char(c) => c0 = c,
-                            c => return Err(Error::UnexpectedChar(c)),
+                            c => {
+                                c0 = 0 as char;
+                                self.stack.push(c);
+                                self.stack.push('\'');
+                            }
                         }
                     }
                     break;
