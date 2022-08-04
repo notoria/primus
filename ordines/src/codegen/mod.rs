@@ -1199,71 +1199,79 @@ fn local_instr<I>(
 where
     I: Iterator<Item = Wir>,
 {
-    iter.map(|instr| match instr {
-        Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => match r {
-            Ku::Known(Rg::Y(_)) => {
-                locality.insert(r.clone(), Storage::Stack);
-                Wir::Put(Ha::Variable(r), a)
-            }
-            _ => {
-                locality.insert(r.clone(), Storage::Heap);
-                Wir::Put(Ha::Variable(r), a)
-            }
-        },
-        Wir::Put(Ha::Variable(r @ Ku::Known(Rg::Y(n))), a)
-            if !yss.iter().any(|ys| ys.contains(&n)) =>
-        {
-            match locality.get_mut(&r).unwrap() {
-                s @ Storage::Stack => {
-                    *s = Storage::Heap;
-                    Wir::Put(Ha::Unsafe(Rg::Y(n)), a)
+    let wcode = iter
+        .map(|instr| match instr {
+            Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => {
+                match r {
+                    Ku::Known(Rg::Y(_)) => {
+                        locality.insert(r.clone(), Storage::Stack);
+                        Wir::Put(Ha::Variable(r), a)
+                    }
+                    _ => {
+                        locality.insert(r.clone(), Storage::Heap);
+                        Wir::Put(Ha::Variable(r), a)
+                    }
                 }
-                _ => Wir::Put(Ha::Value(r), a),
             }
-        }
-        Wir::Put(Ha::Variable(r), a) => Wir::Put(Ha::Value(r), a),
-        instr @ Wir::Put(..) => instr,
-        Wir::Get(Ha::Variable(r), a) if !locality.contains_key(&r) => {
-            locality.insert(r.clone(), Storage::Stack);
-            Wir::Get(Ha::Variable(r), a)
-        }
-        Wir::Get(Ha::Variable(r), a) => Wir::Get(Ha::Value(r), a),
-        instr @ Wir::Get(..) => instr,
-        Wir::Set(Ar::Variable(r)) if !locality.contains_key(&r) => {
-            locality.insert(r.clone(), Storage::Heap);
-            Wir::Set(Ar::Variable(r))
-        }
-        Wir::Set(Ar::Variable(r)) => match locality[&r] {
-            Storage::Stack => {
+            Wir::Put(Ha::Variable(r @ Ku::Known(Rg::Y(n))), a)
+                if !yss.iter().any(|ys| ys.contains(&n)) =>
+            {
+                match locality.get_mut(&r).unwrap() {
+                    s @ Storage::Stack => {
+                        *s = Storage::Heap;
+                        Wir::Put(Ha::Unsafe(Rg::Y(n)), a)
+                    }
+                    _ => Wir::Put(Ha::Value(r), a),
+                }
+            }
+            Wir::Put(Ha::Variable(r), a) => Wir::Put(Ha::Value(r), a),
+            instr @ Wir::Put(..) => instr,
+            Wir::Get(Ha::Variable(r), a) if !locality.contains_key(&r) => {
+                locality.insert(r.clone(), Storage::Stack);
+                Wir::Get(Ha::Variable(r), a)
+            }
+            Wir::Get(Ha::Variable(r), a) => Wir::Get(Ha::Value(r), a),
+            instr @ Wir::Get(..) => instr,
+            Wir::Set(Ar::Variable(r)) if !locality.contains_key(&r) => {
                 locality.insert(r.clone(), Storage::Heap);
-                Wir::Set(Ar::Local(r))
+                Wir::Set(Ar::Variable(r))
             }
-            Storage::Heap => Wir::Set(Ar::Value(r)),
-        },
-        instr @ Wir::Set(Ar::Value(_)) => instr,
-        instr @ Wir::Set(Ar::Local(_)) => {
-            panic!("Unexpected local: {:?}", instr)
-        }
-        instr @ Wir::Set(Ar::Constant(_) | Ar::Void(_)) => instr,
-        instr @ Wir::Unify(Ar::Value(_) | Ar::Local(_)) => {
-            panic!("Unexpected local: {:?}", instr)
-        }
-        Wir::Unify(Ar::Variable(r)) if !locality.contains_key(&r) => {
-            locality.insert(r.clone(), Storage::Heap);
-            Wir::Unify(Ar::Variable(r))
-        }
-        Wir::Unify(Ar::Variable(r)) => match locality[&r] {
-            Storage::Stack => {
+            Wir::Set(Ar::Variable(r)) => match locality[&r] {
+                Storage::Stack => {
+                    locality.insert(r.clone(), Storage::Heap);
+                    Wir::Set(Ar::Local(r))
+                }
+                Storage::Heap => Wir::Set(Ar::Value(r)),
+            },
+            instr @ Wir::Set(Ar::Value(_)) => instr,
+            instr @ Wir::Set(Ar::Local(_)) => {
+                panic!("Unexpected local: {:?}", instr)
+            }
+            instr @ Wir::Set(Ar::Constant(_) | Ar::Void(_)) => instr,
+            instr @ Wir::Unify(Ar::Value(_) | Ar::Local(_)) => {
+                panic!("Unexpected local: {:?}", instr)
+            }
+            Wir::Unify(Ar::Variable(r)) if !locality.contains_key(&r) => {
                 locality.insert(r.clone(), Storage::Heap);
-                Wir::Unify(Ar::Local(r))
+                Wir::Unify(Ar::Variable(r))
             }
-            Storage::Heap => Wir::Unify(Ar::Value(r)),
-        },
-        instr @ Wir::Unify(Ar::Constant(_) | Ar::Void(_)) => instr,
-        instr @ Wir::Control(_) => instr,
-        instr @ Wir::Cut(_) => instr,
-    })
-    .collect()
+            Wir::Unify(Ar::Variable(r)) => match locality[&r] {
+                Storage::Stack => {
+                    locality.insert(r.clone(), Storage::Heap);
+                    Wir::Unify(Ar::Local(r))
+                }
+                Storage::Heap => Wir::Unify(Ar::Value(r)),
+            },
+            instr @ Wir::Unify(Ar::Constant(_) | Ar::Void(_)) => instr,
+            instr @ Wir::Control(_) => instr,
+            instr @ Wir::Cut(_) => instr,
+        })
+        .collect();
+    locality.retain(|ku, _| match ku {
+        Ku::Known(Rg::Y(_)) => true,
+        _ => false,
+    });
+    wcode
 }
 
 fn nop_instr(code: &mut Vec<Instr>) {
