@@ -107,7 +107,7 @@ impl TermIr {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Storage {
     Heap,
-    Stack,
+    Stack(bool), // Is argument?
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -1204,7 +1204,7 @@ where
             Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => {
                 match r {
                     Ku::Known(Rg::Y(_)) => {
-                        locality.insert(r.clone(), Storage::Stack);
+                        locality.insert(r.clone(), Storage::Stack(false));
                         Wir::Put(Ha::Variable(r), a)
                     }
                     _ => {
@@ -1217,7 +1217,7 @@ where
                 if !yss.iter().any(|ys| ys.contains(&n)) =>
             {
                 match locality.get_mut(&r).unwrap() {
-                    s @ Storage::Stack => {
+                    s @ Storage::Stack(false) => {
                         *s = Storage::Heap;
                         Wir::Put(Ha::Unsafe(Rg::Y(n)), a)
                     }
@@ -1227,7 +1227,7 @@ where
             Wir::Put(Ha::Variable(r), a) => Wir::Put(Ha::Value(r), a),
             instr @ Wir::Put(..) => instr,
             Wir::Get(Ha::Variable(r), a) if !locality.contains_key(&r) => {
-                locality.insert(r.clone(), Storage::Stack);
+                locality.insert(r.clone(), Storage::Stack(true));
                 Wir::Get(Ha::Variable(r), a)
             }
             Wir::Get(Ha::Variable(r), a) => Wir::Get(Ha::Value(r), a),
@@ -1237,7 +1237,7 @@ where
                 Wir::Set(Ar::Variable(r))
             }
             Wir::Set(Ar::Variable(r)) => match locality[&r] {
-                Storage::Stack => {
+                Storage::Stack(_) => {
                     locality.insert(r.clone(), Storage::Heap);
                     Wir::Set(Ar::Local(r))
                 }
@@ -1256,7 +1256,7 @@ where
                 Wir::Unify(Ar::Variable(r))
             }
             Wir::Unify(Ar::Variable(r)) => match locality[&r] {
-                Storage::Stack => {
+                Storage::Stack(_) => {
                     locality.insert(r.clone(), Storage::Heap);
                     Wir::Unify(Ar::Local(r))
                 }
