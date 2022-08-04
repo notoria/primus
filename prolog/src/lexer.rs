@@ -186,6 +186,7 @@ impl<'read> Lexer<'read> {
             (c, Some(ch)) if c == '0' && single_quote_char(ch) => {
                 let _ = self.next_char();
                 let c0;
+                // This shouldn't loop.
                 loop {
                     let c = match self.peek_char()? {
                         Some(c) => c,
@@ -374,6 +375,7 @@ impl<'read> Lexer<'read> {
         };
 
         let mut integer = true;
+        // This shouldn't loop.
         loop {
             let _ = decimal_digits(self, &mut num)?;
             match self.peek_char()? {
@@ -420,7 +422,7 @@ impl<'read> Lexer<'read> {
         if integer {
             let n: PInteger = num.parse().unwrap();
             let n = Number::from(n);
-            return Ok(Token::Number(Num::from(n)));
+            Ok(Token::Number(Num::from(n)))
         } else {
             let f = match num.parse::<f64>() {
                 Ok(f) if f.is_finite() => f,
@@ -551,9 +553,8 @@ impl<'read> Lexer<'read> {
                     Some(c) => return Err(Error::UnexpectedChar(c)),
                     None => return Err(Error::UnclosedSingleQuote),
                 },
-                _ => (),
+                c => return Err(Error::UnexpectedChar(c)),
             }
-            return Err(Error::UnexpectedChar(c));
         }
         Ok(Token::Atom(Atom::from(s)))
     }
@@ -640,9 +641,8 @@ impl<'read> Lexer<'read> {
                     Some(c) => return Err(Error::UnexpectedChar(c)),
                     None => return Err(Error::UnclosedDoubleQuote),
                 },
-                _ => (),
+                c => return Err(Error::UnexpectedChar(c)),
             }
-            return Err(Error::UnexpectedChar(c));
         }
         Ok(Token::DoubleQuotedList(s))
     }
@@ -688,9 +688,8 @@ impl<'read> Lexer<'read> {
                     Some(c) => return Err(Error::UnexpectedChar(c)),
                     None => return Err(Error::UnclosedDoubleQuote),
                 },
-                _ => (),
+                c => return Err(Error::UnexpectedChar(c)),
             }
-            return Err(Error::UnexpectedChar(c));
         }
         // Validated the string.
         Err(Error::BackQuotedString)
@@ -936,6 +935,7 @@ pub const fn meta_char(c: char) -> bool {
         || double_quote_char(c)
         || back_quote_char(c)
 }
+
 pub const fn backslash_char(c: char) -> bool {
     c == '\\'
 }

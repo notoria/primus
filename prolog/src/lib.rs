@@ -26,8 +26,8 @@ pub enum Error {
 impl Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::Lexer(e) => <&lexer::Error as Display>::fmt(&e, f),
-            Error::Parser(e) => <&parser::Error as Display>::fmt(&e, f),
+            Error::Lexer(e) => <lexer::Error as Display>::fmt(e, f),
+            Error::Parser(e) => <parser::Error as Display>::fmt(e, f),
         }
     }
 }

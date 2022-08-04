@@ -2,8 +2,7 @@ use prolog_number::Number;
 
 use crate::lexer::Token;
 use crate::ops::{Ops, Priority, Specifier};
-use crate::term::{Atom, Num};
-use crate::term::{Constant, Term};
+use crate::term::{Atom, Constant, Num, Term};
 
 use std::error;
 use std::fmt::{self, Debug, Display};
