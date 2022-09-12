@@ -351,6 +351,21 @@ impl Stream {
         }
     }
 
+    pub fn set_position(&mut self, pos: u64) -> io::Result<()> {
+        match &mut self.state.borrow_mut().inner {
+            raw::Stream::Cursor(cursor) => {
+                cursor.set_position(pos)
+                // let pos = SeekFrom::Start(0);
+                // cursor.seek(pos)
+            }
+            raw::Stream::File(file) => {
+                let _ = file.seek(SeekFrom::Start(pos))?;
+            }
+            _ => (),
+        }
+        Ok(())
+    }
+
     pub fn end_of_stream(&self) -> EndOfStream {
         self.state.borrow().eos
     }
@@ -399,24 +414,9 @@ impl Stream {
     }
 
     pub fn reset(&mut self) -> io::Result<()> {
-        match self.eof_action() {
-            EofAction::Reset => (),
-            _ => unreachable!(),
-        }
-        match &mut self.state.borrow_mut().inner {
-            raw::Stream::Cursor(cursor) => {
-                cursor.set_position(0);
-                // let pos = SeekFrom::Start(0);
-                // cursor.seek(pos),
-            }
-            raw::Stream::File(file) => {
-                let pos = SeekFrom::Start(0);
-                file.seek(pos)?;
-            }
-            raw::Stream::Stdin => (),
-            raw::Stream::Stdout => (),
-            raw::Stream::Stderr => (),
-        }
+        assert!(self.end_of_stream() == EndOfStream::Past);
+        assert!(self.eof_action() == EofAction::Reset);
+        self.set_position(0)?;
         self.update_end_of_stream();
         Ok(())
     }
