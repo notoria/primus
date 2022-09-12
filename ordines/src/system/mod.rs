@@ -1270,13 +1270,6 @@ impl Machine {
                         continue;
                     }
                 }
-                ("$get_single_char", 2) => {
-                    if let Err(cell) = self.get_single_char() {
-                        self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
-                        continue;
-                    }
-                }
                 ("$open_stream_from_chars", 7) => {
                     if let Err(cell) = self.open_stream_from_chars() {
                         self.registers[0] = cell;

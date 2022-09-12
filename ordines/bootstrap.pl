@@ -431,8 +431,6 @@ get_byte(Stream, Byte) :-
 get_char(Stream, Char) :-
     '$get_char'(Stream, Char).
 
-get_single_char(Stream, Char) :-
-    '$get_single_char'(Stream, Char).
 
 read_from_stream(Stream, Options0, Term) :-
     reverse(
@@ -846,7 +844,7 @@ read_input(State, _, _) :-
     '$write_atomic'(user_output, '\n;\n'),
     '$flush_stream'(user_output).
 read_input(State, Last, Cs) :-
-    catch('$get_single_char'(user_input, C), E, nl_throw(E)),
+    catch('$get_char'(user_input, C), E, nl_throw(E)),
     decision(State, C).
 
 nl_throw(E) :-
@@ -874,7 +872,7 @@ decision(_, C) :-
     '$flush_stream'(user_output),
     false.
 decision(State, _) :-
-    catch('$get_single_char'(user_input, C), E, nl_throw(E)),
+    catch('$get_char'(user_input, C), E, nl_throw(E)),
     decision(State, C).
 
 
