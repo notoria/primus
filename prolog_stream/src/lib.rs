@@ -651,19 +651,18 @@ impl Write for Stream {
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
 
 #[derive(Debug)]
-struct Buffer4 {
-    buf: [u8; 4], // Alternative `union { _u32: u32, _buf: [u8; 4] }`
+struct BufReader4<R> {
+    buf: [u8; 4],
     len: u8,
-    stdin: File,
+    inner: R,
 }
 
-impl Buffer4 {
-    fn new() -> Buffer4 {
-        Buffer4 {
+impl<R> BufReader4<R> {
+    fn new(inner: R) -> BufReader4<R> {
+        BufReader4 {
             buf: [0; 4],
             len: 0,
-            // TODO: Handle other systems.
-            stdin: File::open("/dev/stdin").unwrap(),
+            inner,
         }
     }
 
@@ -674,16 +673,25 @@ impl Buffer4 {
     fn capacity(&self) -> usize {
         self.buf.len()
     }
+}
 
+impl<R: Read> BufReader4<R> {
     fn next_byte(&mut self) -> Option<Result<u8, io::Error>> {
-        let option = self.peek_byte();
-        self._consume(1);
-        option
+        match self.peek_byte() {
+            Some(result) => {
+                self._consume(1);
+                Some(result)
+            }
+            None => None,
+        }
     }
 
     fn peek_byte(&mut self) -> Option<Result<u8, io::Error>> {
         match self.fill_buf() {
-            Ok(buffer) => buffer.first().cloned().map(Ok),
+            Ok(buffer) => match buffer.first().cloned() {
+                Some(b) => Some(Ok(b)),
+                None => None,
+            },
             Err(e) => Some(Err(e)),
         }
     }
@@ -703,6 +711,7 @@ impl Buffer4 {
     }
 
     fn peek_char(&mut self) -> Option<Result<char, io::Error>> {
+        let mut bytes = (&mut self.inner).bytes();
         loop {
             if self.len != 0 {
                 match str::from_utf8(&self.buf[..self.len as _]) {
@@ -716,7 +725,7 @@ impl Buffer4 {
             if self.len >= 4 {
                 break;
             }
-            match (&mut self.stdin).bytes().next() {
+            match bytes.next() {
                 Some(Ok(byte)) => {
                     self.buf[self.len as usize] = byte;
                     self.len += 1;
@@ -749,10 +758,10 @@ impl Buffer4 {
     }
 }
 
-impl Read for Buffer4 {
+impl<R: Read> Read for BufReader4<R> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.len == 0 && buf.len() >= 4 {
-            return self.stdin.read(buf);
+            return self.inner.read(buf);
         }
         let nread = {
             let mut rem = self.fill_buf()?;
@@ -763,10 +772,10 @@ impl Read for Buffer4 {
     }
 }
 
-impl BufRead for Buffer4 {
+impl<R: Read> BufRead for BufReader4<R> {
     fn fill_buf(&mut self) -> io::Result<&[u8]> {
         if self.len == 0 {
-            self.len = self.stdin.read(&mut self.buf)?.try_into().unwrap();
+            self.len = self.inner.read(&mut self.buf)?.try_into().unwrap();
         }
         Ok(&self.buf[..self.len as _])
     }
@@ -780,7 +789,7 @@ use std::io::IoSliceMut;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 pub struct StdinLock<'a> {
-    inner: MutexGuard<'a, Buffer4>,
+    inner: MutexGuard<'a, BufReader4<File>>,
 }
 
 impl fmt::Debug for StdinLock<'_> {
@@ -869,7 +878,7 @@ impl BufRead for StdinLock<'_> {
 }
 
 pub struct Stdin {
-    inner: &'static Mutex<Buffer4>,
+    inner: &'static Mutex<BufReader4<File>>,
 }
 
 impl fmt::Debug for Stdin {
@@ -923,7 +932,11 @@ impl Read for Stdin {
 
 // TODO: Try `parking_lot`.
 pub fn stdin() -> Stdin {
-    static INSTANCE: OnceLock<Mutex<Buffer4>> = OnceLock::new();
-    let inner = INSTANCE.get_or_init(|| Mutex::new(Buffer4::new()));
+    static INSTANCE: OnceLock<Mutex<BufReader4<File>>> = OnceLock::new();
+    let inner = INSTANCE.get_or_init(|| {
+        // TODO: Handle other systems.
+        let stdin = File::open("/dev/stdin").unwrap();
+        Mutex::new(BufReader4::new(stdin))
+    });
     Stdin { inner }
 }
