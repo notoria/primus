@@ -274,7 +274,7 @@ impl Machine {
             .reposition(reposition)
             .eof_action(eof_action)
             .open_with_bytes(chars);
-        let mut id = 3;
+        let mut id = 0;
         while id < usize::MAX {
             if self.streams.get(&id).is_none() {
                 self.streams.insert(id, stream);
@@ -313,7 +313,7 @@ impl Machine {
         let a4 = self.deref(Addr::Reg(4)); // EOF Action.
         let a5 = self.deref(Addr::Reg(5)); // Alias.
         let path = {
-            let mut chars = String::new();
+            let mut s = String::new();
             let mut a = a0;
             loop {
                 match *self.store(a) {
@@ -321,10 +321,10 @@ impl Machine {
                     Cell::Lis(v) => {
                         let addr = self.deref(Addr::Heap(v));
                         match self.store(addr) {
-                            Cell::Con(Constant::Atom(s))
-                                if s.chars().count() == 1 =>
+                            Cell::Con(Constant::Atom(s0))
+                                if s0.chars().count() == 1 =>
                             {
-                                chars.push_str(s)
+                                s.push_str(s0)
                             }
                             _ => unreachable!(),
                         }
@@ -333,7 +333,7 @@ impl Machine {
                     _ => unreachable!(),
                 }
             }
-            chars
+            s
         };
         let (mut read, mut truncate, mut append) = (false, false, false);
         {
@@ -422,7 +422,7 @@ impl Machine {
             .open_file(&*path)
         {
             Ok(stream) => {
-                let mut id = 3;
+                let mut id = 0;
                 while id < usize::MAX {
                     if self.streams.get(&id).is_none() {
                         self.streams.insert(id, stream);
@@ -448,6 +448,7 @@ impl Machine {
 
                 self.registers[7] = Cell::Str(h + 1);
                 self.unify(Addr::Reg(6), Addr::Reg(7));
+
                 Ok(())
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
@@ -511,6 +512,7 @@ impl Machine {
                 for alias in aliases {
                     let _ = self.alias_stream.remove(&alias);
                 }
+
                 Ok(())
             }
         }
@@ -527,6 +529,7 @@ impl Machine {
         match stream.end_of_stream() {
             EndOfStream::Not => (),
             EndOfStream::At => {
+                let _ = stream.next_byte();
                 stream.set_end_of_stream(EndOfStream::Past);
                 let num = Num::from(Number::from(-1));
                 let constant = Constant::Number(num);
@@ -555,9 +558,9 @@ impl Machine {
             },
         }
         let b = stream.next_byte();
-        stream.update_end_of_stream();
         match b {
             Some(Ok(b)) => {
+                stream.update_end_of_stream();
                 let b: usize = b.try_into().unwrap();
                 let num = Num::from(Number::from(b));
                 let constant = Constant::Number(num);
@@ -573,6 +576,7 @@ impl Machine {
                 self.unify(Addr::Reg(1), Addr::Reg(2));
             }
         }
+
         Ok(())
     }
 
@@ -584,106 +588,101 @@ impl Machine {
             let ty = Some(stream::Type::Text);
             self.stream_get(a0, mode, ty, pi.clone())?
         };
-        match stream.end_of_stream() {
-            EndOfStream::Not => (),
-            EndOfStream::At => {
-                stream.set_end_of_stream(EndOfStream::Past);
-                let constant = Constant::Atom(Atom::from("end_of_file"));
-                self.registers[2] = Cell::Con(constant);
-                self.unify(Addr::Reg(1), Addr::Reg(2));
-                return Ok(());
-            }
-            EndOfStream::Past => match stream.eof_action() {
-                EofAction::Error => {
-                    let operation = Constant::Atom(Atom::from("input"));
-                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
-                    let term = self.store(a0).clone();
-                    return Err(self.permission_error(operation, ty, term, pi));
-                }
-                EofAction::EofCode => {
+        // Loop because of `Stdin` and TTY.
+        loop {
+            match stream.end_of_stream() {
+                EndOfStream::Not => break,
+                EndOfStream::At => {
+                    let _ = stream.next_char();
+                    stream.set_end_of_stream(EndOfStream::Past);
                     let constant = Constant::Atom(Atom::from("end_of_file"));
                     self.registers[2] = Cell::Con(constant);
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                     return Ok(());
                 }
-                EofAction::Reset => {
-                    // FIXME: Handle the `Err`or.
-                    let _ = stream.reset();
-                }
-            },
+                EndOfStream::Past => match stream.eof_action() {
+                    EofAction::Error => {
+                        let operation = Constant::Atom(Atom::from("input"));
+                        let ty =
+                            Constant::Atom(Atom::from("past_end_of_stream"));
+                        let term = self.store(a0).clone();
+                        return Err(
+                            self.permission_error(operation, ty, term, pi)
+                        );
+                    }
+                    EofAction::EofCode => {
+                        let constant =
+                            Constant::Atom(Atom::from("end_of_file"));
+                        self.registers[2] = Cell::Con(constant);
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                        return Ok(());
+                    }
+                    EofAction::Reset => {
+                        // FIXME: Handle the `Err`or.
+                        let _ = stream.reset();
+                    }
+                },
+            }
         }
         let c = match stream.kind() {
+            #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             stream::Kind::Stdin => {
                 let stdin = stream::stdin();
                 let mut handle = stdin.lock();
-                #[cfg(not(any(
-                    target_arch = "wasm32",
-                    target_os = "android"
-                )))]
-                {
-                    let try_raw_mode = handle.buffer().is_empty();
-                    if try_raw_mode {
-                        if terminal::enable_raw_mode().is_ok() {
-                            let key;
-                            loop {
-                                let key_ = event::read();
-                                if let Ok(Event::Key(key_)) = key_ {
-                                    match key_.code {
-                                        KeyCode::Char(_)
-                                        | KeyCode::Enter
-                                        | KeyCode::Tab => {
-                                            key = key_;
-                                            break;
-                                        }
-                                        _ => (),
+                if handle.buffer().is_empty() {
+                    if terminal::enable_raw_mode().is_ok() {
+                        let key;
+                        loop {
+                            let key_ = event::read();
+                            if let Ok(Event::Key(key_)) = key_ {
+                                match key_.code {
+                                    KeyCode::Char(_)
+                                    | KeyCode::Enter
+                                    | KeyCode::Tab => {
+                                        key = key_;
+                                        break;
                                     }
+                                    _ => (),
                                 }
                             }
-                            if let Err(e) = terminal::disable_raw_mode() {
-                                panic!("failed to disable raw mode: {:?}", e);
-                            }
-                            match key {
-                                KeyEvent {
-                                    code: KeyCode::Char('c'),
-                                    modifiers: KeyModifiers::CONTROL,
-                                } => {
-                                    #[cfg(all(
-                                        not(target_arch = "wasm32"),
-                                        feature = "interrupt"
-                                    ))]
-                                    {
-                                        return Err(self.interruption_error(pi));
-                                    }
-                                    #[cfg(any(
-                                        target_arch = "wasm32",
-                                        not(feature = "interrupt")
-                                    ))]
-                                    Some(Ok('c')) // Ignore.
+                        }
+                        if let Err(e) = terminal::disable_raw_mode() {
+                            panic!("failed to disable raw mode: {:?}", e);
+                        }
+                        match key {
+                            KeyEvent {
+                                code: KeyCode::Char('c'),
+                                modifiers: KeyModifiers::CONTROL,
+                            } => {
+                                #[cfg(all(
+                                    not(target_arch = "wasm32"),
+                                    feature = "interrupt"
+                                ))]
+                                {
+                                    return Err(self.interruption_error(pi));
                                 }
-                                KeyEvent {
-                                    code: KeyCode::Char('d'),
-                                    modifiers: KeyModifiers::CONTROL,
-                                } => None,
-                                KeyEvent { code, .. } => match code {
-                                    KeyCode::Enter => Some(Ok('\n')),
-                                    KeyCode::Tab => Some(Ok('\t')),
-                                    KeyCode::Char(c) => Some(Ok(c)),
-                                    _ => unreachable!(),
-                                },
+                                #[cfg(any(
+                                    target_arch = "wasm32",
+                                    not(feature = "interrupt")
+                                ))]
+                                Some(Ok('c')) // Ignore.
                             }
-                        } else {
-                            eprintln!("failed to enable raw mode");
-                            handle.next_char()
+                            KeyEvent {
+                                code: KeyCode::Char('d'),
+                                modifiers: KeyModifiers::CONTROL,
+                            } => None,
+                            KeyEvent { code, .. } => match code {
+                                KeyCode::Enter => Some(Ok('\n')),
+                                KeyCode::Tab => Some(Ok('\t')),
+                                KeyCode::Char(c) => Some(Ok(c)),
+                                _ => unreachable!(),
+                            },
                         }
                     } else {
+                        eprintln!("failed to enable raw mode");
                         handle.next_char()
-                        // drop(handle);
-                        // stream.next_char()
                     }
-                }
-                // FIXME: Alternative?
-                #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-                {
+                } else {
                     handle.next_char()
                     // drop(handle);
                     // stream.next_char()
@@ -691,9 +690,9 @@ impl Machine {
             }
             _ => stream.next_char(),
         };
-        stream.update_end_of_stream();
         match c {
             Some(Ok(c)) => {
+                stream.update_end_of_stream();
                 let constant = Constant::Atom(Atom::from(String::from(c)));
                 self.registers[2] = Cell::Con(constant);
                 self.unify(Addr::Reg(1), Addr::Reg(2));
@@ -701,11 +700,13 @@ impl Machine {
             // TODO: Handle the error.
             Some(Err(e)) => panic!("{:?}", e),
             None => {
+                stream.set_end_of_stream(EndOfStream::Past);
                 let constant = Constant::Atom(Atom::from("end_of_file"));
                 self.registers[2] = Cell::Con(constant);
                 self.unify(Addr::Reg(1), Addr::Reg(2));
             }
         }
+
         Ok(())
     }
 
@@ -719,12 +720,12 @@ impl Machine {
             let ty = Some(stream::Type::Text);
             self.stream_get(a0, mode, ty, pi.clone())?
         };
-        let term = match stream.end_of_stream() {
+        let term_eos = match stream.end_of_stream() {
             EndOfStream::Not => None,
             EndOfStream::At => {
-                stream.set_end_of_stream(EndOfStream::Past);
+                let _ = stream.next_char();
                 let constant = Constant::Atom(Atom::from("end_of_file"));
-                Some(Ok(Term::Atomic(constant)))
+                Some((Term::Atomic(constant), EndOfStream::Past))
             }
             EndOfStream::Past => match stream.eof_action() {
                 EofAction::Error => {
@@ -735,7 +736,7 @@ impl Machine {
                 }
                 EofAction::EofCode => {
                     let constant = Constant::Atom(Atom::from("end_of_file"));
-                    Some(Ok(Term::Atomic(constant)))
+                    Some((Term::Atomic(constant), EndOfStream::Past))
                 }
                 EofAction::Reset => {
                     // FIXME: Handle the `Err`or.
@@ -744,21 +745,28 @@ impl Machine {
                 }
             },
         };
-        let term = match term {
-            Some(term) => term,
+        let term_eos = match term_eos {
+            Some((term, eos)) => (Ok(term), Some(eos)),
             None => {
                 let term = prolog::read_term(
                     &mut stream,
                     &self.ops,
                     self.flags.double_quotes,
                 );
+                (term, None)
+            }
+        };
+        let term = match term_eos {
+            (Ok(term), Some(eos)) => {
+                stream.set_end_of_stream(eos);
+                term
+            }
+            (Ok(term), None) => {
                 stream.update_end_of_stream();
                 term
             }
-        };
-        let term = match term {
-            Ok(term) => term,
-            Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
+            (Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)), _) => {
+                stream.set_end_of_stream(EndOfStream::Past);
                 // Term::Atomic(Constant::Atom(Atom::from("end_of_file")))
                 use std::iter;
 
@@ -785,7 +793,7 @@ impl Machine {
                 }
                 return Ok(());
             }
-            Err(e) => {
+            (Err(e), _) => {
                 let constant = Constant::Atom(Atom::from(e.to_string()));
                 return Err(self.syntax_error(constant, pi));
             }
@@ -885,6 +893,7 @@ impl Machine {
 
         self.registers[5] = list;
         self.unify(Addr::Reg(4), Addr::Reg(5));
+
         Ok(())
     }
 
@@ -904,7 +913,12 @@ impl Machine {
             let ty = Some(stream::Type::Binary);
             self.stream_get(a0, mode, ty, pi)?
         };
-        stream.write_all(&[byte]).unwrap();
+        // TODO: Handle error.
+        let _ = stream.write_all(&[byte]);
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
         Ok(())
     }
 
@@ -924,7 +938,12 @@ impl Machine {
             let ty = Some(stream::Type::Text);
             self.stream_get(a0, mode, ty, pi)?
         };
-        stream.write_all(atom.as_bytes()).unwrap();
+        // TODO: Handle error.
+        let _ = stream.write_all(atom.as_bytes());
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
         Ok(())
     }
 
@@ -937,6 +956,7 @@ impl Machine {
             self.stream_get(a0, mode, ty, pi)?
         };
         let _ = stream.flush();
+
         Ok(())
     }
 
@@ -951,11 +971,19 @@ impl Machine {
             self.stream_get(a0, mode, ty, pi)?
         };
         match cell {
-            Cell::Con(Constant::Atom(s)) => write!(stream, "{}", s).unwrap(),
-            Cell::Con(Constant::Number(n)) => write!(stream, "{}", n).unwrap(),
+            Cell::Con(Constant::Atom(s)) => {
+                let _ = write!(stream, "{}", s);
+            }
+            Cell::Con(Constant::Number(n)) => {
+                let _ = write!(stream, "{}", n);
+            }
             // cell => panic!("{:?} {:?}", cell, self.heap),
             _ => unreachable!(),
         }
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
         Ok(())
     }
 
@@ -1035,6 +1063,10 @@ impl Machine {
                 a4,
             );
         }
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
         Ok(())
     }
 
@@ -1049,6 +1081,7 @@ impl Machine {
         let mut visited = HashMap::new();
         let mut stack = Vec::new();
         let mut pdl = vec![a];
+        let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
         /* It cannot be in front thus the minus 1.
         match stack.last_mut() {
             Some((arity, _)) => {
@@ -1077,7 +1110,9 @@ impl Machine {
                     let _ = write!(stream, "{}", s);
                 }
                 Cell::Con(ref c) => match c {
-                    Constant::Number(n) => write!(stream, "{}", n).unwrap(),
+                    Constant::Number(n) => {
+                        let _ = write!(stream, "{}", n);
+                    }
                     Constant::Atom(atom) => {
                         let (atom, quoted) = quoted(atom.clone());
                         if quoted {
@@ -1088,7 +1123,6 @@ impl Machine {
                     }
                 },
                 Cell::Lis(v) => {
-                    let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
                     let choice = if !acyclic
                         && !self.term_acyclic(a)
                         && (visited.contains_key(&a)
@@ -1114,7 +1148,6 @@ impl Machine {
                     }
                 }
                 Cell::Str(v) => {
-                    let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
                     let choice = if !acyclic
                         && !self.term_acyclic(a)
                         && (visited.contains_key(&a)
@@ -1209,7 +1242,7 @@ impl Machine {
             } else {
                 let a0 = a.chars().last().unwrap();
                 let b0 = b.chars().next().unwrap();
-                if (prolog::lexer::alpha_char(a0)
+                if (prolog::lexer::alphanumeric_char(a0)
                     && prolog::lexer::alphanumeric_char(b0))
                     || (prolog::lexer::graphic_token_char(a0)
                         && prolog::lexer::graphic_token_char(b0))
@@ -1226,6 +1259,7 @@ impl Machine {
             }
         };
         let acyclic = self.term_acyclic(a);
+        let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
         let a = self.deref(a);
         match *self.store(a) {
             Cell::Ref(a) => {
@@ -1244,12 +1278,12 @@ impl Machine {
                                     fmt.chars().next().unwrap(),
                                 ) =>
                         {
-                            let _ = write!(stream, " ({})", fmt).unwrap();
+                            let _ = write!(stream, " ({})", fmt);
                             String::from(")")
                         }
                         _ => {
                             let s = sep(&last, &fmt);
-                            let _ = write!(stream, "{}{}", s, fmt).unwrap();
+                            let _ = write!(stream, "{}{}", s, fmt);
                             fmt
                         }
                     }
@@ -1290,7 +1324,6 @@ impl Machine {
                 }
             },
             Cell::Lis(v) => {
-                let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
                 let choice = if !acyclic
                     && (visited.contains_key(&a)
                         || visited.keys().any(|&a0| eq(a0, a)))
@@ -1378,8 +1411,12 @@ impl Machine {
                                         '\n' => s.push_str("\\n"),
                                         '\x0b' => s.push_str("\\v"),
                                         c if !prolog::lexer::prolog_char(c) => {
-                                            write!(s, "\\x{:x}\\", c as u32)
-                                                .unwrap();
+                                            // Error
+                                            let _ = write!(
+                                                s,
+                                                "\\x{:x}\\",
+                                                c as u32
+                                            );
                                         }
                                         '"' => s.push_str("\"\""),
                                         '\\' => s.push_str("\\\\"),
@@ -1584,7 +1621,6 @@ impl Machine {
                 }
             }
             Cell::Str(v) => {
-                let eq = |a0, a1| self.term_cmp(a0, a1) == Ordering::Equal;
                 let choice = if !acyclic
                     && (visited.contains_key(&a)
                         || visited.keys().any(|&a0| eq(a0, a)))
@@ -1934,7 +1970,7 @@ fn quoted(atom: Atom) -> (Atom, bool) {
                 '\n' => s.push_str("\\n"),
                 '\x0b' => s.push_str("\\v"),
                 c if !prolog::lexer::prolog_char(c) => {
-                    write!(s, "\\x{:x}\\", c as u32).unwrap();
+                    let _ = write!(s, "\\x{:x}\\", c as u32);
                 }
                 '\'' => s.push_str("''"),
                 '\\' => s.push_str("\\\\"),
