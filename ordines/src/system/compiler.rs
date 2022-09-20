@@ -892,7 +892,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
             let ty = None;
-            self.stream_get(a0, mode, ty, pi.clone())?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         let mut clauses = Vec::with_capacity(16);
         let term;

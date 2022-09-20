@@ -26,6 +26,7 @@ impl Machine {
         a: Addr,
         mode: Option<Mode>,
         ty: Option<stream::Type>,
+        alias: bool,
         pi: Pi,
     ) -> Result<(Stream, usize), Cell> {
         // Order of check:
@@ -34,12 +35,16 @@ impl Machine {
         // Existence error.
         // Permission error.
         let domain_err = |m: &mut Machine, culprit, pi| -> Cell {
-            let domain = Constant::Atom(Atom::from("stream_or_alias"));
+            let domain = if alias {
+                Constant::Atom(Atom::from("stream_or_alias"))
+            } else {
+                Constant::Atom(Atom::from("stream"))
+            };
             m.domain_error(domain, culprit, pi)
         };
         let (term, stream_id) = match *self.store(a) {
             Cell::Ref(_) => return Err(self.instantiation_error(pi)),
-            ref cell @ Cell::Con(Constant::Atom(ref atom)) => {
+            ref cell @ Cell::Con(Constant::Atom(ref atom)) if alias => {
                 let stream_id = self.alias_stream.get(&**atom).cloned();
                 (cell.clone(), stream_id)
             }
@@ -133,7 +138,8 @@ impl Machine {
         let (stream, _) = {
             let mode = None;
             let ty = None;
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         let test_modes: &[(for<'r> fn(&'r _) -> _, _)] = &[
             (Stream::is_read, "read"),
@@ -474,7 +480,8 @@ impl Machine {
         let (mut stream, stream_id) = {
             let mode = None;
             let ty = None;
-            self.stream_get(a0, mode, ty, pi.clone())?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         let force = match self.store(a1) {
             Cell::Con(Constant::Atom(s)) => match &**s {
@@ -524,7 +531,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
             let ty = Some(stream::Type::Binary);
-            self.stream_get(a0, mode, ty, pi.clone())?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         match stream.end_of_stream() {
             EndOfStream::Not => (),
@@ -586,7 +594,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
             let ty = Some(stream::Type::Text);
-            self.stream_get(a0, mode, ty, pi.clone())?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         // Loop because of `Stdin` and TTY.
         loop {
@@ -718,7 +727,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
             let ty = Some(stream::Type::Text);
-            self.stream_get(a0, mode, ty, pi.clone())?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         let term_eos = match stream.end_of_stream() {
             EndOfStream::Not => None,
@@ -911,7 +921,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
             let ty = Some(stream::Type::Binary);
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         // TODO: Handle error.
         let _ = stream.write_all(&[byte]);
@@ -936,7 +947,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
             let ty = Some(stream::Type::Text);
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         // TODO: Handle error.
         let _ = stream.write_all(atom.as_bytes());
@@ -953,7 +965,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
             let ty = None;
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         let _ = stream.flush();
 
@@ -968,7 +981,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
             let ty = None;
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         match cell {
             Cell::Con(Constant::Atom(s)) => {
@@ -998,7 +1012,8 @@ impl Machine {
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
             let ty = Some(stream::Type::Text);
-            self.stream_get(a0, mode, ty, pi)?
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
         };
         // The order in `refs` is important.
         let mut refs = Vec::new();
