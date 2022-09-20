@@ -129,11 +129,44 @@ impl Machine {
             }
             break;
         }
+
         Ok((stream, id))
     }
 
-    pub(super) fn stream_mode(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$stream_mode"), 2);
+    pub(super) fn stream_file_name(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_file_name"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (stream, _) = {
+            let mode = None;
+            let ty = None;
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        match stream.name() {
+            Some(name) => {
+                let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                for c in name.chars().rev() {
+                    let h = self.h;
+                    let cell =
+                        Cell::Con(Constant::Atom(Atom::from(String::from(c))));
+                    self.heap.push(cell);
+                    self.heap.push(list);
+                    self.h += 2;
+                    list = Cell::Lis(h);
+                }
+                self.registers[2] = list;
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            None => self.fail = true,
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn stream_modes(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_modes"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -159,8 +192,164 @@ impl Machine {
         }
 
         self.registers[2] = list;
-
         self.unify(Addr::Reg(1), Addr::Reg(2));
+
+        Ok(())
+    }
+
+    pub(super) fn stream_alias(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_alias"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        match self.store(a1) {
+            Cell::Ref(_) => {
+                let (_, id) = {
+                    let mode = None;
+                    let ty = None;
+            let alias = false;
+                    self.stream_get(a0, mode, ty, alias, pi)?
+                };
+                match self.alias_stream.iter().find(|(_, _id)| **_id == id) {
+                    Some((alias, _)) => {
+                        let constant =
+                            Constant::Atom(Atom::from(alias.as_str()));
+                        self.registers[2] = Cell::Con(constant);
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    }
+                    None => self.fail = true,
+                }
+            }
+            Cell::Con(Constant::Atom(s)) => {
+                match self.alias_stream.get(&**s).cloned() {
+                    Some(id) => {
+                        let num = Num::from(Number::from(id));
+                        let constant = Constant::Number(num);
+
+                        let stream_atom = Atom::from("stream");
+                        let h = self.h;
+                        let cell = Cell::Str(h + 1);
+                        self.heap.push(cell.clone());
+                        self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
+                        self.h += 2;
+
+                        self.heap.push(Cell::Con(constant));
+                        self.h += 1;
+
+                        self.registers[2] = cell;
+                        self.unify(Addr::Reg(0), Addr::Reg(2));
+                    }
+                    None => self.fail = true,
+                }
+            }
+            _ => unreachable!(),
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn stream_eos(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_eos"), 3);
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let (mut stream, _) = {
+            let mode = None;
+            let ty = None;
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let update = match self.store(a1) {
+            Cell::Con(Constant::Atom(s)) => match &**s {
+                "true" => true,
+                "false" => false,
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        match (stream.kind(), stream.end_of_stream()) {
+            (_, EndOfStream::At | EndOfStream::Past) => (),
+            (stream::Kind::Stdin, EndOfStream::Not) => {
+                if update {
+                    let eof = match stream.ty() {
+                        stream::Type::Binary => stream.peek_byte().is_none(),
+                        stream::Type::Text => stream.peek_char().is_none(),
+                    };
+                    if eof {
+                        stream.set_end_of_stream(EndOfStream::At);
+                    }
+                } else {
+                    stream.update_end_of_stream()
+                }
+            }
+            (_, EndOfStream::Not) => stream.update_end_of_stream(),
+        }
+        let s = match stream.end_of_stream() {
+            EndOfStream::Not => "not",
+            EndOfStream::At => "at",
+            EndOfStream::Past => "past",
+        };
+        self.registers[3] = Cell::Con(Constant::Atom(Atom::from(s)));
+        self.unify(Addr::Reg(2), Addr::Reg(3));
+
+        Ok(())
+    }
+
+    pub(super) fn stream_eof_action(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_eof_action"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (stream, _) = {
+            let mode = None;
+            let ty = None;
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let s = match stream.eof_action() {
+            EofAction::Error => "error",
+            EofAction::EofCode => "eof_code",
+            EofAction::Reset => "reset",
+        };
+        self.registers[2] = Cell::Con(Constant::Atom(Atom::from(s)));
+        self.unify(Addr::Reg(1), Addr::Reg(2));
+
+        Ok(())
+    }
+
+    pub(super) fn stream_reposition(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_reposition"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (stream, _) = {
+            let mode = None;
+            let ty = None;
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let s = if stream.reposition() { "true" } else { "false" };
+        self.registers[2] = Cell::Con(Constant::Atom(Atom::from(s)));
+        self.unify(Addr::Reg(1), Addr::Reg(2));
+
+        Ok(())
+    }
+
+    pub(super) fn stream_type(&mut self) -> Result<(), Cell> {
+        let pi = Pi(Atom::from("stream_property"), 2);
+        // let pi = Pi(Atom::from("$stream_type"), 2);
+        let a0 = self.deref(Addr::Reg(0));
+        let (stream, _) = {
+            let mode = None;
+            let ty = None;
+            let alias = false;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let s = match stream.ty() {
+            stream::Type::Binary => "binary",
+            stream::Type::Text => "text",
+        };
+        self.registers[2] = Cell::Con(Constant::Atom(Atom::from(s)));
+        self.unify(Addr::Reg(1), Addr::Reg(2));
+
         Ok(())
     }
 

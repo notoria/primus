@@ -1247,14 +1247,55 @@ impl Machine {
                     }
                 }
                 // Stream.
-                ("$stream_mode", 2) => {
-                    if let Err(cell) = self.stream_mode() {
+                ("$stream_file_name", 2) => {
+                    if let Err(cell) = self.stream_file_name() {
                         self.registers[0] = cell;
                         pi = Pi(Atom::from("throw"), 1);
                         continue;
                     }
                 }
-                // ("$stream_reposition", 2) => self.stream_reposition(),
+                ("$stream_modes", 2) => {
+                    if let Err(cell) = self.stream_modes() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$stream_alias", 2) => {
+                    if let Err(cell) = self.stream_alias() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$stream_eos", 3) => {
+                    if let Err(cell) = self.stream_eos() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$stream_eof_action", 2) => {
+                    if let Err(cell) = self.stream_eof_action() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$stream_reposition", 2) => {
+                    if let Err(cell) = self.stream_reposition() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
+                ("$stream_type", 2) => {
+                    if let Err(cell) = self.stream_type() {
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                }
                 // ("$stream_position", 2) => self.stream_position(),
                 ("$get_byte", 2) => {
                     if let Err(cell) = self.get_byte() {
