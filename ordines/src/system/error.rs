@@ -128,4 +128,32 @@ impl Machine {
     ) -> Cell {
         self.error(Atom::from("resource_error"), &[Cell::Con(resource)], pi)
     }
+
+    pub(super) fn memory_error(&mut self, finite: bool, pi: Pi) -> Cell {
+        use crate::machine::Addr;
+        use std::cmp;
+
+        let reserve = self.registers.len();
+        let heap_reserve = 2 * cmp::max(reserve, self.heap.len());
+        self.heap.shrink_to(heap_reserve);
+        let stack_reserve = 2 * cmp::max(reserve, self.stack.len());
+        self.stack.shrink_to(stack_reserve);
+        let trail_reserve = 2 * cmp::max(reserve, self.trail.len());
+        self.trail.shrink_to(trail_reserve);
+        let codes_reserve = 2 * cmp::max(reserve, self.codes.len());
+        self.codes.shrink_to(codes_reserve);
+        let pi_code_reserve = 2 * cmp::max(reserve, self.pi_code.len());
+        self.pi_code.shrink_to(pi_code_reserve);
+        let ball_reserve = 2 * cmp::max(reserve, self.ball.len());
+        self.ball.shrink_to(ball_reserve);
+        if self.ball.is_empty() {
+            self.ball.push(Cell::Ref(Addr::Reg(0))); // Dummy.
+        }
+        let resource = if finite {
+            Constant::Atom(Atom::from("finite_memory"))
+        } else {
+            Constant::Atom(Atom::from("memory"))
+        };
+        self.resource_error(resource, pi)
+    }
 }

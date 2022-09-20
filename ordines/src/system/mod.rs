@@ -233,7 +233,13 @@ impl Machine {
                             a => a,
                         })
                         .collect();
-
+                    let reserve = self.registers.len() + 2 * addrs.len();
+                    if self.heap.try_reserve(reserve).is_err() {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
                     for addr in addrs.into_iter().rev() {
                         let h = self.h;
@@ -250,6 +256,13 @@ impl Machine {
                 // Term Cycles.
                 ("$term_cycles", 2) => {
                     let addrs = self.term_cycles(Addr::Reg(0));
+                    let reserve = self.registers.len() + 2 * addrs.len();
+                    if self.heap.try_reserve(reserve).is_err() {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
                     for a in addrs.into_iter().rev() {
                         let cell = self.store(a).clone();
@@ -441,11 +454,30 @@ impl Machine {
                         let a2 = self.deref(Addr::Reg(2));
                         let arity = match self.store(a2) {
                             Cell::Con(Constant::Number(n)) => match &**n {
-                                Number::Int(n) => n.to_usize().unwrap(),
+                                Number::Int(n) => {
+                                    let _ = n.signum().to_usize().unwrap();
+                                    match n.to_isize() {
+                                        Some(n) => n as usize,
+                                        None => {
+                                            let cell =
+                                                self.memory_error(true, pi);
+                                            self.registers[0] = cell;
+                                            pi = Pi(Atom::from("throw"), 1);
+                                            continue;
+                                        }
+                                    }
+                                }
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
                         };
+                        let reserve = self.registers.len() + 2 + arity;
+                        if self.heap.try_reserve(reserve).is_err() {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
                         match self.store(a1) {
                             Cell::Con(_) if arity == 0 => {
                                 self.registers[3] = Cell::Ref(a1)
@@ -565,11 +597,19 @@ impl Machine {
                                 self.registers[2] = cell.clone();
                             }
                             Cell::Con(Constant::Atom(atom)) => {
+                                let atom = atom.clone();
+                                let reserve = self.registers.len() + 2 + arity;
+                                if self.heap.try_reserve(reserve).is_err() {
+                                    let cell = self.memory_error(false, pi);
+                                    self.registers[0] = cell;
+                                    pi = Pi(Atom::from("throw"), 1);
+                                    continue;
+                                }
                                 let cells: Vec<_> = addrs
                                     .into_iter()
                                     .map(|a| self.store(a).clone())
                                     .collect();
-                                if &**atom == "." && arity == 2 {
+                                if &*atom == "." && arity == 2 {
                                     // SetValue
                                     self.heap.extend(cells);
                                     self.h += 2;
@@ -591,19 +631,57 @@ impl Machine {
                             _ => unreachable!(),
                         }
                         self.unify(a0, Addr::Reg(2));
-                    } else if let Cell::Str(a) = *self.store(a0) {
+                    } else if let Cell::Lis(v) = *self.store(a0) {
+                        let atom = Atom::from(".");
+                        let arity = 2;
+                        let reserve = self.registers.len() + 2 * (arity + 1);
+                        if self.heap.try_reserve(reserve).is_err() {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
+                        let mut list =
+                            Cell::Con(Constant::Atom(Atom::from("[]")));
+                        for a in (0..2).map(|i| Addr::Heap(v + i)).rev() {
+                            let a = self.deref(a);
+                            let cell = self.store(a).clone();
+                            let h = self.h;
+                            self.heap.push(cell);
+                            self.heap.push(list);
+                            self.h += 2;
+
+                            list = Cell::Lis(h);
+                        }
+                        let constant = Constant::Atom(atom);
+                        let h = self.h;
+                        self.heap.push(Cell::Con(constant));
+                        self.heap.push(list);
+                        self.h += 2;
+                        list = Cell::Lis(h);
+
+                        self.registers[2] = list;
+                        self.unify(Addr::Reg(1), Addr::Reg(2));
+                    } else if let Cell::Str(v) = *self.store(a0) {
                         let (atom, arity) =
-                            if let Cell::Fn(ref pi) = self.heap[a] {
-                                let Pi(atom, arity) = pi;
+                            if let Cell::Fn(ref pi) = self.heap[v] {
+                                let Pi(ref atom, arity) = *pi;
                                 (atom.clone(), arity)
                             } else {
                                 unreachable!()
                             };
+                        let reserve = self.registers.len() + 2 * (arity + 1);
+                        if self.heap.try_reserve(reserve).is_err() {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
                         let mut list =
                             Cell::Con(Constant::Atom(Atom::from("[]")));
-                        for addr in (a + 1..a + 1 + arity).map(Addr::Heap).rev()
+                        for a in (1..arity + 1).map(|i| Addr::Heap(v + i)).rev()
                         {
-                            let a = self.deref(addr);
+                            let a = self.deref(a);
                             let cell = self.store(a).clone();
                             let h = self.h;
                             self.heap.push(cell);
@@ -622,29 +700,6 @@ impl Machine {
                         // PutList
                         self.registers[2] = list;
 
-                        self.unify(Addr::Reg(1), Addr::Reg(2));
-                    } else if let Cell::Lis(a) = *self.store(a0) {
-                        let atom = Atom::from(".");
-                        let mut list =
-                            Cell::Con(Constant::Atom(Atom::from("[]")));
-                        for addr in (a..a + 2).map(Addr::Heap).rev() {
-                            let a = self.deref(addr);
-                            let cell = self.store(a).clone();
-                            let h = self.h;
-                            self.heap.push(cell);
-                            self.heap.push(list);
-                            self.h += 2;
-
-                            list = Cell::Lis(h);
-                        }
-                        let constant = Constant::Atom(atom);
-                        let h = self.h;
-                        self.heap.push(Cell::Con(constant));
-                        self.heap.push(list);
-                        self.h += 2;
-                        list = Cell::Lis(h);
-
-                        self.registers[2] = list;
                         self.unify(Addr::Reg(1), Addr::Reg(2));
                     } else {
                         let constant = Constant::Atom(Atom::from("[]"));
@@ -703,7 +758,14 @@ impl Machine {
                             Cell::Con(Constant::Atom(atom)) => atom.clone(),
                             _ => unreachable!(),
                         };
-
+                        let reserve =
+                            self.registers.len() + 2 * atom.chars().count();
+                        if self.heap.try_reserve(reserve).is_err() {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
                         let mut list =
                             Cell::Con(Constant::Atom(Atom::from("[]")));
                         for c in atom.chars().rev() {
@@ -1038,7 +1100,14 @@ impl Machine {
                             _ => unreachable!(),
                         };
                         let s = number.to_string();
-
+                        let reserve =
+                            self.registers.len() + 2 * s.chars().count();
+                        if self.heap.try_reserve(reserve).is_err() {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
                         let mut list =
                             Cell::Con(Constant::Atom(Atom::from("[]")));
                         for c in s.chars().rev() {
@@ -1437,10 +1506,26 @@ impl Machine {
                     self.fail = !self.term_acyclic(Addr::Reg(0))
                 }
                 ("copy_term", 2) => {
+                    let reserve = self.registers.len() + self.heap.len();
+                    if self.heap.try_reserve(reserve).is_err()
+                        && !self.term_ground(Addr::Reg(0))
+                    {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
                     self.registers[2] = self.copy_term(false, Addr::Reg(0));
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 ("duplicate_term", 2) => {
+                    let reserve = self.registers.len() + self.heap.len();
+                    if self.heap.try_reserve(reserve).is_err() {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
                     self.registers[2] = self.copy_term(true, Addr::Reg(0));
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
@@ -1589,16 +1674,33 @@ impl Machine {
                             }
                         };
                         let h = self.h;
+                        let reserve = self.registers.len() + self.heap.len();
+                        if self.heap.try_reserve(reserve).is_err()
+                            && self.ball.is_empty()
+                        // Take a leap of faith.
+                        {
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
                         let cell = self.copy_term(true, a0);
-                        let mut cells: Vec<_> = self
-                            .heap
-                            .drain(h..)
-                            .map(|cell| lshift(h, cell))
-                            .collect();
+                        self.ball.clear();
+                        if self.ball.try_reserve_exact(self.h - h + 1).is_err()
+                        {
+                            self.heap.truncate(h);
+                            self.h = h;
+                            let cell = self.memory_error(false, pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
+                        self.ball.extend(
+                            self.heap.drain(h..).map(|cell| lshift(h, cell)),
+                        );
                         self.h = h;
                         let cell = lshift(h, cell);
-                        cells.push(cell);
-                        self.ball = cells;
+                        self.ball.push(cell);
                     }
                 }
                 ("$erase_ball", 0) => self.ball.clear(),
