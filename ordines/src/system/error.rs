@@ -86,12 +86,6 @@ impl Machine {
         )
     }
 
-    // pub(super) fn number_error(&mut self, err: number::Error) -> Cell {
-    //     let categority = Constant::Atom(Atom::from(err.to_string()));
-    //     let pi = Pi(Atom::from("is"), 2);
-    //     self.error(Atom::from("evaluation_error"), &[Cell::Con(category)], pi)
-    // }
-
     pub(super) fn permission_error(
         &mut self,
         operation: Constant,
@@ -125,5 +119,13 @@ impl Machine {
 
     pub(super) fn syntax_error(&mut self, syntax: Constant, pi: Pi) -> Cell {
         self.error(Atom::from("syntax_error"), &[Cell::Con(syntax)], pi)
+    }
+
+    pub(super) fn resource_error(
+        &mut self,
+        resource: Constant,
+        pi: Pi,
+    ) -> Cell {
+        self.error(Atom::from("resource_error"), &[Cell::Con(resource)], pi)
     }
 }
