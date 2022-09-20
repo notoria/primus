@@ -207,7 +207,7 @@ impl Machine {
                 let (_, id) = {
                     let mode = None;
                     let ty = None;
-            let alias = false;
+                    let alias = false;
                     self.stream_get(a0, mode, ty, alias, pi)?
                 };
                 match self.alias_stream.iter().find(|(_, _id)| **_id == id) {
@@ -851,6 +851,7 @@ impl Machine {
                             KeyEvent {
                                 code: KeyCode::Char('c'),
                                 modifiers: KeyModifiers::CONTROL,
+                                ..
                             } => {
                                 #[cfg(all(
                                     not(target_arch = "wasm32"),
@@ -868,6 +869,7 @@ impl Machine {
                             KeyEvent {
                                 code: KeyCode::Char('d'),
                                 modifiers: KeyModifiers::CONTROL,
+                                ..
                             } => None,
                             KeyEvent { code, .. } => match code {
                                 KeyCode::Enter => Some(Ok('\n')),

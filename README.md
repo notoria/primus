@@ -17,7 +17,7 @@ $
 ```
 or:
 ```
-$ cargo run -- "$(cat ordines/bootstrap.pl )"
+$ (head -n -1 ordines/bootstrap.pl; cat - ) | cargo run
 ```
 
 ## License

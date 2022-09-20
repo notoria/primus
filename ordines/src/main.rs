@@ -23,15 +23,7 @@ fn main() {
     // let mut stream = Stream::options()
     //     .read(true)
     //     .open_with_bytes(include_str!("../bootstrap.pl"));
-    //*
-    let mut stream = if let Some(text) = std::env::args().nth(1) {
-        Stream::options()
-            .read(true)
-            .open_with_bytes(text)
-    } else {
-        Stream::stdin()
-    };
-    // */
+    let mut stream = Stream::stdin();
     let mut clauses = Vec::new();
     loop {
         let term =
