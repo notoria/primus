@@ -1,4 +1,3 @@
-#![feature(once_cell)]
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 extern crate crossterm;
 extern crate prolog;
