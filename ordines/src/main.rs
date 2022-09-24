@@ -1,3 +1,4 @@
+#![feature(unix_sigpipe)]
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 extern crate crossterm;
 extern crate prolog;
@@ -17,6 +18,7 @@ use crate::instructions::Instr;
 use crate::machine::Machine;
 use crate::predicate::Clause;
 
+#[unix_sigpipe = "inherit"]
 fn main() {
     let mut m = Machine::new();
     // let mut stream = Stream::options()
