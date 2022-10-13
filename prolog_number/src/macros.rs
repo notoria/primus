@@ -4,18 +4,18 @@
 // TODO: Find better name.
 
 macro_rules! impl_from {
-    ($type0:ident, $type1:ident, $t0:ty, $t1:ty) => {
+    ($type0:ident, $type1:ty, $t0:ty, $t1:ty) => {
         impl From<$t0> for $t1 {
             #[inline]
             fn from(n: $t0) -> $t1 {
-                $type0($type1::from(n))
+                $type0(<$type1>::from(n))
             }
         }
     };
 }
 
 macro_rules! impl_from_all {
-    ($type0:ident, $type1:ident, $t0:ty, $($t1:ty)+) => {
+    ($type0:ident, $type1:ty, $t0:ty, $($t1:ty)+) => {
         $(
             impl_from!($type0, $type1, $t1, $t0);
         )+

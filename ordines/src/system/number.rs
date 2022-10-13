@@ -1,4 +1,4 @@
-use prolog::{number, Atom, Constant, Num, Number, PInteger};
+use prolog::{number, Atom, Constant, Num, Number, Integer};
 
 use crate::machine::Machine;
 use crate::machine::{Addr, Cell};
@@ -51,7 +51,7 @@ impl Machine {
     }
 
     pub(super) fn ratio_numer_denom(&mut self) -> Result<(), Cell> {
-        use prolog::number::PRational;
+        use prolog::number::Rational;
 
         let a0 = self.deref(Addr::Reg(0));
         if self.is_unbound(a0) {
@@ -71,7 +71,7 @@ impl Machine {
                 },
                 _ => unreachable!(),
             };
-            let n = Number::from(PRational::from((n1, n2)));
+            let n = Number::from(Rational::from((n1, n2)));
             let num = Num::from(n);
             self.registers[3] = Cell::Con(Constant::Number(num));
             self.unify(Addr::Reg(0), Addr::Reg(3));
@@ -348,7 +348,7 @@ impl Machine {
     }
 
     pub(super) fn log2(&mut self) -> Result<(), Cell> {
-        use prolog::number::PRational;
+        use prolog::number::Rational;
 
         let a0 = self.deref(Addr::Reg(0));
         let n0 = match self.store(a0) {
@@ -365,9 +365,9 @@ impl Machine {
                 _ => {
                     let (t, _) = r0.trunc().into();
                     let msb = t.bits();
-                    let mut m = PInteger::from(0);
+                    let mut m = Integer::from(0);
                     m.set_bit(msb, true);
-                    let r = PRational::from((t, m));
+                    let r = Rational::from((t, m));
                     let f = r.to_f64().unwrap().log2();
                     Ok(Number::from(msb as f64 + f))
                 }
@@ -377,9 +377,9 @@ impl Machine {
                 Some(f0) if f0.is_finite() => Ok(Number::from(f0.log2())),
                 _ => {
                     let msb = n0.bits();
-                    let mut m = PInteger::from(0);
+                    let mut m = Integer::from(0);
                     m.set_bit(msb, true);
-                    let r = PRational::from((n0.clone(), m));
+                    let r = Rational::from((n0.clone(), m));
                     let f = r.to_f64().unwrap().log2();
                     Ok(Number::from(msb as f64 + f))
                 }
@@ -408,7 +408,7 @@ impl Machine {
                 Number::from(n)
             }
             Number::Float(f0) => {
-                let n = PInteger::try_from_f64(*f0).unwrap();
+                let n = Integer::try_from_f64(*f0).unwrap();
                 Number::from(n)
             }
             n @ Number::Int(_) => n,
@@ -431,7 +431,7 @@ impl Machine {
                 Number::from(n)
             }
             Number::Float(f0) => {
-                let n = PInteger::try_from_f64(*f0).unwrap();
+                let n = Integer::try_from_f64(*f0).unwrap();
                 Number::from(n)
             }
             n @ Number::Int(_) => n,
@@ -454,7 +454,7 @@ impl Machine {
                 Number::from(n)
             }
             Number::Float(f0) => {
-                let n = PInteger::try_from_f64(*f0).unwrap();
+                let n = Integer::try_from_f64(*f0).unwrap();
                 Number::from(n)
             }
             n @ Number::Int(_) => n,
@@ -594,7 +594,7 @@ impl Machine {
             },
             _ => unreachable!(),
         };
-        assert!(n1 >= PInteger::from(0));
+        assert!(n1 >= Integer::from(0));
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {
@@ -640,7 +640,7 @@ impl Machine {
             },
             _ => unreachable!(),
         };
-        assert!(n1 >= PInteger::from(0));
+        assert!(n1 >= Integer::from(0));
         let n = if let Some(0) = n0.to_isize() {
             Number::Int(n0)
         } else {

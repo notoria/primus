@@ -11,13 +11,14 @@ extern crate ordered_float;
 extern crate rug;
 extern crate ryu;
 
+mod ll;
 #[macro_use]
 mod macros;
+pub mod integer;
 pub mod number;
-pub mod pinteger;
-pub mod prational;
+pub mod rational;
 
+pub use integer::Integer;
 pub use number::{Error, Number};
 pub use ordered_float::OrderedFloat;
-pub use pinteger::PInteger;
-pub use prational::PRational;
+pub use rational::Rational;

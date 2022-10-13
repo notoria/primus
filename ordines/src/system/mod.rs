@@ -1,4 +1,4 @@
-use prolog::{Atom, Constant, Num, Number, PInteger};
+use prolog::{Atom, Constant, Num, Number, Integer};
 
 mod compiler;
 mod error;
@@ -1470,10 +1470,10 @@ impl Machine {
                     };
                     let mut vn = match &*n {
                         Number::Int(ref n) => {
-                            let n26 = PInteger::from(26);
+                            let n26 = Integer::from(26);
                             let l = (n % n26.clone()).to_u8().unwrap();
                             let n = n / n26;
-                            if n == PInteger::from(0) {
+                            if n == Integer::from(0) {
                                 format!("{}", (b'A' + l) as char)
                             } else {
                                 format!("{}{}", (b'A' + l) as char, n)

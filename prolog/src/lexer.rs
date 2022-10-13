@@ -1,4 +1,4 @@
-use prolog_number::{Number, PInteger};
+use prolog_number::{Integer, Number};
 use prolog_stream::Stream;
 
 use crate::term::{Atom, Num, Var};
@@ -420,7 +420,7 @@ impl<'read> Lexer<'read> {
             break;
         }
         if integer {
-            let n: PInteger = num.parse().unwrap();
+            let n: Integer = num.parse().unwrap();
             let n = Number::from(n);
             Ok(Token::Number(Num::from(n)))
         } else {
@@ -589,7 +589,7 @@ impl<'read> Lexer<'read> {
             let _ = self.next_char();
         }
         if !num.is_empty() {
-            let n: PInteger = PInteger::from_str_radix(&num, radix).unwrap();
+            let n: Integer = Integer::from_str_radix(&num, radix).unwrap();
             let n = Number::from(n);
             Ok(Token::Number(Num::from(n)))
         } else {
