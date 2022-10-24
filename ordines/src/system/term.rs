@@ -1,8 +1,6 @@
 use prolog::{Atom, Term, Var};
 
-use crate::machine::Cell;
-use crate::machine::{Addr, Machine};
-use crate::predicate::Pi;
+use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

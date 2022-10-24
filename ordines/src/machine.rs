@@ -1,16 +1,56 @@
 use prolog::ops::{self, Ops};
-use prolog::{Constant, DoubleQuotes, Stream};
+use prolog::{Atom, Constant, DoubleQuotes, Stream};
 
 use crate::instructions::Instr;
-use crate::predicate::Pi;
 use crate::stack;
 
 use std::collections::HashMap;
+use std::fmt::{self, Debug};
 use std::mem;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::AtomicBool;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::Arc;
+
+/// Predicate Indicator.
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Pi(pub Atom, pub usize);
+
+impl Debug for Pi {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?}/{:?}", self.0, self.1)
+    }
+}
+
+impl From<(Atom, usize)> for Pi {
+    fn from((atom, arity): (Atom, usize)) -> Pi {
+        Pi(atom, arity)
+    }
+}
+
+impl From<(&Atom, usize)> for Pi {
+    fn from((atom, arity): (&Atom, usize)) -> Pi {
+        Pi(atom.clone(), arity)
+    }
+}
+
+/*
+impl Into<(Atom, usize)> for Pi {
+    fn into(self) -> (Atom, usize) {
+        (self.0, self.1)
+    }
+}
+// */
+
+impl Pi {
+    pub fn name(&self) -> &Atom {
+        &self.0
+    }
+
+    pub fn arity(&self) -> usize {
+        self.1
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {

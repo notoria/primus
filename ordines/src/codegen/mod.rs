@@ -5,8 +5,8 @@ use prolog::{Atom, Constant, Term, Var};
 use crate::instructions::{
     Choice, Control, Cut, Get, Indexing, Instr, Put, Rg, Set, Table, Unify,
 };
-use crate::machine::Code;
-use crate::predicate::{self, Clause, Pi, Predicate};
+use crate::machine::{Code, Pi};
+use crate::predicate::{self, Clause, Predicate};
 
 use std::cmp;
 use std::collections::{HashMap, HashSet};

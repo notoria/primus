@@ -1,7 +1,6 @@
 use prolog::{Constant, Num, Number};
 
-use crate::machine::{Addr, Cell, Machine, Mode};
-use crate::predicate::Pi;
+use crate::machine::{Addr, Cell, Machine, Mode, Pi};
 use crate::stack;
 
 use std::cmp::Ordering;

@@ -1,7 +1,6 @@
 use prolog::{Atom, Constant, Num, Number};
 
-use crate::machine::{Cell, Machine};
-use crate::predicate::Pi;
+use crate::machine::{Cell, Machine, Pi};
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::Ordering as AtomicOrdering;

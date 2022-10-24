@@ -1,8 +1,6 @@
-use prolog::{number, Atom, Constant, Num, Number, Integer};
+use prolog::{number, Atom, Constant, Integer, Num, Number};
 
-use crate::machine::Machine;
-use crate::machine::{Addr, Cell};
-use crate::predicate::Pi;
+use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
 

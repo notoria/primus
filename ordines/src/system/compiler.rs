@@ -1,12 +1,11 @@
-use prolog::{self, lexer, Atom, Constant, Num, Number, Term};
+use prolog::{self, Atom, Constant, Num, Number};
 
 use crate::codegen;
 use crate::instructions::{
     Choice, Control, Cut, Get, Indexing, Instr, Put, Rg, Set, Table, Unify,
 };
-use crate::machine::{Addr, Cell, Machine};
-use crate::predicate::{Clause, Pi};
-use crate::system::stream::Mode;
+use crate::machine::{Addr, Cell, Machine, Pi};
+use crate::predicate::Clause;
 
 use std::collections::HashMap;
 
@@ -42,7 +41,7 @@ impl Machine {
             };
             let a = self.deref(Addr::Heap(h));
             match *self.store(a) {
-                Cell::Fn(ref pi) => match pi.pair() {
+                Cell::Fn(ref pi) => match (&**pi.name(), pi.arity()) {
                     ("x", 1) => Rg::X(n),
                     ("y", 1) => Rg::Y(n),
                     _ => unreachable!(),
@@ -56,8 +55,8 @@ impl Machine {
                 _ => unreachable!(),
             };
             let a = self.deref(Addr::Heap(h));
-            match *self.store(a) {
-                Cell::Fn(ref pi) if pi.pair() == ("/", 2) => (),
+            match self.store(a) {
+                Cell::Fn(pi) if (&**pi.name(), pi.arity()) == ("/", 2) => (),
                 _ => unreachable!(),
             }
             let a = self.deref(Addr::Heap(h + 1));
@@ -106,7 +105,7 @@ impl Machine {
             } else {
                 unreachable!()
             };
-            let instr = match pi.pair() {
+            let instr = match (&**pi.name(), pi.arity()) {
                 ("put", 2) => {
                     let i = match reg_from(Addr::Heap(h + 2)) {
                         Rg::X(i) => i,
@@ -123,7 +122,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("variable", 1) => {
                             let a = a.unwrap();
                             let v = reg_from(Addr::Heap(a + 1));
@@ -172,7 +171,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("variable", 1) => {
                             let a = a.unwrap();
                             let v = reg_from(Addr::Heap(a + 1));
@@ -206,7 +205,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("variable", 1) => {
                             let v = reg_from(Addr::Heap(a + 1));
                             Instr::from(Set::Variable(v))
@@ -239,7 +238,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("variable", 1) => {
                             let v = reg_from(Addr::Heap(a + 1));
                             Instr::from(Unify::Variable(v))
@@ -275,7 +274,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("allocate", 1) => {
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
@@ -309,7 +308,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("try_me_else", 1) => {
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
@@ -351,7 +350,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("switch_on_term", 5) => {
                             let a = a.unwrap();
                             let n = usize_from(Addr::Heap(a + 1));
@@ -375,7 +374,7 @@ impl Machine {
                                     _ => unreachable!(),
                                 };
                                 if let Cell::Fn(ref pi) = self.heap[h] {
-                                    if pi.pair() != ("-", 2) {
+                                    if (&**pi.name(), pi.arity()) != ("-", 2) {
                                         unreachable!()
                                     }
                                 } else {
@@ -405,7 +404,7 @@ impl Machine {
                                     _ => unreachable!(),
                                 };
                                 if let Cell::Fn(ref pi) = self.heap[h] {
-                                    if pi.pair() != ("-", 2) {
+                                    if (&**pi.name(), pi.arity()) != ("-", 2) {
                                         unreachable!()
                                     }
                                 } else {
@@ -433,7 +432,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
-                    match pi.pair() {
+                    match (&**pi.name(), pi.arity()) {
                         ("block", 0) => Instr::from(Cut::Block),
                         ("neck", 0) => Instr::from(Cut::Neck),
                         ("get_level", 1) => {
@@ -474,7 +473,7 @@ impl Machine {
                 _ => unreachable!(),
             };
             match self.heap[h] {
-                Cell::Fn(ref pi) if pi.pair() == ("/", 2) => (),
+                Cell::Fn(ref pi) if (&**pi.name(), pi.arity()) == ("/", 2) => {}
                 _ => unreachable!(),
             }
             let a = self.deref(Addr::Heap(h + 1));
@@ -887,6 +886,9 @@ impl Machine {
     }
 
     pub(super) fn compile_from_stream(&mut self) -> Result<(), Cell> {
+        use prolog::{lexer, Term};
+        use crate::system::stream::Mode;
+
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {

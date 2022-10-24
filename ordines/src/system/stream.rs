@@ -6,8 +6,7 @@ use prolog::ops::{Priority, Specifier};
 use prolog::stream::{self, EndOfStream, EofAction};
 use prolog::{self, Atom, Constant, Num, Number, Stream, Term};
 
-use crate::machine::{Addr, Cell, Machine};
-use crate::predicate::Pi;
+use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -55,7 +54,8 @@ impl Machine {
             Cell::Lis(a) => return Err(domain_err(self, Cell::Lis(a), pi)),
             Cell::Str(a) => {
                 match &self.heap[a] {
-                    Cell::Fn(pi) if pi.pair() == ("stream", 1) => (),
+                    Cell::Fn(pi)
+                        if (&**pi.name(), pi.arity()) == ("stream", 1) => {}
                     Cell::Fn(_) => {
                         return Err(domain_err(self, Cell::Str(a), pi))
                     }
@@ -1214,8 +1214,9 @@ impl Machine {
                 let addr = self.deref(Addr::Heap(a));
                 match *self.store(addr) {
                     Cell::Str(a) => {
-                        match self.heap[a] {
-                            Cell::Fn(ref pi) if pi.pair() == ("=", 2) => (),
+                        match &self.heap[a] {
+                            Cell::Fn(pi)
+                                if (&**pi.name(), pi.arity()) == ("=", 2) => {}
                             _ => unreachable!(),
                         };
                         let a0 = self.deref(Addr::Heap(a + 2));

@@ -1,4 +1,4 @@
-use prolog::{Atom, Constant, Num, Number, Integer};
+use prolog::{Atom, Constant, Integer, Num, Number};
 
 mod compiler;
 mod error;
@@ -6,8 +6,7 @@ mod number;
 mod stream;
 mod term;
 
-use crate::machine::{Addr, Cell, Machine};
-use crate::predicate::Pi;
+use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
@@ -17,7 +16,7 @@ impl Machine {
     pub(super) fn meta_call(&mut self, mut pi: Pi) -> Result<Pi, Cell> {
         // Meta-predicates `call/N` and `$exec/N`.
         loop {
-            match pi.pair() {
+            match (&**pi.name(), pi.arity()) {
                 ("call", arity) if arity > 0 => self.b0 = self.b,
                 ("$exec", arity) if arity > 0 => (),
                 _ => break,
@@ -93,7 +92,7 @@ impl Machine {
         self.p = self.cp;
         loop {
             self.noa = pi.arity();
-            match pi.pair() {
+            match (&**pi.name(), pi.arity()) {
                 ("$info", 0) => {
                     use crate::instructions::Instr;
                     use std::mem;
