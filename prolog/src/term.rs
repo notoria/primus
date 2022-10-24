@@ -60,6 +60,33 @@ impl Term {
         }
     }
 
+    pub fn functor(&self) -> Option<(Constant, usize)> {
+        match self {
+            Term::Variable(_) => None,
+            Term::Atomic(constant) => Some((constant.clone(), 0)),
+            Term::Compound(name, args) => {
+                Some((Constant::Atom(name.clone()), args.len()))
+            }
+        }
+    }
+
+    pub fn indicator(&self) -> Option<(&Atom, usize)> {
+        match self {
+            Term::Variable(_) => None,
+            Term::Atomic(Constant::Number(_)) => None,
+            Term::Atomic(Constant::Atom(name)) => Some((name, 0)),
+            Term::Compound(name, args) => Some((name, args.len())),
+        }
+    }
+
+    pub fn args(&self) -> Option<&[Term]> {
+        match self {
+            Term::Variable(_) => None,
+            Term::Atomic(_) => Some(&[]),
+            Term::Compound(_, args) => Some(args),
+        }
+    }
+
     pub fn unfold_by_pi(self, pi: (&str, usize)) -> Vec<Term> {
         let mut pdl = vec![self];
         let mut terms = Vec::new();
