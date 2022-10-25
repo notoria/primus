@@ -1456,6 +1456,50 @@ impl Machine {
                     self.compile_predicates_from_clauses(Addr::Reg(0))
                 }
                 // Miscellaneous.
+                ("$args", 1) => {
+                    use std::env;
+
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                    let mut cells = Vec::new();
+                    let reserve = self.registers.len()
+                        + env::args()
+                            .map(|s| 2 + s.chars().count())
+                            .sum::<usize>();
+                    if self.heap.try_reserve(reserve).is_err()
+                        || cells.try_reserve(env::args().count()).is_err()
+                    {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi(Atom::from("throw"), 1);
+                        continue;
+                    }
+                    for s in env::args() {
+                        let mut list = list.clone();
+                        for c in s.chars().rev() {
+                            let h = self.h;
+                            let constant =
+                                Constant::Atom(Atom::from(String::from(c)));
+                            self.heap.push(Cell::Con(constant));
+                            self.heap.push(list);
+                            self.h += 2;
+
+                            list = Cell::Lis(h);
+                        }
+                        cells.push(list);
+                    }
+
+                    for cell in cells.into_iter().rev() {
+                        let h = self.h;
+                        self.heap.push(cell);
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+
+                    self.registers[1] = list;
+                    self.unify(Addr::Reg(0), Addr::Reg(1));
+                }
                 ("$nvariable", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
