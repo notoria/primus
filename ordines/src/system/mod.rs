@@ -6,6 +6,7 @@ mod number;
 mod stream;
 mod term;
 
+use crate::instructions::Instr;
 use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
@@ -78,6 +79,43 @@ impl Machine {
         Ok(pi)
     }
 
+    pub(super) fn code_pi(&self, p0: usize) -> Option<Pi> {
+        use crate::instructions::{Choice, Control};
+
+        if p0 >= self.codes.len() {
+            return None;
+        }
+        match self
+            .pi_code
+            .iter()
+            .filter(|&(_, &p)| p <= p0)
+            .max_by_key(|&(_, p)| p)
+            .map(|(pi, &p)| (pi.clone(), p))
+        {
+            // Some((pi, _)) => pi,
+            Some((pi, mut p)) => {
+                let p1 = p;
+                let mut exit = 0;
+                for instr in self.codes[p1..].iter() {
+                    match instr {
+                        Instr::Control(
+                            Control::Execute(_) | Control::Proceed,
+                        ) if exit == 0 => break,
+                        Instr::Choice(Choice::TryMeElse(_)) => exit += 1,
+                        Instr::Choice(Choice::TrustMe) => exit -= 1,
+                        _ => (),
+                    }
+                    p += 1;
+                    if p >= p0 {
+                        return Some(pi);
+                    }
+                }
+                None
+            }
+            None => None,
+        }
+    }
+
     pub(crate) fn call(&mut self, mut pi: Pi) {
         #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
         if self.interrupt.load(AtomicOrdering::SeqCst) {
@@ -85,6 +123,7 @@ impl Machine {
             self.registers[0] = cell;
             pi = Pi(Atom::from("throw"), 1);
         }
+        let p = self.p;
         // Prematurely but OK.
         // Either the new P is useless because of CODE.
         // Or it is the correct continuation like `true/0`.
@@ -94,7 +133,6 @@ impl Machine {
             self.noa = pi.arity();
             match (&**pi.name(), pi.arity()) {
                 ("$info", 0) => {
-                    use crate::instructions::Instr;
                     use std::mem;
                     eprintln!("size of `Addr`: {}", mem::size_of::<Addr>());
                     eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
@@ -1767,35 +1805,42 @@ impl Machine {
                     self.p = self.code(&pi).unwrap()
                 }
                 (s, arity) => {
-                    let category = Constant::Atom(Atom::from("procedure"));
-                    let culprit;
-                    let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
-                    let num = Num::from(Number::from(arity));
-                    let c1 = Cell::Con(Constant::Number(num));
-                    let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
+                    let throw = Pi(Atom::from("throw"), 1);
+                    match self.code(&throw) {
+                        Some(_p) => {
+                            let category =
+                                Constant::Atom(Atom::from("procedure"));
+                            let culprit;
+                            let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
+                            let num = Num::from(Number::from(arity));
+                            let c1 = Cell::Con(Constant::Number(num));
+                            let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
 
-                    let h = self.h;
-                    culprit = Cell::Str(h + 1);
-                    // PutStructure
-                    self.heap.push(culprit.clone()); // (/)/2
-                    self.heap.push(fn0);
-                    self.h += 2;
-                    // PutConstant
-                    self.heap.push(c0);
-                    self.heap.push(c1);
-                    self.h += 2;
+                            let h = self.h;
+                            culprit = Cell::Str(h + 1);
+                            // PutStructure
+                            self.heap.push(culprit.clone()); // (/)/2
+                            self.heap.push(fn0);
+                            self.h += 2;
+                            // PutConstant
+                            self.heap.push(c0);
+                            self.heap.push(c1);
+                            self.h += 2;
 
-                    let old_pi = pi.clone();
-                    let cell = self.existence_error(category, culprit, pi);
-                    self.registers[0] = cell;
+                            pi = match self.code_pi(p) {
+                                Some(pi) => pi,
+                                None => Pi(Atom::from("call"), 1),
+                            };
+                            let cell =
+                                self.existence_error(category, culprit, pi);
+                            self.registers[0] = cell;
 
-                    self.noa = 1;
-                    pi = Pi(Atom::from("throw"), 1);
-                    // self.b0 = self.b;
-                    match self.code(&pi) {
-                        Some(p) => self.p = p,
+                            pi = throw;
+                            self.noa = pi.arity();
+                            self.p = _p;
+                        }
                         None => {
-                            panic!("throw/1 isn't defined. Found: {:?}", old_pi)
+                            panic!("throw/1 isn't defined. Found: {:?}", pi)
                         }
                     }
                 }
