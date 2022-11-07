@@ -135,14 +135,16 @@ impl<'read> Lexer<'read> {
         loop {
             peek = self.peek_char()?;
             match (c, peek) {
-                (c0, Some(ch)) if layout_char(c0) => {
+                (c0, Some(c1)) if layout_char(c0) => {
                     layout = true;
-                    let _ = self.next_char();
-                    c = ch;
-                    continue;
+                    c = self.next_char()?;
+                    debug_assert!(c1 == c)
                 }
                 (c0, None) if layout_char(c0) => {
-                    return Err(Error::UnexpectedEof)
+                    return match self.next_char() {
+                        Err(Error::UnexpectedEof) => Err(Error::UnexpectedEof),
+                        result => panic!("Unexpected char: {:?}", result),
+                    }
                 }
                 (c0, _) if end_line_comment_char(c0) => {
                     layout = true;
