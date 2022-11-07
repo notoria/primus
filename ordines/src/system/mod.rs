@@ -1081,13 +1081,13 @@ impl Machine {
                                 .open_with_bytes(number);
                             let mut lexer = prolog::Lexer::new(&mut stream);
                             match lexer.token() {
-                                Ok(Token::Number(n)) if lexer.eof() => {
+                                Ok(Token::Number(n)) if lexer.is_eof() => {
                                     Constant::Number(n)
                                 }
                                 Ok(Token::Atom(s)) if &*s == "-" => match lexer
                                     .token()
                                 {
-                                    Ok(Token::Number(n)) if lexer.eof() => {
+                                    Ok(Token::Number(n)) if lexer.is_eof() => {
                                         let n = (-&*n).unwrap();
                                         Constant::Number(Num::from(n))
                                     }

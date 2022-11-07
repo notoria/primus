@@ -121,7 +121,7 @@ impl<'read> Lexer<'read> {
         self.stack.is_empty()
     }
 
-    pub fn eof(&mut self) -> bool {
+    pub fn is_eof(&mut self) -> bool {
         self.stack.is_empty() && self.stream.peek_char().is_none()
     }
 
