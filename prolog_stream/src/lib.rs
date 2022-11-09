@@ -1,11 +1,14 @@
-#![feature(once_cell)]
-mod raw;
+pub mod raw;
+mod read;
 
-use std::cell::RefCell;
+pub use crate::read::BufReader4;
+
+use std::cell::{Ref, RefCell, RefMut};
 use std::error;
 use std::fmt::{self, Debug, Display};
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom, Write};
+use std::fs;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::path::Path;
 use std::rc::Rc;
 use std::str;
@@ -33,9 +36,8 @@ fn read_char<R: Read>(
                 }
             }
         }
-        match str::from_utf8(&buf[..len]) {
-            Ok(s) => return Some(Ok(s.chars().next().unwrap())),
-            Err(_) => (),
+        if let Ok(s) = str::from_utf8(&buf[..len]) {
+            return s.chars().next().map(Ok);
         }
     }
     let byte = buf[0];
@@ -115,6 +117,12 @@ pub struct StreamOptions {
     ty: Type,
     reposition: bool,
     eof_action: EofAction,
+}
+
+impl Default for StreamOptions {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl StreamOptions {
@@ -214,7 +222,7 @@ impl StreamOptions {
             Err(e) if e.kind() == io::ErrorKind::NotFound => (),
             e => panic!("{:?}", e),
         }
-        match OpenOptions::new()
+        match fs::OpenOptions::new()
             .read(self.read)
             .create(create_write)
             .write(create_write)
@@ -223,10 +231,7 @@ impl StreamOptions {
             .open(path)
         {
             Ok(file) => {
-                self.name = match path.to_str() {
-                    Some(name) => Some(name.to_owned()),
-                    None => None,
-                };
+                self.name = path.to_str().map(|name| name.to_owned());
                 Ok(self.with_raw(raw::Stream::File(file)))
             }
             // Resource issue.
@@ -243,7 +248,7 @@ impl StreamOptions {
         if self.truncate {
             bytes.clear();
         }
-        self.with_raw(raw::Stream::Cursor(Cursor::new(bytes)))
+        self.with_raw(raw::Stream::Cursor(io::Cursor::new(bytes)))
     }
 }
 
@@ -272,30 +277,37 @@ pub struct Stream {
 
 impl Stream {
     pub fn stdin() -> Stream {
+        let file = unsafe { fs::File::from_raw_fd(io::stdin().as_raw_fd()) };
+        let inner = BufReader4::new(file);
+        let eof = false;
         StreamOptions::new()
             .read(true)
             .ty(Type::Text)
             .reposition(false)
             .eof_action(EofAction::Reset)
-            .with_raw(raw::Stream::Stdin)
+            .with_raw(raw::Stream::Stdin { inner, eof })
     }
 
     pub fn stdout() -> Stream {
+        let file = unsafe { fs::File::from_raw_fd(io::stdout().as_raw_fd()) };
+        let inner = io::BufWriter::with_capacity(1 << 13, file);
         StreamOptions::new()
             .append(true)
             .ty(Type::Text)
             .reposition(false)
             .eof_action(EofAction::Reset)
-            .with_raw(raw::Stream::Stdout)
+            .with_raw(raw::Stream::Stdout { inner })
     }
 
     pub fn stderr() -> Stream {
+        let file = unsafe { fs::File::from_raw_fd(io::stderr().as_raw_fd()) };
+        let inner = io::BufWriter::with_capacity(1 << 13, file);
         StreamOptions::new()
             .append(true)
             .ty(Type::Text)
             .reposition(false)
             .eof_action(EofAction::Reset)
-            .with_raw(raw::Stream::Stderr)
+            .with_raw(raw::Stream::Stderr { inner })
     }
 
     pub fn options() -> StreamOptions {
@@ -306,10 +318,18 @@ impl Stream {
         match self.state.borrow().inner {
             raw::Stream::Cursor(_) => Kind::Cursor,
             raw::Stream::File(_) => Kind::File,
-            raw::Stream::Stdin => Kind::Stdin,
-            raw::Stream::Stdout => Kind::Stdout,
-            raw::Stream::Stderr => Kind::Stderr,
+            raw::Stream::Stdin { .. } => Kind::Stdin,
+            raw::Stream::Stdout { .. } => Kind::Stdout,
+            raw::Stream::Stderr { .. } => Kind::Stderr,
         }
+    }
+
+    pub fn borrow_raw<'a>(&'a self) -> Ref<'a, raw::Stream> {
+        Ref::map(self.state.borrow(), |state| &state.inner)
+    }
+
+    pub fn borrow_raw_mut<'a>(&'a self) -> RefMut<'a, raw::Stream> {
+        RefMut::map(self.state.borrow_mut(), |state| &mut state.inner)
     }
 
     pub fn is_read(&self) -> bool {
@@ -403,7 +423,14 @@ impl Stream {
                     Err(_) => (), // Ignore this?
                 }
             }
-            raw::Stream::Stdin | raw::Stream::Stdout | raw::Stream::Stderr => {
+            raw::Stream::Stdin { eof, .. } => {
+                if *eof {
+                    state.eos = EndOfStream::At
+                } else {
+                    state.eos = EndOfStream::Not
+                }
+            }
+            raw::Stream::Stdout { .. } | raw::Stream::Stderr { .. } => {
                 state.eos = EndOfStream::Not
             }
         }
@@ -431,13 +458,16 @@ impl Stream {
         match &mut self.state.borrow_mut().inner {
             raw::Stream::Cursor(cursor) => cursor.bytes().next(),
             raw::Stream::File(file) => file.bytes().next(),
-            raw::Stream::Stdin => {
-                let stdin = stdin();
-                let mut handle = stdin.lock();
-                handle.next_byte()
+            raw::Stream::Stdin { inner, eof } => {
+                if *eof {
+                    *eof = false;
+                    None
+                } else {
+                    inner.next_byte()
+                }
             }
-            raw::Stream::Stdout => unreachable!(),
-            raw::Stream::Stderr => unreachable!(),
+            raw::Stream::Stdout { .. } => unreachable!(),
+            raw::Stream::Stderr { .. } => unreachable!(),
         }
     }
 
@@ -463,13 +493,21 @@ impl Stream {
                 let _ = file.seek(SeekFrom::Start(pos));
                 option
             }
-            raw::Stream::Stdin => {
-                let stdin = stdin();
-                let mut handle = stdin.lock();
-                handle.peek_byte()
+            raw::Stream::Stdin { inner, eof } => {
+                if *eof {
+                    None
+                } else {
+                    match inner.peek_byte() {
+                        None => {
+                            *eof = true;
+                            None
+                        }
+                        option => option,
+                    }
+                }
             }
-            raw::Stream::Stdout => unreachable!(),
-            raw::Stream::Stderr => unreachable!(),
+            raw::Stream::Stdout { .. } => unreachable!(),
+            raw::Stream::Stderr { .. } => unreachable!(),
         }
     }
 
@@ -507,13 +545,16 @@ impl Stream {
                     None => None,
                 }
             }
-            raw::Stream::Stdin => {
-                let stdin = stdin();
-                let mut handle = stdin.lock();
-                handle.next_char()
+            raw::Stream::Stdin { inner, eof } => {
+                if *eof {
+                    *eof = false;
+                    None
+                } else {
+                    inner.next_char()
+                }
             }
-            raw::Stream::Stdout => unreachable!(),
-            raw::Stream::Stderr => unreachable!(),
+            raw::Stream::Stdout { .. } => unreachable!(),
+            raw::Stream::Stderr { .. } => unreachable!(),
         }
     }
 
@@ -541,13 +582,21 @@ impl Stream {
                 let _ = file.seek(SeekFrom::Start(pos));
                 option
             }
-            raw::Stream::Stdin => {
-                let stdin = stdin();
-                let mut handle = stdin.lock();
-                handle.peek_char()
+            raw::Stream::Stdin { inner, eof } => {
+                if *eof {
+                    None
+                } else {
+                    match inner.peek_char() {
+                        None => {
+                            *eof = true;
+                            None
+                        }
+                        option => option,
+                    }
+                }
             }
-            raw::Stream::Stdout => unreachable!(),
-            raw::Stream::Stderr => unreachable!(),
+            raw::Stream::Stdout { .. } => unreachable!(),
+            raw::Stream::Stderr { .. } => unreachable!(),
         }
     }
 
@@ -558,9 +607,9 @@ impl Stream {
         match &mut self.state.borrow_mut().inner {
             raw::Stream::Cursor(_) => Ok(()),
             raw::Stream::File(file) => file.sync_all(),
-            raw::Stream::Stdin => Ok(()),
-            raw::Stream::Stdout => Ok(()),
-            raw::Stream::Stderr => Ok(()),
+            raw::Stream::Stdin { .. } => Ok(()),
+            raw::Stream::Stdout { .. } => Ok(()),
+            raw::Stream::Stderr { .. } => Ok(()),
         }
     }
 }
@@ -577,13 +626,16 @@ impl Read for Stream {
         match &mut self.state.borrow_mut().inner {
             raw::Stream::Cursor(cursor) => cursor.read(buf),
             raw::Stream::File(file) => file.read(buf),
-            raw::Stream::Stdin => {
-                let stdin = stdin();
-                let mut handle = stdin.lock();
-                handle.read(buf)
+            raw::Stream::Stdin { inner, eof } => {
+                if *eof {
+                    *eof = false;
+                    Ok(0)
+                } else {
+                    inner.read(buf)
+                }
             }
-            raw::Stream::Stdout => unreachable!(),
-            raw::Stream::Stderr => unreachable!(),
+            raw::Stream::Stdout { .. } => unreachable!(),
+            raw::Stream::Stderr { .. } => unreachable!(),
         }
     }
 }
@@ -606,17 +658,9 @@ impl Write for Stream {
                 cursor.write(buf)
             }
             raw::Stream::File(file) => file.write(buf),
-            raw::Stream::Stdin => unreachable!(),
-            raw::Stream::Stdout => {
-                let stdout = io::stdout();
-                let mut handle = stdout.lock();
-                handle.write(buf)
-            }
-            raw::Stream::Stderr => {
-                let stderr = io::stderr();
-                let mut handle = stderr.lock();
-                handle.write(buf)
-            }
+            raw::Stream::Stdin { .. } => unreachable!(),
+            raw::Stream::Stdout { inner } => inner.write(buf),
+            raw::Stream::Stderr { inner } => inner.write(buf),
         }
     }
 
@@ -631,312 +675,9 @@ impl Write for Stream {
         match &mut self.state.borrow_mut().inner {
             raw::Stream::Cursor(cursor) => cursor.flush(),
             raw::Stream::File(file) => file.flush(),
-            raw::Stream::Stdin => unreachable!(),
-            raw::Stream::Stdout => {
-                let stdout = io::stdout();
-                let mut handle = stdout.lock();
-                handle.flush()
-            }
-            raw::Stream::Stderr => {
-                let stderr = io::stderr();
-                let mut handle = stderr.lock();
-                handle.flush()
-            }
+            raw::Stream::Stdin { .. } => unreachable!(),
+            raw::Stream::Stdout { inner } => inner.flush(),
+            raw::Stream::Stderr { inner } => inner.flush(),
         }
     }
-}
-
-/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    Standard input.
-- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
-
-#[derive(Debug)]
-struct BufReader4<R> {
-    buf: [u8; 4],
-    len: u8,
-    inner: R,
-}
-
-impl<R> BufReader4<R> {
-    fn new(inner: R) -> BufReader4<R> {
-        BufReader4 {
-            buf: [0; 4],
-            len: 0,
-            inner,
-        }
-    }
-
-    fn buffer(&self) -> &[u8] {
-        &self.buf[..self.len as _]
-    }
-
-    fn capacity(&self) -> usize {
-        self.buf.len()
-    }
-}
-
-impl<R: Read> BufReader4<R> {
-    fn next_byte(&mut self) -> Option<Result<u8, io::Error>> {
-        match self.peek_byte() {
-            Some(result) => {
-                self._consume(1);
-                Some(result)
-            }
-            None => None,
-        }
-    }
-
-    fn peek_byte(&mut self) -> Option<Result<u8, io::Error>> {
-        match self.fill_buf() {
-            Ok(buffer) => match buffer.first().cloned() {
-                Some(b) => Some(Ok(b)),
-                None => None,
-            },
-            Err(e) => Some(Err(e)),
-        }
-    }
-
-    fn next_char(&mut self) -> Option<Result<char, io::Error>> {
-        match self.peek_char() {
-            None => None,
-            Some(Ok(c)) => {
-                self._consume(c.len_utf8());
-                Some(Ok(c))
-            }
-            Some(e) => {
-                self._consume(1);
-                Some(e)
-            }
-        }
-    }
-
-    fn peek_char(&mut self) -> Option<Result<char, io::Error>> {
-        let mut bytes = (&mut self.inner).bytes();
-        loop {
-            if self.len != 0 {
-                match str::from_utf8(&self.buf[..self.len as _]) {
-                    Ok(s) => {
-                        let c = s.chars().next().unwrap();
-                        return Some(Ok(c));
-                    }
-                    Err(_) => (),
-                }
-            }
-            if self.len >= 4 {
-                break;
-            }
-            match bytes.next() {
-                Some(Ok(byte)) => {
-                    self.buf[self.len as usize] = byte;
-                    self.len += 1;
-                }
-                Some(Err(e)) => return Some(Err(e)),
-                None => {
-                    if self.len == 0 {
-                        return None;
-                    } else {
-                        let kind = io::ErrorKind::UnexpectedEof;
-                        let byte = self.buf[0];
-                        let bad_err = BadUtf8Error { byte };
-                        return Some(Err(io::Error::new(kind, bad_err)));
-                    }
-                }
-            }
-        }
-        let byte = self.buf[0];
-        let kind = io::ErrorKind::InvalidData;
-        Some(Err(io::Error::new(kind, BadUtf8Error { byte })))
-    }
-
-    fn _consume(&mut self, amt: usize) {
-        if amt >= self.len as _ {
-            self.len = 0;
-        } else {
-            self.len -= amt as u8;
-            self.buf.rotate_left(amt);
-        }
-    }
-}
-
-impl<R: Read> Read for BufReader4<R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if self.len == 0 && buf.len() >= 4 {
-            return self.inner.read(buf);
-        }
-        let nread = {
-            let mut rem = self.fill_buf()?;
-            rem.read(buf)?
-        };
-        self._consume(nread);
-        Ok(nread)
-    }
-}
-
-impl<R: Read> BufRead for BufReader4<R> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        if self.len == 0 {
-            self.len = self.inner.read(&mut self.buf)?.try_into().unwrap();
-        }
-        Ok(&self.buf[..self.len as _])
-    }
-
-    fn consume(&mut self, amt: usize) {
-        self._consume(amt)
-    }
-}
-
-use std::io::IoSliceMut;
-use std::sync::{Mutex, MutexGuard, OnceLock};
-
-pub struct StdinLock<'a> {
-    inner: MutexGuard<'a, BufReader4<File>>,
-}
-
-impl fmt::Debug for StdinLock<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StdinLock").finish_non_exhaustive()
-    }
-}
-
-impl<'a> StdinLock<'a> {
-    pub fn buffer(&self) -> &[u8] {
-        self.inner.buffer()
-    }
-
-    pub fn capacity(&self) -> usize {
-        self.inner.capacity()
-    }
-
-    pub fn next_byte(&mut self) -> Option<Result<u8, io::Error>> {
-        self.inner.next_byte()
-    }
-
-    pub fn peek_byte(&mut self) -> Option<Result<u8, io::Error>> {
-        self.inner.peek_byte()
-    }
-
-    pub fn next_char(&mut self) -> Option<Result<char, io::Error>> {
-        self.inner.next_char()
-    }
-
-    pub fn peek_char(&mut self) -> Option<Result<char, io::Error>> {
-        self.inner.peek_char()
-    }
-}
-
-impl Read for StdinLock<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.inner.read(buf)
-    }
-
-    fn read_vectored(
-        &mut self,
-        bufs: &mut [IoSliceMut<'_>],
-    ) -> io::Result<usize> {
-        self.inner.read_vectored(bufs)
-    }
-
-    // #[inline]
-    // fn is_read_vectored(&self) -> bool {
-    //     self.inner.is_read_vectored()
-    // }
-
-    // #[inline]
-    // unsafe fn initializer(&self) -> Initializer {
-    //     Initializer::nop()
-    // }
-
-    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
-        self.inner.read_to_end(buf)
-    }
-
-    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
-        self.inner.read_to_string(buf)
-    }
-
-    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
-        self.inner.read_exact(buf)
-    }
-}
-
-impl BufRead for StdinLock<'_> {
-    fn fill_buf(&mut self) -> io::Result<&[u8]> {
-        self.inner.fill_buf()
-    }
-
-    fn consume(&mut self, n: usize) {
-        self.inner.consume(n)
-    }
-
-    fn read_until(&mut self, byte: u8, buf: &mut Vec<u8>) -> io::Result<usize> {
-        self.inner.read_until(byte, buf)
-    }
-
-    fn read_line(&mut self, buf: &mut String) -> io::Result<usize> {
-        self.inner.read_line(buf)
-    }
-}
-
-pub struct Stdin {
-    inner: &'static Mutex<BufReader4<File>>,
-}
-
-impl fmt::Debug for Stdin {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Stdin").finish_non_exhaustive()
-    }
-}
-
-impl Stdin {
-    pub fn lock(&self) -> StdinLock<'_> {
-        StdinLock {
-            inner: self.inner.lock().unwrap_or_else(|e| e.into_inner()),
-        }
-    }
-}
-
-impl Read for Stdin {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.lock().read(buf)
-    }
-
-    fn read_vectored(
-        &mut self,
-        bufs: &mut [IoSliceMut<'_>],
-    ) -> io::Result<usize> {
-        self.lock().read_vectored(bufs)
-    }
-
-    // #[inline]
-    // fn is_read_vectored(&self) -> bool {
-    //     self.lock().is_read_vectored()
-    // }
-
-    // #[inline]
-    // unsafe fn initializer(&self) -> Initializer {
-    //     Initializer::nop()
-    // }
-
-    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
-        self.lock().read_to_end(buf)
-    }
-
-    fn read_to_string(&mut self, buf: &mut String) -> io::Result<usize> {
-        self.lock().read_to_string(buf)
-    }
-
-    fn read_exact(&mut self, buf: &mut [u8]) -> io::Result<()> {
-        self.lock().read_exact(buf)
-    }
-}
-
-// TODO: Try `parking_lot`.
-pub fn stdin() -> Stdin {
-    static INSTANCE: OnceLock<Mutex<BufReader4<File>>> = OnceLock::new();
-    let inner = INSTANCE.get_or_init(|| {
-        // TODO: Handle other systems.
-        let stdin = File::open("/dev/stdin").unwrap();
-        Mutex::new(BufReader4::new(stdin))
-    });
-    Stdin { inner }
 }

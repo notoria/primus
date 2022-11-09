@@ -825,9 +825,12 @@ impl Machine {
         let c = match stream.kind() {
             #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
             stream::Kind::Stdin => {
-                let stdin = stream::stdin();
-                let mut handle = stdin.lock();
-                if handle.buffer().is_empty() {
+                let raw = &mut *stream.borrow_raw_mut();
+                let inner = match raw {
+                    stream::raw::Stream::Stdin { inner, .. } => inner,
+                    _ => unreachable!(),
+                };
+                if inner.buffer().is_empty() {
                     if terminal::enable_raw_mode().is_ok() {
                         let key;
                         loop {
@@ -880,12 +883,10 @@ impl Machine {
                         }
                     } else {
                         eprintln!("failed to enable raw mode");
-                        handle.next_char()
+                        inner.next_char()
                     }
                 } else {
-                    handle.next_char()
-                    // drop(handle);
-                    // stream.next_char()
+                    inner.next_char()
                 }
             }
             _ => stream.next_char(),
