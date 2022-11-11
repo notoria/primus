@@ -208,8 +208,8 @@ impl Machine {
     pub fn reset(&mut self) {
         self.h = 0;
         self.s = 0;
-        self.p = self.codes.len();
-        self.cp = self.codes.len();
+        self.p = usize::MAX;
+        self.cp = usize::MAX;
         self.e = 0;
         self.b = 0;
         self.b0 = 0;

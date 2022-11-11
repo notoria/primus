@@ -222,14 +222,8 @@ impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
         let cp = self.codes.len();
-        // eprintln!("instr: {:?}", instructions);
         self.codes.extend(instructions.iter().cloned());
-        // self.codes
-        //     .iter()
-        //     .enumerate()
-        //     .for_each(|c| eprintln!("{:?}", c));
-        debug_assert!(self.p == cp);
-        // eprintln!("codes: {:?}", self.codes);
+        self.p = cp;
         self.cp = usize::MAX;
         // No interactive backtracking.
         for _i in 0.. {
