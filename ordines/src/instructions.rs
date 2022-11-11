@@ -328,7 +328,8 @@ impl Machine {
             Put::UnsafeValue(n, i) => {
                 let e = self.e;
                 let addr = self.deref(Addr::Stack(e + 3 + n));
-                if addr < Addr::Stack(e) {
+                // Slow but definition.
+                if addr < Addr::Stack(e) || !self.is_unbound(addr) {
                     self.registers[i] = self.store(addr).clone();
                 } else {
                     let h = self.h;
