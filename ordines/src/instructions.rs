@@ -687,6 +687,7 @@ impl Machine {
                 self.p += 1;
             }
             Control::Call(pi, n) => {
+                self.noa = pi.arity();
                 let e = self.e;
                 if self.b < e {
                     *self.stack[e + 2].num_mut().unwrap() = n;
@@ -695,7 +696,10 @@ impl Machine {
                 self.cp = self.p + 1;
                 self.call(pi)
             }
-            Control::Execute(pi) => self.call(pi),
+            Control::Execute(pi) => {
+                self.noa = pi.arity();
+                self.call(pi)
+            }
             Control::Proceed => self.p = self.cp,
         }
     }
