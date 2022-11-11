@@ -278,18 +278,14 @@ impl Machine {
     }
 
     // Page 25 or 113 of the wambook.
-    pub(crate) fn deref(&self, mut a: Addr) -> Addr {
+    pub(crate) fn deref(&self, mut a0: Addr) -> Addr {
         loop {
-            let cell = self.store(a);
-            if let Cell::Ref(a0) = *cell {
-                if a != a0 {
-                    a = a0;
-                    continue;
-                }
+            match *self.store(a0) {
+                Cell::Ref(a) if a != a0 => a0 = a,
+                _ => break,
             }
-            break;
         }
-        a
+        a0
     }
 
     // Page 20 and 116 of the wambook.
