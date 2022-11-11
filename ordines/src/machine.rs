@@ -143,11 +143,11 @@ impl Machine {
     pub fn new() -> Machine {
         let ops = ops::default();
 
-        let registers =
-            (0..).take(32).map(|i| Cell::Ref(Addr::Reg(i))).collect();
-        // let mut stack = Stack::with_capacity(32);
-        // // One dummy element since zero is used to represent no element.
-        // stack.push(stack::Cell::Num(0));
+        let reserve = 32;
+        let registers = (0..)
+            .take(reserve)
+            .map(|i| Cell::Ref(Addr::Reg(i)))
+            .collect();
 
         let mut streams = HashMap::new();
         streams.insert(0, Stream::stdin());
@@ -160,8 +160,8 @@ impl Machine {
         Machine {
             flags: Flags::default(),
             ops,
-            codes: Code::new(),
-            pi_code: HashMap::new(),
+            codes: Code::with_capacity(reserve),
+            pi_code: HashMap::with_capacity(reserve),
 
             h: 0,
             s: 0,
@@ -176,16 +176,16 @@ impl Machine {
             noa: 0,
 
             block: 0,
-            ball: Vec::new(),
+            ball: Vec::with_capacity(reserve),
 
             streams,
             alias_stream,
 
-            heap: Heap::with_capacity(32),
+            heap: Heap::with_capacity(reserve),
             mode: Mode::Write,
             registers,
-            stack: Stack::with_capacity(32),
-            trail: Trail::with_capacity(32),
+            stack: Stack::with_capacity(reserve),
+            trail: Trail::with_capacity(reserve),
 
             #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
             interrupt: {
