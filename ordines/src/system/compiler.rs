@@ -1,3 +1,4 @@
+use log::{info, warn};
 use prolog::{self, Atom, Constant, Num, Number};
 
 use crate::codegen;
@@ -457,13 +458,22 @@ impl Machine {
             };
             code.push(instr);
         }
-        // code.iter().for_each(|instr| eprintln!("{:?}", instr));
+        {
+            let mut p = self.codes.len();
+            info!("{:?}", pi);
+            code.iter().for_each(|instr| {
+                info!("{} {:?}", p, instr);
+                p += 1
+            });
+        }
         let code_addr = self.codes.len();
         self.codes.append(&mut code);
         // What if the predicate already exists? Overwrite?
         // The predicate cannot be overwritten in-place (it may be in
         // execution).
-        self.pi_code.insert(pi, code_addr);
+        if self.pi_code.insert(pi.clone(), code_addr).is_some() {
+            warn!("Overwriting predicate {:?}", pi);
+        }
     }
 
     pub(super) fn disassemble(&mut self) {
@@ -532,23 +542,27 @@ impl Machine {
         let mut code = Vec::new();
         // TODO: How to handle system predicate?
         // What if it isn't in the database (does not exist)?
-        if let Some(p) = self.code(&pi) {
-            let mut exit = 0;
-            for instr in &self.codes[p..] {
-                code.push(instr.clone());
-                match instr {
-                    Instr::Control(Control::Execute(_) | Control::Proceed)
-                        if exit == 0 =>
-                    {
-                        break
+        match self.code(&pi) {
+            None => {
+                warn!("Unknown: {:?}", pi);
+                self.fail = true;
+                return;
+            }
+            Some(p) => {
+                let mut exit = 0;
+                for instr in &self.codes[p..] {
+                    code.push(instr.clone());
+                    match instr {
+                        Instr::Control(
+                            Control::Execute(_) | Control::Proceed,
+                        ) if exit == 0 => break,
+                        Instr::Choice(Choice::TryMeElse(_)) => exit += 1,
+                        Instr::Choice(Choice::TrustMe) => exit -= 1,
+                        _ => (),
                     }
-                    Instr::Choice(Choice::TryMeElse(_)) => exit += 1,
-                    Instr::Choice(Choice::TrustMe) => exit -= 1,
-                    _ => (),
                 }
             }
         }
-        // code.iter().for_each(|instr| eprintln!("{:?}", instr));
         let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
         let mut cells = Vec::with_capacity(code.len() * 2);
         for instr in code.into_iter().rev() {
@@ -969,6 +983,7 @@ impl Machine {
                     }
                 });
         }
+
         let (cell, _, _, _) = self.term_to_heap(term);
 
         self.registers[2] = cell;
@@ -997,9 +1012,16 @@ impl Machine {
             .map(|a| Clause::try_from(self.term_from_heap(a)).unwrap())
             .collect();
         {
+            let mut p = self.codes.len();
             codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
-                // .inspect(|pair| eprintln!("{:?}", pair))
+                .inspect(|(pi, code)| {
+                    info!("{:?}", pi);
+                    code.iter().for_each(|instr| {
+                        info!("{} {:?}", p, instr);
+                        p += 1
+                    })
+                })
                 .for_each(|(pi, code)| {
                     let code_addr = self.codes.len();
                     let has_cut = code[1..].iter().any(|i| match i {

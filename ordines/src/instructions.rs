@@ -1,3 +1,4 @@
+use log::trace;
 use prolog::{Constant, Num, Number};
 
 use crate::machine::{Addr, Cell, Machine, Mode, Pi};
@@ -269,7 +270,7 @@ impl Machine {
                 }
             };
             let instr = instr.clone();
-            // eprintln!("Instr: {:?} {:?}", self.p, instr);
+            trace!("Instr: {:?} {:?}", self.p, instr);
             match instr {
                 Instr::Put(instr) => self.execute_put(instr),
                 Instr::Get(instr) => self.execute_get(instr),

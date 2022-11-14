@@ -8,13 +8,16 @@ license = "MIT OR Apache-2.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [features]
-default = ["interrupt", "num"]
+default = ["interrupt", "num", "logger"]
 interrupt = ["signal-hook"]
 num = ["prolog/num"]
 rug = ["prolog/rug"]
+logger = ["env_logger"]
 
 [dependencies]
 prolog = { path = "../prolog", default-features = false }
+log = "0.4.0"
+env_logger = { version = "0.9.0", default-features = false, features = ["termcolor", "atty", "regex"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 signal-hook = { version = "0.3.14", optional = true }

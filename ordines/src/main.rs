@@ -1,6 +1,9 @@
 #![feature(unix_sigpipe)]
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 extern crate crossterm;
+#[cfg(feature = "logger")]
+extern crate env_logger;
+extern crate log;
 extern crate prolog;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 extern crate signal_hook;
@@ -20,6 +23,10 @@ use crate::predicate::Clause;
 
 #[unix_sigpipe = "inherit"]
 fn main() {
+    #[cfg(feature = "logger")]
+    {
+        env_logger::builder().format_timestamp(None).init()
+    }
     let mut m = Machine::new();
     // let mut stream = Stream::options()
     //     .read(true)
