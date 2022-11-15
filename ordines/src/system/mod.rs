@@ -425,10 +425,6 @@ impl Machine {
                             Number::Int(n) => {
                                 let _ = n.signum().to_usize().unwrap();
                                 if let Some(n) = n.to_usize() {
-                                    if n == 0 {
-                                        self.fail = true;
-                                        break;
-                                    }
                                     n
                                 } else {
                                     self.fail = true;
@@ -442,21 +438,21 @@ impl Machine {
                     let a = match *self.store(a2) {
                         Cell::Str(a) => {
                             if let Cell::Fn(pi) = &self.heap[a] {
-                                if n > pi.arity() {
+                                if n >= pi.arity() {
                                     self.fail = true;
                                     break;
                                 }
-                                a + n
+                                a + 1 + n
                             } else {
                                 unreachable!()
                             }
                         }
                         Cell::Lis(a) => {
-                            if n > 2 {
+                            if n >= 2 {
                                 self.fail = true;
                                 break;
                             }
-                            a + n - 1
+                            a + n
                         }
                         _ => unreachable!(),
                     };
