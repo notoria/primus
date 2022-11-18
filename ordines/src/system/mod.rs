@@ -228,26 +228,25 @@ impl Machine {
                     continue;
                 }
                 // Prolog term types.
-                ("atomic", 1) => {
+                ("$variable", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    self.fail = !self.is_unbound(a0);
+                }
+                ("$atomic", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
                         Cell::Con(_) => (),
                         _ => self.fail = true,
                     }
                 }
-                ("compound", 1) => {
+                ("$compound", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
-                        Cell::Str(_) => (),
-                        Cell::Lis(_) => (),
+                        Cell::Lis(_) | Cell::Str(_) => (),
                         _ => self.fail = true,
                     }
                 }
-                ("var", 1) => {
-                    let a0 = self.deref(Addr::Reg(0));
-                    self.fail = !self.is_unbound(a0);
-                }
-                ("nonvar", 1) => {
+                ("$nonvariable", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     self.fail = self.is_unbound(a0);
                 }
