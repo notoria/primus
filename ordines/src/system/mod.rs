@@ -317,36 +317,96 @@ impl Machine {
                 }
                 // Term comparison.
                 ("@<", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        != Ordering::Less;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering != Ordering::Less
                 }
                 ("@=<", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        == Ordering::Greater;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering == Ordering::Greater
                 }
                 ("==", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        != Ordering::Equal;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering != Ordering::Equal
                 }
                 ("@>=", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        == Ordering::Less;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering == Ordering::Less
                 }
                 ("@>", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        != Ordering::Greater;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering != Ordering::Greater
                 }
                 ("\\==", 2) => {
-                    self.fail = self.term_cmp(Addr::Reg(0), Addr::Reg(1))
-                        == Ordering::Equal;
+                    // let ordering = self.term_cmp(Addr::Reg(0), Addr::Reg(1));
+                    let ordering =
+                        match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
+                            Some(ordering) => ordering,
+                            None => {
+                                let cell = self.instantiation_error(pi);
+                                self.registers[0] = cell;
+                                pi = Pi(Atom::from("throw"), 1);
+                                continue;
+                            }
+                        };
+                    self.fail = ordering == Ordering::Equal
                 }
-                ("$compare", 5) => {
+                ("$tcmp", 5) => {
                     let a1 = self.deref(Addr::Reg(1));
                     let a2 = self.deref(Addr::Reg(2));
                     let ordering = self.term_cmp(a1, a2);
                     let (atom, min, max) = match ordering {
                         Ordering::Less => (Atom::from("<"), a1, a2),
-                        Ordering::Equal => (Atom::from("="), a1, a2),
+                        Ordering::Equal => (Atom::from("="), a1, a2), // Stable.
                         Ordering::Greater => (Atom::from(">"), a2, a1),
                     };
                     let constant = Constant::Atom(atom);
