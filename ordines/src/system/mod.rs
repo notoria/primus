@@ -395,25 +395,28 @@ impl Machine {
                     }
                 }
                 // Types.
-                ("atom", 1) => {
+                ("$atom", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
+                        Cell::Ref(_) => unreachable!(),
                         Cell::Con(Constant::Atom(_)) => (),
                         Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
-                ("number", 1) => {
+                ("$number", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
+                        Cell::Ref(_) => unreachable!(),
                         Cell::Con(Constant::Number(_)) => (),
                         Cell::Fn(_) => unreachable!(),
                         _ => self.fail = true,
                     }
                 }
-                ("integer", 1) => {
+                ("$integer", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
+                        Cell::Ref(_) => unreachable!(),
                         Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Int(_) => (),
                             _ => self.fail = true,
@@ -422,9 +425,10 @@ impl Machine {
                         _ => self.fail = true,
                     }
                 }
-                ("rational", 1) => {
+                ("$rational", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
+                        Cell::Ref(_) => unreachable!(),
                         Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Ratio(_) => (),
                             _ => self.fail = true,
@@ -433,9 +437,10 @@ impl Machine {
                         _ => self.fail = true,
                     }
                 }
-                ("float", 1) => {
+                ("$float", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     match self.store(a0) {
+                        Cell::Ref(_) => unreachable!(),
                         Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Float(_) => (),
                             _ => self.fail = true,
