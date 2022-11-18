@@ -364,6 +364,37 @@ impl Machine {
                         }
                     }
                 }
+                ("$lcmp", 5) => {
+                    let a1 = self.deref(Addr::Reg(1));
+                    let a2 = self.deref(Addr::Reg(2));
+                    let ordering = match self.term_lcmp(a1, a2) {
+                        Some(ordering) => ordering,
+                        None => {
+                            let cell = self.instantiation_error(pi);
+                            self.registers[0] = cell;
+                            pi = Pi(Atom::from("throw"), 1);
+                            continue;
+                        }
+                    };
+                    let (atom, min, max) = match ordering {
+                        Ordering::Less => (Atom::from("<"), a1, a2),
+                        Ordering::Equal => (Atom::from("="), a1, a2), // Stable.
+                        Ordering::Greater => (Atom::from(">"), a2, a1),
+                    };
+                    let constant = Constant::Atom(atom);
+                    let data = [
+                        (Addr::Reg(0), Cell::Con(constant)),
+                        (Addr::Reg(3), self.store(min).clone()),
+                        (Addr::Reg(4), self.store(max).clone()),
+                    ];
+                    for (addr, cell) in data {
+                        self.registers[5] = cell;
+                        self.unify(addr, Addr::Reg(5));
+                        if self.fail {
+                            break;
+                        }
+                    }
+                }
                 // Types.
                 ("atom", 1) => {
                     let a0 = self.deref(Addr::Reg(0));

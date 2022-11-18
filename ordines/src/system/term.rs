@@ -269,6 +269,107 @@ impl Machine {
         ordering
     }
 
+    pub(super) fn term_lcmp(&self, a0: Addr, a1: Addr) -> Option<Ordering> {
+        let mut pdl = vec![(a0, a1)];
+        let mut visited = HashSet::new();
+        let mut ordering = Ordering::Equal;
+        while !pdl.is_empty() && ordering == Ordering::Equal {
+            let (d0, d1) = pdl.pop().unwrap();
+            let d0 = self.deref(d0);
+            let d1 = self.deref(d1);
+            if d0 == d1 {
+                continue;
+            }
+            let cell0 = self.store(d0);
+            let cell1 = self.store(d1);
+            match (cell0, cell1) {
+                (Cell::Ref(a0), Cell::Ref(a1)) if a0 == a1 => (),
+                (Cell::Ref(_), _) | (_, Cell::Ref(_)) => return None,
+                (Cell::Con(c0), Cell::Con(c1)) => ordering = c0.cmp(c1),
+                (&Cell::Lis(v0), &Cell::Lis(v1)) => {
+                    if v0 == v1 || !visited.insert((v0, v1)) {
+                        continue;
+                    }
+                    pdl.extend(
+                        (0..2)
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+                            .rev(),
+                    );
+                }
+                (&Cell::Str(v0), &Cell::Str(v1)) => {
+                    if v0 == v1 || !visited.insert((v0, v1)) {
+                        continue;
+                    }
+                    let pi0 = match self.heap[v0] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    let pi1 = match self.heap[v1] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    if pi0 != pi1 {
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
+                        ordering = arity0.cmp(arity1);
+                        if ordering != Ordering::Equal {
+                            break;
+                        }
+                        ordering = atom0.cmp(atom1);
+                        break;
+                    }
+                    let n = pi0.arity();
+                    pdl.extend(
+                        (1..n + 1)
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+                            .rev(),
+                    );
+                }
+                (Cell::Con(_), _) => ordering = Ordering::Less,
+                (_, Cell::Con(_)) => ordering = Ordering::Greater,
+                (Cell::Str(v0), Cell::Lis(_)) => {
+                    let pi0 = match self.heap[*v0] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    let pi1 = &Pi(Atom::from("."), 2);
+                    if pi0 != pi1 {
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
+                        ordering = arity0.cmp(arity1);
+                        if ordering != Ordering::Equal {
+                            break;
+                        }
+                        ordering = atom0.cmp(atom1);
+                        break;
+                    }
+                    unreachable!()
+                }
+                (Cell::Lis(_), Cell::Str(v1)) => {
+                    let pi0 = &Pi(Atom::from("."), 2);
+                    let pi1 = match self.heap[*v1] {
+                        Cell::Fn(ref pi) => pi,
+                        _ => unreachable!(),
+                    };
+                    if pi0 != pi1 {
+                        let Pi(atom0, arity0) = pi0;
+                        let Pi(atom1, arity1) = pi1;
+                        ordering = arity0.cmp(arity1);
+                        if ordering != Ordering::Equal {
+                            break;
+                        }
+                        ordering = atom0.cmp(atom1);
+                        break;
+                    }
+                    unreachable!()
+                }
+                (Cell::Fn(_), _) | (_, Cell::Fn(_)) => unreachable!(),
+            }
+        }
+
+        Some(ordering)
+    }
+
     pub(super) fn term_ground(&self, a0: Addr) -> bool {
         let mut pdl = vec![a0];
         let mut visited = HashSet::new();
