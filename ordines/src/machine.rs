@@ -102,7 +102,7 @@ pub struct Flags {
 pub struct Machine {
     pub flags: Flags,
     pub ops: Ops,
-    pub codes: Code,
+    pub code: Code,
     pub pi_code: HashMap<Pi, usize>,
 
     pub h: usize, // Page 13 of wambook.
@@ -160,7 +160,7 @@ impl Machine {
         Machine {
             flags: Flags::default(),
             ops,
-            codes: Code::with_capacity(reserve),
+            code: Code::with_capacity(reserve),
             pi_code: HashMap::with_capacity(reserve),
 
             h: 0,
@@ -347,7 +347,7 @@ impl Machine {
     }
 
     // Page 21 of the wambook.
-    pub(crate) fn code(&self, pi: &Pi) -> Option<usize> {
+    pub(crate) fn predicate_address(&self, pi: &Pi) -> Option<usize> {
         self.pi_code.get(pi).cloned()
     }
 

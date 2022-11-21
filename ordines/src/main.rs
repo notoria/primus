@@ -80,7 +80,7 @@ fn main() {
         };
         match predicates {
             Some(clauses) => {
-                let mut p = m.codes.len();
+                let mut p = m.code.len();
                 codegen::compile_predicates_from_clauses(clauses)
                     .into_iter()
                     .inspect(|(pi, code)| {
@@ -91,18 +91,17 @@ fn main() {
                         });
                     })
                     .for_each(|(pi, code)| {
-                        let code_addr = m.codes.len();
-                        let has_cut = code[1..].iter().any(|i| match i {
+                        let mut ca = m.code.len();
+                        if !code[1..].iter().any(|i| match i {
                             Instr::Cut(_) => true,
                             _ => false,
-                        });
-                        m.codes.extend(code);
-                        if has_cut {
-                            m.pi_code.insert(pi, code_addr);
-                        } else {
-                            m.pi_code.insert(pi, code_addr + 1);
+                        }) {
+                            ca += 1
                         }
-                        m.p = m.codes.len();
+                        m.code.extend(code);
+                        if m.pi_code.insert(pi.clone(), ca).is_some() {
+                            log::warn!("Overwriting predicate {:?}", pi)
+                        }
                     });
             }
             None => (),

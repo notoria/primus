@@ -83,7 +83,7 @@ impl Machine {
     pub(super) fn code_pi(&self, p0: usize) -> Option<Pi> {
         use crate::instructions::{Choice, Control};
 
-        if p0 >= self.codes.len() {
+        if p0 >= self.code.len() {
             return None;
         }
         match self
@@ -97,7 +97,7 @@ impl Machine {
             Some((pi, mut p)) => {
                 let p1 = p;
                 let mut exit = 0;
-                for instr in self.codes[p1..].iter() {
+                for instr in self.code[p1..].iter() {
                     match instr {
                         Instr::Control(
                             Control::Execute(_) | Control::Proceed,
@@ -1870,12 +1870,12 @@ impl Machine {
                         self.b = self.stack[old_b + n + 3].num().unwrap();
                     }
                 }
-                _ if self.code(&pi).is_some() => {
-                    self.p = self.code(&pi).unwrap()
+                _ if self.predicate_address(&pi).is_some() => {
+                    self.p = self.predicate_address(&pi).unwrap()
                 }
                 (s, arity) => {
                     let throw = Pi(Atom::from("throw"), 1);
-                    match self.code(&throw) {
+                    match self.predicate_address(&throw) {
                         Some(_p) => {
                             let category =
                                 Constant::Atom(Atom::from("procedure"));

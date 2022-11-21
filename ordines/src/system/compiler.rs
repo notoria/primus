@@ -458,19 +458,19 @@ impl Machine {
             code.push(instr);
         }
         {
-            let mut p = self.codes.len();
+            let mut p = self.code.len();
             info!("{:?}", pi);
             code.iter().for_each(|instr| {
                 info!("{} {:?}", p, instr);
                 p += 1
             });
         }
-        let code_addr = self.codes.len();
-        self.codes.append(&mut code);
+        let ca = self.code.len();
+        self.code.append(&mut code);
         // What if the predicate already exists? Overwrite?
         // The predicate cannot be overwritten in-place (it may be in
         // execution).
-        if self.pi_code.insert(pi.clone(), code_addr).is_some() {
+        if self.pi_code.insert(pi.clone(), ca).is_some() {
             warn!("Overwriting predicate {:?}", pi);
         }
     }
@@ -541,7 +541,7 @@ impl Machine {
         let mut code = Vec::new();
         // TODO: How to handle system predicate?
         // What if it isn't in the database (does not exist)?
-        match self.code(&pi) {
+        match self.predicate_address(&pi) {
             None => {
                 warn!("Unknown: {:?}", pi);
                 self.fail = true;
@@ -549,7 +549,7 @@ impl Machine {
             }
             Some(p) => {
                 let mut exit = 0;
-                for instr in &self.codes[p..] {
+                for instr in &self.code[p..] {
                     code.push(instr.clone());
                     match instr {
                         Instr::Control(
@@ -955,16 +955,16 @@ impl Machine {
                 //     code.iter().for_each(|instr| eprintln!("{:?}", instr));
                 // })
                 .for_each(|(pi, code)| {
-                    let code_addr = self.codes.len();
+                    let ca = self.code.len();
                     let has_cut = code[1..].iter().any(|i| match i {
                         Instr::Cut(_) => true,
                         _ => false,
                     });
-                    self.codes.extend(code);
+                    self.code.extend(code);
                     if has_cut {
-                        self.pi_code.insert(pi, code_addr);
+                        self.pi_code.insert(pi, ca);
                     } else {
-                        self.pi_code.insert(pi, code_addr + 1);
+                        self.pi_code.insert(pi, ca + 1);
                     }
                 });
         }
@@ -997,7 +997,7 @@ impl Machine {
             .map(|a| Clause::try_from(self.term_from_heap(a)).unwrap())
             .collect();
         {
-            let mut p = self.codes.len();
+            let mut p = self.code.len();
             codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
                 .inspect(|(pi, code)| {
@@ -1008,16 +1008,16 @@ impl Machine {
                     })
                 })
                 .for_each(|(pi, code)| {
-                    let code_addr = self.codes.len();
-                    let has_cut = code[1..].iter().any(|i| match i {
+                    let mut ca = self.code.len();
+                    if !code[1..].iter().any(|i| match i {
                         Instr::Cut(_) => true,
                         _ => false,
-                    });
-                    self.codes.extend(code);
-                    if has_cut {
-                        self.pi_code.insert(pi, code_addr);
-                    } else {
-                        self.pi_code.insert(pi, code_addr + 1);
+                    }) {
+                        ca += 1
+                    }
+                    self.code.extend(code);
+                    if self.pi_code.insert(pi.clone(), ca).is_some() {
+                        warn!("Overwriting predicate {:?}", pi);
                     }
                 });
         }

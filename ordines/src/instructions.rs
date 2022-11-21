@@ -222,9 +222,9 @@ pub enum Cut {
 impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
-        let cp = self.codes.len();
-        self.codes.extend(instructions.iter().cloned());
-        self.p = cp;
+        let p = self.code.len();
+        self.code.extend(instructions.iter().cloned());
+        self.p = p;
         self.cp = usize::MAX;
         // No interactive backtracking.
         for _i in 0.. {
@@ -243,14 +243,14 @@ impl Machine {
         }
         // Beware of the code garbage collector.
         let shift = instructions.len();
-        if self.codes.len() > cp + shift {
-            self.codes.drain(cp..cp + shift);
+        if self.code.len() > p + shift {
+            self.code.drain(p..p + shift);
             self.pi_code
                 .values_mut()
-                .filter(|&&mut p| p >= cp)
+                .filter(|&&mut p0| p0 >= p)
                 .for_each(|p| *p -= shift);
         } else {
-            self.codes.truncate(cp);
+            self.code.truncate(p);
         }
     }
 
@@ -258,11 +258,11 @@ impl Machine {
     // important choices to be made.
     pub fn execute(&mut self) {
         loop {
-            let instr = match self.codes.get(self.p) {
+            let instr = match self.code.get(self.p) {
                 // TODO: Make the instruction smaller and `Copy`.
                 // The entire machine needs to be mutable when executing a
                 // call instruction. A call instruction should be able to
-                // change the entire machine even `codes`.
+                // change the entire machine even `code`.
                 Some(instr) => instr,
                 None => {
                     // No more instruction.

@@ -139,8 +139,8 @@ impl Machine {
         self.stack.shrink_to(stack_reserve);
         let trail_reserve = 2 * cmp::max(reserve, self.trail.len());
         self.trail.shrink_to(trail_reserve);
-        let codes_reserve = 2 * cmp::max(reserve, self.codes.len());
-        self.codes.shrink_to(codes_reserve);
+        let code_reserve = 2 * cmp::max(reserve, self.code.len());
+        self.code.shrink_to(code_reserve);
         let pi_code_reserve = 2 * cmp::max(reserve, self.pi_code.len());
         self.pi_code.shrink_to(pi_code_reserve);
         let ball_reserve = 2 * cmp::max(reserve, self.ball.len());
