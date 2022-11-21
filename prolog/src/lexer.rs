@@ -1,4 +1,4 @@
-use prolog_number::{Integer, Number};
+use prolog_number::{Float, Integer, Number};
 use prolog_stream::Stream;
 
 use crate::term::{Atom, Num, Var};
@@ -431,7 +431,7 @@ impl<'read> Lexer<'read> {
                 Ok(_) => return Err(Error::FloatOverflow),
                 Err(_) => return Err(Error::InvalidFloat),
             };
-            let n = Number::from(f);
+            let n = Number::from(Float::from(f));
             Ok(Token::Number(Num::from(n)))
         }
     }

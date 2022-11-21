@@ -5,7 +5,7 @@ use prolog_number::{Error, Integer, Number, Rational};
 #[test]
 fn cmp() {
     let n0 = Number::Ratio(Rational::from(1));
-    let n1 = Number::from(1f64);
+    let n1 = Number::try_from(1f64).unwrap();
     let n2 = Number::from(1);
     let n3 = Number::Int(Integer::from(1));
     let n4 = Number::Int(Integer::from(2));
@@ -36,11 +36,11 @@ fn cmp() {
 #[test]
 fn ops() {
     let r = Number::Ratio(Rational::from((1, 2)));
-    let f = Number::from(1f64);
+    let f = Number::try_from(1f64).unwrap();
     let n = Number::from(1);
 
     let r2 = Number::Ratio(Rational::from((3, 2)));
-    let f2 = Number::from(2f64);
+    let f2 = Number::try_from(2f64).unwrap();
     let n2 = Number::from(2);
 
     assert!((r.clone() + &n).unwrap() == r2);

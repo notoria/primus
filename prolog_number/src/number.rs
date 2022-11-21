@@ -1,6 +1,5 @@
-use crate::{Integer, Rational};
+use crate::{Float, Integer, Rational};
 
-use ordered_float::OrderedFloat;
 use ryu;
 
 use std::cmp::Ordering;
@@ -27,10 +26,12 @@ impl fmt::Display for Error {
 
 impl error::Error for Error {}
 
+// TODO: Avoid conversion to f64.
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Number {
     Ratio(Rational),
-    Float(OrderedFloat<f64>),
+    Float(Float),
     Int(Integer),
 }
 
@@ -40,14 +41,20 @@ impl From<Rational> for Number {
     }
 }
 
-impl From<f64> for Number {
-    fn from(f: f64) -> Number {
-        Number::Float(OrderedFloat(f))
+impl TryFrom<f64> for Number {
+    type Error = Error;
+
+    fn try_from(f: f64) -> Result<Number, Self::Error> {
+        if f.is_finite() {
+            Ok(Number::Float(Float::from(f)))
+        } else {
+            Err(Error::FloatOverflow)
+        }
     }
 }
 
-impl From<OrderedFloat<f64>> for Number {
-    fn from(f: OrderedFloat<f64>) -> Number {
+impl From<Float> for Number {
+    fn from(f: Float) -> Number {
         Number::Float(f)
     }
 }
@@ -61,15 +68,16 @@ impl<T: Into<Integer>> From<T> for Number {
 impl fmt::Display for Number {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Number::Ratio(r) => write!(f, "{}", r),
+            // Number::Ratio(r) => write!(f, "{}", r),
+            Number::Ratio(r) => write!(f, "{}r{}", r.numer(), r.denom()),
             Number::Float(f0) => {
-                let z = OrderedFloat(0.0);
+                let z = Float::from(0.0);
                 let f0 = match f0.cmp(&z) {
                     Ordering::Equal => z,
-                    Ordering::Less | Ordering::Greater => *f0,
+                    Ordering::Less | Ordering::Greater => f0.clone(),
                 };
                 let mut formatter = ryu::Buffer::new();
-                let s = formatter.format_finite(*f0);
+                let s = formatter.format_finite(f0.to_f64().unwrap());
                 match s.find('.') {
                     Some(_) => write!(f, "{}", s),
                     None => match s.find('e') {
@@ -113,7 +121,9 @@ impl Number {
     pub fn abs(&self) -> Number {
         match self {
             Number::Ratio(r) => Number::Ratio(r.abs()),
-            Number::Float(f) => Number::Float(OrderedFloat((*f).abs())),
+            Number::Float(f) => {
+                Number::Float(Float::from(f.to_f64().unwrap().abs()))
+            }
             Number::Int(n) => Number::Int(n.abs()),
         }
     }
@@ -122,7 +132,7 @@ impl Number {
         match (n0, n1) {
             (Number::Ratio(r0), Number::Ratio(r1)) => Ok(r0.cmp(r1)),
             (Number::Ratio(r), Number::Float(f)) => match r.to_f64() {
-                Some(f0) if f0.is_finite() => Ok(OrderedFloat(f0).cmp(f)),
+                Some(f0) if f0.is_finite() => Ok(Float::from(f0).cmp(f)),
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Ratio(r), Number::Int(n)) => {
@@ -133,12 +143,12 @@ impl Number {
                 }
             }
             (Number::Float(f), Number::Ratio(r)) => match r.to_f64() {
-                Some(f0) if f0.is_finite() => Ok(f.cmp(&OrderedFloat(f0))),
+                Some(f0) if f0.is_finite() => Ok(f.cmp(&Float::from(f0))),
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Float(f0), Number::Float(f1)) => Ok(f0.cmp(f1)),
             (Number::Float(f), Number::Int(n)) => match n.to_f64() {
-                Some(f0) if f0.is_finite() => Ok(f.cmp(&OrderedFloat(f0))),
+                Some(f0) if f0.is_finite() => Ok(f.cmp(&Float::from(f0))),
                 _ => Err(Error::FloatOverflow),
             },
 
@@ -150,7 +160,7 @@ impl Number {
                 }
             }
             (Number::Int(n), Number::Float(f)) => match n.to_f64() {
-                Some(f0) if f0.is_finite() => Ok(OrderedFloat(f0).cmp(f)),
+                Some(f0) if f0.is_finite() => Ok(Float::from(f0).cmp(f)),
                 _ => Err(Error::FloatOverflow),
             },
             (Number::Int(n0), Number::Int(n1)) => Ok(n0.cmp(n1)),
@@ -168,11 +178,11 @@ impl Number {
                 }
             }
             Number::Float(f) => {
-                let f0 = OrderedFloat(0.0);
+                let f0 = Float::from(0.0);
                 match f.cmp(&f0) {
-                    Ordering::Less => Number::Float(OrderedFloat(-1.0)),
+                    Ordering::Less => Number::Float(Float::from(-1.0)),
                     Ordering::Equal => Number::Float(f0),
-                    Ordering::Greater => Number::Float(OrderedFloat(1.0)),
+                    Ordering::Greater => Number::Float(Float::from(1.0)),
                 }
             }
             Number::Int(n) => {
@@ -189,7 +199,9 @@ impl Number {
     pub fn floor(&self) -> Number {
         match self {
             Number::Ratio(r) => Number::from((*r).floor()),
-            Number::Float(f) => Number::from(f.floor()),
+            Number::Float(f) => {
+                Number::from(Float::from(f.to_f64().unwrap().floor()))
+            }
             n @ Number::Int(_) => n.clone(),
         }
     }
@@ -197,7 +209,9 @@ impl Number {
     pub fn ceil(&self) -> Number {
         match self {
             Number::Ratio(r) => Number::from(r.ceil()),
-            Number::Float(f) => Number::from(f.ceil()),
+            Number::Float(f) => {
+                Number::from(Float::from(f.to_f64().unwrap().ceil()))
+            }
             n @ Number::Int(_) => n.clone(),
         }
     }
@@ -205,7 +219,9 @@ impl Number {
     pub fn trunc(&self) -> Number {
         match self {
             Number::Ratio(r) => Number::from(r.trunc()),
-            Number::Float(f) => Number::from(f.trunc()),
+            Number::Float(f) => {
+                Number::from(Float::from(f.to_f64().unwrap().trunc()))
+            }
             n @ Number::Int(_) => n.clone(),
         }
     }
@@ -215,17 +231,17 @@ impl Number {
         other: &Number,
     ) -> Result<(Number, Number), Error> {
         match other {
-            Number::Ratio(ref r) => {
+            Number::Ratio(r) => {
                 if *r.numer() == Integer::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Float(ref f) => {
-                if *f == 0.0 {
+            Number::Float(f) => {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
-            Number::Int(ref n) => {
+            Number::Int(n) => {
                 if *n == Integer::from(0) {
                     return Err(Error::ZeroDivisor);
                 }
@@ -239,10 +255,14 @@ impl Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let q = (f0 / **f1).floor();
-                    let r = f0 - q * **f1;
-                    if r.is_finite() {
-                        Ok((Number::from(q), Number::from(r)))
+                    let f1 = f1.to_f64().unwrap();
+                    let q = (f0 / f1).floor();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -255,20 +275,29 @@ impl Number {
                 Ok((Number::Ratio(q), Number::Ratio(r)))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let q = (**f0 / **f1).floor();
-                let r = **f0 - q * **f1;
-                if r.is_finite() {
-                    Ok((Number::from(q), Number::from(r)))
+                let f0 = f0.to_f64().unwrap();
+                let f1 = f1.to_f64().unwrap();
+                let q = (f0 / f1).floor();
+                let r = f0 - q * f1;
+                if q.is_finite() && r.is_finite() {
+                    Ok((
+                        Number::from(Float::from(q)),
+                        Number::from(Float::from(r)),
+                    ))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let q = (**f0 / f1).floor();
-                    let r = **f0 - q * f1;
-                    if r.is_finite() {
-                        Ok((Number::from(q), Number::from(r)))
+                    let f0 = f0.to_f64().unwrap();
+                    let q = (f0 / f1).floor();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -277,10 +306,14 @@ impl Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let q = (**f0 / f1).floor();
-                    let r = **f0 - q * f1;
-                    if r.is_finite() {
-                        Ok((Number::from(q), Number::from(r)))
+                    let f0 = f0.to_f64().unwrap();
+                    let q = (f0 / f1).floor();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -299,10 +332,14 @@ impl Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let q = (f0 / **f1).floor();
-                    let r = f0 - q * **f1;
-                    if r.is_finite() {
-                        Ok((Number::from(q), Number::from(r)))
+                    let f1 = f1.to_f64().unwrap();
+                    let q = (f0 / f1).floor();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -351,9 +388,9 @@ impl Number {
                 let one = Integer::from(1);
                 let s = exponent.signum();
                 if s == Integer::from(0) {
-                    return Ok(Number::Float(OrderedFloat(1.0)));
+                    return Ok(Number::Float(Float::from(1.0)));
                 }
-                let mut f = **f;
+                let mut f = f.to_f64().unwrap();
                 if s < one {
                     if f == 0.0 {
                         return Err(Error::Undefined);
@@ -366,7 +403,7 @@ impl Number {
                 } else {
                     f = power(f, exponent, 1.0);
                 }
-                Ok(Number::Float(OrderedFloat(f)))
+                Ok(Number::Float(Float::from(f)))
             }
             Number::Int(n) => {
                 let one = Integer::from(1);
@@ -394,14 +431,6 @@ impl Number {
                 }
                 Ok(Number::Int(n))
             }
-        }
-    }
-
-    pub fn to_f64(&self) -> Option<f64> {
-        match self {
-            Number::Ratio(r) => r.to_f64(),
-            Number::Float(f) => Some(**f),
-            Number::Int(n) => n.to_f64(),
         }
     }
 }
@@ -467,7 +496,7 @@ impl Div for Number {
                 }
             }
             Number::Float(f) => {
-                if **f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -484,9 +513,9 @@ impl Div for Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / *f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -498,18 +527,18 @@ impl Div for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 / *f1;
+                let f = f0.to_f64().unwrap() / f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -518,9 +547,9 @@ impl Div for Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -537,9 +566,9 @@ impl Div for Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / *f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -561,7 +590,7 @@ impl Div<&Number> for Number {
                 }
             }
             Number::Float(f) => {
-                if **f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -578,9 +607,9 @@ impl Div<&Number> for Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / **f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -592,18 +621,18 @@ impl Div<&Number> for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 / **f1;
+                let f = f0.to_f64().unwrap() / f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -612,9 +641,9 @@ impl Div<&Number> for Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -631,9 +660,9 @@ impl Div<&Number> for Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / **f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -655,7 +684,7 @@ impl Div for &Number {
                 }
             }
             Number::Float(f) => {
-                if **f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -672,9 +701,9 @@ impl Div for &Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / **f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -686,18 +715,18 @@ impl Div for &Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 / **f1;
+                let f = f0.to_f64().unwrap() / f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -706,9 +735,9 @@ impl Div for &Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 / f1;
+                    let f = f0.to_f64().unwrap() / f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -725,9 +754,9 @@ impl Div for &Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 / **f1;
+                    let f = f0 / f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -749,7 +778,7 @@ impl Rem for Number {
                 }
             }
             Number::Float(f) => {
-                if *f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -767,9 +796,9 @@ impl Rem for Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % *f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -782,18 +811,18 @@ impl Rem for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 % *f1;
+                let f = f0.to_f64().unwrap() % f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -802,9 +831,9 @@ impl Rem for Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -823,9 +852,9 @@ impl Rem for Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % *f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -847,7 +876,7 @@ impl Rem<&Number> for Number {
                 }
             }
             Number::Float(f) => {
-                if *f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -865,9 +894,9 @@ impl Rem<&Number> for Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % **f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -880,18 +909,18 @@ impl Rem<&Number> for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 % **f1;
+                let f = f0.to_f64().unwrap() % f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -900,9 +929,9 @@ impl Rem<&Number> for Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -921,9 +950,9 @@ impl Rem<&Number> for Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % **f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -945,7 +974,7 @@ impl Rem for &Number {
                 }
             }
             Number::Float(f) => {
-                if *f == 0.0 {
+                if f.to_f64().unwrap() == 0.0 {
                     return Err(Error::ZeroDivisor);
                 }
             }
@@ -963,9 +992,9 @@ impl Rem for &Number {
             }
             (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % **f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -978,18 +1007,18 @@ impl Rem for &Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 % **f1;
+                let f = f0.to_f64().unwrap() % f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
             }
             (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -998,9 +1027,9 @@ impl Rem for &Number {
             },
             (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
                 Some(f1) if f1.is_finite() => {
-                    let f = *f0 % f1;
+                    let f = f0.to_f64().unwrap() % f1;
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -1019,9 +1048,9 @@ impl Rem for &Number {
             }
             (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
                 Some(f0) if f0.is_finite() => {
-                    let f = f0 % **f1;
+                    let f = f0 % f1.to_f64().unwrap();
                     if f.is_finite() {
-                        Ok(Number::from(f))
+                        Ok(Number::from(Float::from(f)))
                     } else {
                         Err(Error::FloatOverflow)
                     }
@@ -1041,14 +1070,15 @@ impl $trait for Number {
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
                 let r = r0 $op r1;
-                    Ok(Number::Ratio(r))
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op *f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1061,9 +1091,10 @@ impl $trait for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 $op *f1;
+                // Number::try_from(f0.to_f64().unwrap() $op f1.to_f64().unwrap())
+                let f = f0.to_f64().unwrap() $op f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
@@ -1071,9 +1102,10 @@ impl $trait for Number {
             (Number::Float(f0), Number::Ratio(r1)) => {
                 match r1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = *f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1084,9 +1116,10 @@ impl $trait for Number {
             (Number::Float(f0), Number::Int(n1)) => {
                 match n1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = *f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1105,9 +1138,10 @@ impl $trait for Number {
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op *f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1131,9 +1165,10 @@ impl $trait for &Number {
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op **f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1146,9 +1181,10 @@ impl $trait for &Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = **f0 $op **f1;
+                // Number::try_from(f0.to_f64().unwrap() $op f1.to_f64().unwrap())
+                let f = f0.to_f64().unwrap() $op f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
@@ -1156,9 +1192,10 @@ impl $trait for &Number {
             (Number::Float(f0), Number::Ratio(r1)) => {
                 match r1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = **f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1169,9 +1206,10 @@ impl $trait for &Number {
             (Number::Float(f0), Number::Int(n1)) => {
                 match n1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = **f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1190,9 +1228,10 @@ impl $trait for &Number {
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op **f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1211,14 +1250,15 @@ impl $trait<&Number> for Number {
         match (self, other) {
             (Number::Ratio(r0), Number::Ratio(r1)) => {
                 let r = r0 $op r1;
-                    Ok(Number::Ratio(r))
+                Ok(Number::Ratio(r))
             }
             (Number::Ratio(r0), Number::Float(f1)) => {
                 match r0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op **f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1231,9 +1271,10 @@ impl $trait<&Number> for Number {
                 Ok(Number::Ratio(r))
             }
             (Number::Float(f0), Number::Float(f1)) => {
-                let f = *f0 $op **f1;
+                // Number::try_from(f0.to_f64().unwrap() $op f1.to_f64().unwrap())
+                let f = f0.to_f64().unwrap() $op f1.to_f64().unwrap();
                 if f.is_finite() {
-                    Ok(Number::from(f))
+                    Ok(Number::from(Float::from(f)))
                 } else {
                     Err(Error::FloatOverflow)
                 }
@@ -1241,9 +1282,10 @@ impl $trait<&Number> for Number {
             (Number::Float(f0), Number::Ratio(r1)) => {
                 match r1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = *f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1254,9 +1296,10 @@ impl $trait<&Number> for Number {
             (Number::Float(f0), Number::Int(n1)) => {
                 match n1.to_f64() {
                     Some(f1) if f1.is_finite() => {
-                        let f = *f0 $op f1;
+                        // Number::try_from(f0.to_f64().unwrap() $op f1)
+                        let f = f0.to_f64().unwrap() $op f1;
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }
@@ -1275,9 +1318,10 @@ impl $trait<&Number> for Number {
             (Number::Int(n0), Number::Float(f1)) => {
                 match n0.to_f64() {
                     Some(f0) if f0.is_finite() => {
-                        let f = f0 $op **f1;
+                        // Number::try_from(f0 $op f1.to_f64().unwrap())
+                        let f = f0 $op f1.to_f64().unwrap();
                         if f.is_finite() {
-                            Ok(Number::from(f))
+                            Ok(Number::from(Float::from(f)))
                         } else {
                             Err(Error::FloatOverflow)
                         }

@@ -1399,6 +1399,8 @@ impl Machine {
                     };
                     let n2 = match (*b).power((**e).clone()) {
                         Ok(r) => r,
+                        Err(_) => unreachable!(),
+                        /*
                         Err(_) => {
                             let (b, e) = match (b.to_f64(), e.to_f64()) {
                                 (Some(b), Some(e))
@@ -1409,10 +1411,13 @@ impl Machine {
                                 _ => unreachable!(),
                             };
                             match b.powf(e) {
-                                r if r.is_finite() => Number::from(r),
+                                r if r.is_finite() => {
+                                    Number::from(r)
+                                }
                                 _ => unreachable!(),
                             }
                         }
+                        // */
                     };
                     let constant = Constant::Number(Num::from(n2));
                     self.registers[3] = Cell::Con(constant);

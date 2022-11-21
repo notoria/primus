@@ -1,3 +1,5 @@
+use ordered_float::OrderedFloat;
+
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     Traits.
 - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
@@ -11,6 +13,12 @@ pub(crate) mod traits {
     #[cfg(feature = "rug_wrapper")]
     pub(crate) use rug::ops::Pow;
 }
+
+/* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+    Float.
+- - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - */
+
+pub(crate) type Float = OrderedFloat<f64>;
 
 /* - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     Integer.

@@ -14,11 +14,12 @@ extern crate ryu;
 mod ll;
 #[macro_use]
 mod macros;
+pub mod float;
 pub mod integer;
 pub mod number;
 pub mod rational;
 
+pub use float::Float;
 pub use integer::Integer;
 pub use number::{Error, Number};
-pub use ordered_float::OrderedFloat;
 pub use rational::Rational;
