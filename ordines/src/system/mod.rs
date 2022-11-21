@@ -250,6 +250,10 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     self.fail = self.is_unbound(a0);
                 }
+                ("$acyclic", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    self.fail = !self.term_acyclic(a0)
+                }
                 ("ground", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     self.fail = !self.term_ground(a0);
@@ -1645,9 +1649,6 @@ impl Machine {
                     };
                     mem::drop(mem::replace(self, Machine::new()));
                     std::process::exit(code)
-                }
-                ("acyclic_term", 1) => {
-                    self.fail = !self.term_acyclic(Addr::Reg(0))
                 }
                 ("copy_term", 2) => {
                     let reserve = self.registers.len() + self.heap.len();
