@@ -1,5 +1,5 @@
 use log::trace;
-use prolog::{Atom, Constant, Integer, Num, Number};
+use prolog::{Atom, Constant, Float, Integer, Num, Number};
 
 mod compiler;
 mod error;
@@ -1399,11 +1399,12 @@ impl Machine {
                     };
                     let n2 = match (*b).power((**e).clone()) {
                         Ok(r) => r,
-                        Err(_) => unreachable!(),
-                        /*
                         Err(_) => {
-                            let (b, e) = match (b.to_f64(), e.to_f64()) {
-                                (Some(b), Some(e))
+                            let (b, e): (f64, f64) = match (
+                                b.to_float().as_ref().map(Float::to_f64),
+                                e.to_float().as_ref().map(Float::to_f64),
+                            ) {
+                                (Some(Some(b)), Some(Some(e)))
                                     if b.is_finite() && e.is_finite() =>
                                 {
                                     (b, e)
@@ -1412,12 +1413,11 @@ impl Machine {
                             };
                             match b.powf(e) {
                                 r if r.is_finite() => {
-                                    Number::from(r)
+                                    Number::from(Float::from(r))
                                 }
                                 _ => unreachable!(),
                             }
                         }
-                        // */
                     };
                     let constant = Constant::Number(Num::from(n2));
                     self.registers[3] = Cell::Con(constant);

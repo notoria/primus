@@ -196,6 +196,28 @@ impl Number {
         }
     }
 
+    pub fn to_rational(&self) -> Option<Rational> {
+        match self {
+            Number::Ratio(r) => Some(r.clone()),
+            Number::Float(f) => Rational::try_from(f.to_f64().unwrap()).ok(),
+            Number::Int(n) => Some(Rational::from(n.clone())),
+        }
+    }
+
+    pub fn to_float(&self) -> Option<Float> {
+        match self {
+            Number::Ratio(r) => match r.to_f64() {
+                Some(f) if f.is_finite() => Some(Float::from(f)),
+                _ => None,
+            },
+            Number::Float(f) => Some(f.clone()),
+            Number::Int(n) => match n.to_f64() {
+                Some(f) if f.is_finite() => Some(Float::from(f)),
+                _ => None,
+            },
+        }
+    }
+
     pub fn floor(&self) -> Number {
         match self {
             Number::Ratio(r) => Number::from((*r).floor()),
