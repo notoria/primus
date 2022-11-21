@@ -19,7 +19,7 @@ use std::hash::Hash;
 use std::iter;
 use std::mem;
 
-// [Allocate], Head, [Neck], [GetLevel], Body, [Deallocate], Proceed
+// [Allocate], Head, [Neck], [Get], Body, [Deallocate], Proceed
 
 type Id = u32;
 type Vertices = HashSet<Id>;
@@ -522,7 +522,7 @@ fn compile(head: Option<Term>, body: Vec<Term>) -> Code {
     // Get.
     if neck_get.1 {
         let n = ys0.iter().position(|&y| is_cut(y)).unwrap();
-        code.push(Instr::from(Cut::GetLevel(Rg::Y(n))));
+        code.push(Instr::from(Cut::Get(Rg::Y(n))));
     }
     // Body.
     code.extend(codes.into_iter().flat_map(|code| code.into_iter()));
@@ -1686,12 +1686,12 @@ fn constraint(
             let v = Id::try_from(v).unwrap();
             [None, Some(Constraint::Get(v))]
         }
-        Wir::Cut(Cut::GetLevel(v)) => {
+        Wir::Cut(Cut::Get(v)) => {
             let v = registers.iter().position(|&v0| v0 == Some(v)).unwrap();
             let v = Id::try_from(v).unwrap();
             [None, Some(Constraint::Put(v))]
         }
-        Wir::Cut(Cut::SetLevel(v)) => {
+        Wir::Cut(Cut::Set(v)) => {
             let v = registers.iter().position(|&v0| v0 == Some(v)).unwrap();
             let v = Id::try_from(v).unwrap();
             [None, Some(Constraint::Get(v))]

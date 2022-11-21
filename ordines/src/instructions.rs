@@ -210,8 +210,8 @@ pub enum Indexing {
 pub enum Cut {
     Block,
     Neck,
-    GetLevel(Rg),
-    SetLevel(Rg),
+    Get(Rg),
+    Set(Rg),
     Cut(Rg),
 }
 
@@ -938,10 +938,11 @@ impl Machine {
                         }
                         Ordering::Equal => (),
                     }
+                    // */
                     self.tidy_trail();
                 }
             }
-            Cut::GetLevel(v) => {
+            Cut::Get(v) => {
                 let b0 = self.b0;
                 let number = Number::from(b0);
                 let constant = Constant::Number(Num::from(number));
@@ -955,7 +956,7 @@ impl Machine {
                     }
                 }
             }
-            Cut::SetLevel(v) => {
+            Cut::Set(v) => {
                 let cell = match v {
                     Rg::X(n) => &self.registers[n],
                     Rg::Y(n) => {

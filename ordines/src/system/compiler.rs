@@ -435,15 +435,15 @@ impl Machine {
                     match (&**pi.name(), pi.arity()) {
                         ("block", 0) => Instr::from(Cut::Block),
                         ("neck", 0) => Instr::from(Cut::Neck),
-                        ("get_level", 1) => {
+                        ("get", 1) => {
                             let a = a.unwrap();
                             let v = reg_from(Addr::Heap(a + 1));
-                            Instr::from(Cut::GetLevel(v))
+                            Instr::from(Cut::Get(v))
                         }
-                        ("set_level", 1) => {
+                        ("set", 1) => {
                             let a = a.unwrap();
                             let v = reg_from(Addr::Heap(a + 1));
-                            Instr::from(Cut::SetLevel(v))
+                            Instr::from(Cut::Set(v))
                         }
                         ("cut", 1) => {
                             let a = a.unwrap();
@@ -865,13 +865,13 @@ impl Machine {
                     let cell = match instr {
                         Cut::Block => build(self, Atom::from("block"), &[]),
                         Cut::Neck => build(self, Atom::from("neck"), &[]),
-                        Cut::GetLevel(v) => {
+                        Cut::Get(v) => {
                             let cell = build_register(self, v);
-                            build(self, Atom::from("get_level"), &[cell])
+                            build(self, Atom::from("get"), &[cell])
                         }
-                        Cut::SetLevel(v) => {
+                        Cut::Set(v) => {
                             let cell = build_register(self, v);
-                            build(self, Atom::from("set_level"), &[cell])
+                            build(self, Atom::from("set"), &[cell])
                         }
                         Cut::Cut(v) => {
                             let cell = build_register(self, v);
