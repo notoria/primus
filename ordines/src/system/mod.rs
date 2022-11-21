@@ -10,6 +10,7 @@ use crate::instructions::Instr;
 use crate::machine::{Addr, Cell, Machine, Pi};
 
 use std::cmp::Ordering;
+use std::mem;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 use std::sync::atomic::Ordering as AtomicOrdering;
 
@@ -133,7 +134,6 @@ impl Machine {
             self.noa = pi.arity();
             match (&**pi.name(), pi.arity()) {
                 ("$info", 0) => {
-                    use std::mem;
                     eprintln!("size of `Addr`: {}", mem::size_of::<Addr>());
                     eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
                     eprintln!("size of `Instr`: {}", mem::size_of::<Instr>());
@@ -1643,6 +1643,7 @@ impl Machine {
                         },
                         _ => unreachable!(),
                     };
+                    mem::drop(mem::replace(self, Machine::new()));
                     std::process::exit(code)
                 }
                 ("acyclic_term", 1) => {
