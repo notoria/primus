@@ -11,15 +11,14 @@ extern crate signal_hook;
 mod codegen;
 mod instructions;
 mod machine;
-mod predicate;
 mod stack;
 mod system;
 
-use prolog::{lexer, Stream, Term};
+use prolog::{lexer, Stream};
 
+use crate::codegen::{Clause, Query};
 use crate::instructions::Instr;
 use crate::machine::Machine;
-use crate::predicate::Clause;
 
 #[unix_sigpipe = "inherit"]
 fn main() {
@@ -44,66 +43,53 @@ fn main() {
                     continue;
                 }
             };
-        let clause = match Clause::try_from(term) {
-            Ok(clause) => clause,
-            Err(Term::Compound(atom, args))
-                if &*atom == ":-" && args.len() == 2 =>
-            {
-                eprintln!("Error: Inadmissible rule.");
-                continue;
-            }
-            Err(Term::Compound(atom, args))
-                if &*atom == "?-" && args.len() == 1 =>
-            {
-                eprintln!("Error: Inadmissible query.");
-                continue;
-            }
-            _ => {
-                eprintln!("Error: Inadmissible fact.");
-                continue;
-            }
-        };
         m.reset();
         // eprintln!("{:?}", m);
-        let (predicate, query) = match clause {
-            Clause::Fact(Term::Compound(ref atom, ref args))
-                if &**atom == "?-" && args.len() == 1 =>
-            {
+        let (predicates, query) = match term.indicator() {
+            Some((name, 1)) if (&**name == "?-" || &**name == ":-") => {
+                let query = match Query::try_from(term) {
+                    Ok(query) => query,
+                    Err(_) => {
+                        eprintln!("Error: Inadmissible query.");
+                        continue;
+                    }
+                };
                 if clauses.is_empty() {
-                    (None, Some(clause))
+                    (None, Some(query))
                 } else {
                     let option = Some(clauses);
                     clauses = Vec::new();
-                    (option, Some(clause))
+                    (option, Some(query))
                 }
             }
-            clause => match clauses.last() {
-                None => {
-                    clauses.push(clause);
-                    (None, None)
-                }
-                Some(cl)
-                    if cl.name() == clause.name()
-                        && cl.arity() == clause.arity() =>
-                {
-                    clauses.push(clause);
-                    (None, None)
-                }
-                Some(_) => {
-                    let option = Some(clauses);
-                    clauses = vec![clause];
-                    (option, None)
-                }
-            },
+            Some(_) => {
+                let clause = match Clause::try_from(term) {
+                    Ok(clause) => clause,
+                    Err(_) => {
+                        eprintln!("Error: Inadmissible clause.");
+                        continue;
+                    }
+                };
+                clauses.push(clause);
+                (None, None)
+            }
+            None => {
+                eprintln!("Error: Inadmissible clause.");
+                continue;
+            }
         };
-        match predicate {
+        match predicates {
             Some(clauses) => {
+                let mut p = m.codes.len();
                 codegen::compile_predicates_from_clauses(clauses)
                     .into_iter()
-                    // .inspect(|(pi, code)| {
-                    //     eprintln!("{:?}", pi);
-                    //     code.iter().for_each(|instr| eprintln!("{:?}", instr));
-                    // })
+                    .inspect(|(pi, code)| {
+                        log::info!("{:?}", pi);
+                        code.iter().for_each(|instr| {
+                            log::info!("{} {:?}", p, instr);
+                            p += 1
+                        });
+                    })
                     .for_each(|(pi, code)| {
                         let code_addr = m.codes.len();
                         let has_cut = code[1..].iter().any(|i| match i {
@@ -122,8 +108,8 @@ fn main() {
             None => (),
         }
         match query {
-            Some(clause) => {
-                let code = codegen::compile_clause(clause);
+            Some(query) => {
+                let code = codegen::compile_query(query);
                 // eprintln!("code: {:?}", code);
                 m.query(&code);
             }

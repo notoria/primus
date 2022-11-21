@@ -1,133 +1,50 @@
+#![allow(dead_code)]
 /// Compiler 0.
 // TODO: Write better optimizer, tools (inspect, study), data structure (graph).
-use prolog::{Atom, Constant, Term, Var};
+use prolog::{Constant, Term, Var};
+
+pub(crate) mod clause;
+pub(crate) mod query;
 
 use crate::instructions::{
     Choice, Control, Cut, Get, Indexing, Instr, Put, Rg, Set, Table, Unify,
 };
 use crate::machine::{Code, Pi};
-use crate::predicate::{self, Clause, Predicate};
+pub use clause::Clause;
+pub use query::Query;
 
 use std::cmp;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+use std::iter;
 use std::mem;
 
 // [Allocate], Head, [Neck], [GetLevel], Body, [Deallocate], Proceed
 
-type Id = usize;
+type Id = u32;
+type Vertices = HashSet<Id>;
+type Graph = HashMap<Id, Vertices>;
 
-#[derive(Debug, Clone)]
-enum TermIr {
-    Variable(Id, Var),
-    Atomic(Id, Constant),
-    Compound(Id, Atom, Vec<TermIr>),
-}
-
-impl TermIr {
-    fn from(term: Term) -> TermIr {
-        TermIr::from_(&mut HashMap::new(), &mut 0, term)
-    }
-
-    fn from_head_body(head: Term, body: Vec<Term>) -> (TermIr, Vec<TermIr>) {
-        let mut visited = HashMap::new();
-        let mut id = 0;
-        let head = TermIr::from_(&mut visited, &mut id, head);
-        let body = body
-            .into_iter()
-            .map(|goal| TermIr::from_(&mut visited, &mut id, goal))
-            .collect();
-        (head, body)
-    }
-
-    // HACK
-    fn from_query(body: Vec<Term>) -> Vec<TermIr> {
-        let mut visited = HashMap::new();
-        let mut id = 0;
-        body.into_iter()
-            .map(|goal| TermIr::from_(&mut visited, &mut id, goal))
-            .collect()
-    }
-
-    fn from_(
-        visited: &mut HashMap<Var, usize>,
-        id: &mut usize,
-        term: Term,
-    ) -> TermIr {
-        let mut stack = Vec::new();
-        let mut pdl = vec![term];
-        let mut output = Vec::new();
-        loop {
-            match stack.last() {
-                Some(&(_, arity, i)) => {
-                    let len = output[i..].len();
-                    if len == arity {
-                        let (atom, _, _) = stack.pop().unwrap();
-                        let args = output.split_off(i);
-                        let term = TermIr::Compound(*id, atom, args);
-                        *id += 1;
-                        output.push(term);
-                        continue;
-                    } else if len > arity {
-                        unreachable!()
-                    }
-                }
-                None => (),
-            }
-            let term = match pdl.pop() {
-                Some(term) => term,
-                None => break,
-            };
-            match term {
-                Term::Variable(name) => match visited.get(&name).cloned() {
-                    Some(id) => output.push(TermIr::Variable(id, name)),
-                    None => {
-                        let term = TermIr::Variable(*id, name.clone());
-                        visited.insert(name, *id);
-                        *id += 1;
-                        output.push(term)
-                    }
-                },
-                Term::Atomic(constant) => {
-                    let term = TermIr::Atomic(*id, constant);
-                    *id += 1;
-                    output.push(term)
-                }
-                Term::Compound(atom, args) => {
-                    stack.push((atom, args.len(), output.len()));
-                    pdl.extend(args.into_iter().rev());
-                }
-            }
-        }
-        assert!(output.len() == 1);
-        output.pop().unwrap()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Storage {
+    Reg,
     Heap,
-    Stack(bool), // Is argument?
+    Stack,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Ku {
-    Known(Rg),
-    Unknown(Id),
-}
-
-impl From<Rg> for Ku {
-    fn from(rg: Rg) -> Ku {
-        Ku::Known(rg)
-    }
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Constraint<T> {
+    Put(T),
+    Get(T),
 }
 
 #[derive(Debug, Clone)]
 enum Wir {
-    Put(Ha, Ku),
-    Get(Ha, Ku),
+    Put(Ha, Id),
+    Get(Ha, Id),
     Set(Ar),
     Unify(Ar),
+    // Control(Ctrl),
     Control(Control),
     Cut(Cut),
 }
@@ -135,9 +52,9 @@ enum Wir {
 /// Head Argument.
 #[derive(Debug, Clone, PartialEq)]
 enum Ha {
-    Variable(Ku),
-    Unsafe(Rg),
-    Value(Ku),
+    Variable(Id),
+    Unsafe(Id),
+    Value(Id),
     Structure(Pi),
     List,
     Constant(Constant),
@@ -146,30 +63,31 @@ enum Ha {
 /// Argument.
 #[derive(Debug, Clone, PartialEq)]
 enum Ar {
-    Variable(Ku), // Heap. Str/Put
-    Value(Ku),    // Heap. Str/Get
-    Local(Ku),    // From stack to heap.
+    Variable(Id), // Heap. Str/Put
+    Value(Id),    // Heap. Str/Get
+    Local(Id),    // From reg/stack to heap.
     Constant(Constant),
     Void(usize),
 }
+
+type Predicate = Vec<Clause>;
 
 /// First instantiated index consecutively over clauses.
 fn first_instantiated_index(predicate: &Predicate) -> Option<usize> {
     let mut index = None;
     match predicate.first() {
-        Some(clause) if clause.args().is_some() => (),
+        Some(clause) if !clause.args().is_empty() => (),
         Some(_) | None => return index,
     }
     let mut map = HashMap::new();
     for clause in predicate.iter() {
-        let args = clause.args().unwrap();
-        for (i, arg) in args.iter().enumerate() {
+        for (i, term) in clause.args().iter().enumerate() {
             match index {
                 Some(index) if i >= index => break,
                 Some(_) | None => (),
             }
             let j = map.entry(i).or_insert(0);
-            match *arg {
+            match *term {
                 Term::Variable(..) => *j = 0,
                 _ => {
                     *j += 1;
@@ -189,22 +107,24 @@ fn first_instantiated_index(predicate: &Predicate) -> Option<usize> {
 
 fn split_clauses(index: usize, predicate: Predicate) -> Vec<Vec<Clause>> {
     let mut sequence = Vec::new();
-    let mut subsequence = Vec::new();
+    let mut variable = true;
     for clause in predicate {
-        match clause.args().unwrap()[index] {
-            Term::Variable(_) => {
-                if !subsequence.is_empty() {
-                    sequence.push(subsequence);
-                    subsequence = Vec::new();
-                }
+        match clause.args()[index] {
+            Term::Variable(..) => {
                 sequence.push(vec![clause]);
+                variable = true
             }
-            _ => subsequence.push(clause),
+            _ => {
+                if variable {
+                    sequence.push(vec![clause]);
+                    variable = false
+                } else {
+                    sequence.last_mut().unwrap().push(clause)
+                }
+            }
         }
     }
-    if !subsequence.is_empty() {
-        sequence.push(subsequence);
-    }
+
     sequence
 }
 
@@ -261,6 +181,7 @@ fn shifts_code_table<T: Eq + Hash + Ord>(
         })
         .collect();
     let table = Table::from(table);
+
     (code, table)
 }
 
@@ -273,18 +194,20 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
         let mut structures = HashMap::new();
         let mut lists = Vec::new();
         subsequence.iter().enumerate().for_each(|(i, clause)| {
-            match &clause.args().unwrap()[index] {
-                Term::Variable(_) => unreachable!(),
+            match &clause.args()[index] {
+                Term::Variable(..) => unreachable!(),
                 Term::Atomic(c) => {
                     constants.entry(c.clone()).or_insert_with(Vec::new).push(i);
                 }
-                Term::Compound(atom, args) => {
-                    let arity = args.len();
-                    if &**atom == "." && arity == 2 {
+                term @ Term::Compound(..) => {
+                    let pi = term.indicator().unwrap();
+                    if (&**pi.0, pi.1) == (".", 2) {
                         lists.push(i);
                     } else {
-                        let pi = Pi(atom.clone(), arity);
-                        structures.entry(pi).or_insert_with(Vec::new).push(i);
+                        structures
+                            .entry(Pi::from(pi))
+                            .or_insert_with(Vec::new)
+                            .push(i);
                     }
                 }
             }
@@ -427,7 +350,7 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
                 _ => (),
             }
         }
-        codes.into_iter().for_each(|_code| code.extend(_code));
+        code.extend(codes.into_iter().flat_map(|code| code.into_iter()));
         code
     }
 }
@@ -435,17 +358,27 @@ fn compile_subsequence(index: usize, mut subsequence: Vec<Clause>) -> Code {
 pub fn compile_predicates_from_clauses(
     clauses: Vec<Clause>,
 ) -> Vec<(Pi, Code)> {
-    let predicates = predicate::gather_from_clauses(clauses);
+    let mut predicates: Vec<(_, Vec<_>)> = Vec::new();
+    for clause in clauses {
+        let pi = Pi::from(clause.indicator());
+        match predicates.last_mut() {
+            Some((pi0, clauses)) if *pi0 == pi => clauses.push(clause),
+            _ => predicates.push((pi, vec![clause])),
+        }
+    }
     // Predicates can be compiled in parallel.
-    predicates.into_iter().map(compile_predicate).collect()
+    predicates
+        .into_iter()
+        .map(|(pi, predicate)| (pi, compile_predicate(predicate)))
+        .collect()
 }
 
-pub fn compile_predicate(mut predicate: Predicate) -> (Pi, Code) {
-    // let pi = predicate[0].functor();
-    // let pi = predicate.functor();
-    let atom = predicate[0].name().clone();
-    let arity = predicate[0].arity();
-    let pi = Pi(atom, arity);
+pub fn compile_query(query: Query) -> Code {
+    let (head, body) = query.into();
+    compile(head, body)
+}
+
+fn compile_predicate(mut predicate: Predicate) -> Code {
     let mut code = vec![Instr::from(Cut::Block)];
     match first_instantiated_index(&predicate) {
         None => {
@@ -494,954 +427,1296 @@ pub fn compile_predicate(mut predicate: Predicate) -> (Pi, Code) {
             }
         }
     }
-    (pi, code)
+
+    code
 }
 
 pub fn compile_clause(clause: Clause) -> Code {
-    let consecutive_cut = |t0: &mut Term, t1: &mut Term| -> bool {
-        let b0 = match t0 {
-            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => true,
-            _ => false,
-        };
-        let b1 = match t1 {
-            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => true,
-            _ => false,
-        };
-        b0 & b1
-    };
-    let mut old_new = HashMap::new();
-    let mut id = 0;
-    let mut rename = move |term: Term| -> Term {
-        match term {
-            Term::Variable(old) => match old_new.get(&old).cloned() {
-                Some(new) => Term::Variable(new),
-                None => {
-                    let new = Var::from(format!("_{}", id));
-                    id += 1;
-                    if &*old != "_" {
-                        old_new.insert(old, new.clone());
-                    }
-                    Term::Variable(new)
-                }
-            },
-            term => term,
-        }
-    };
-    let (head, body) = match clause {
-        Clause::Fact(term) => match term {
-            Term::Variable(_) => {
-                panic!("Unexpected variable as fact: {:?}", term)
-            }
-            head @ Term::Atomic(Constant::Number(_)) => {
-                panic!("Unexpected number as fact: {:?}", head)
-            }
-            // HACK: For the time being, query is being handled here.
-            Term::Compound(atom, mut args)
-                if &*atom == "?-" && args.len() == 1 =>
-            {
-                let mut body = args.pop().unwrap().unfold_by_pi((",", 2));
-                body.dedup_by(consecutive_cut);
-                let body: Vec<_> = body
-                    .into_iter()
-                    .map(|term| term.pre_order_walk(&mut rename))
-                    .collect();
-                let _ = rename;
-                (None, Some(body))
-            }
-            head => {
-                let head = head.pre_order_walk(&mut rename);
-                let _ = rename;
-                (Some(head), None)
-            }
-        },
-        Clause::Rule(head, mut body) => {
-            body.dedup_by(consecutive_cut);
-            let head = head.pre_order_walk(&mut rename);
-            let body: Vec<_> = body
-                .into_iter()
-                .map(|term| term.pre_order_walk(&mut rename))
-                .collect();
-            let _ = rename;
-            (Some(head), Some(body))
-        }
-    };
-
-    // Collect variables and cut.
-    let mut head_vs = Vec::new();
-    if let Some(ref head) = head {
-        head.pre_order_walk_by_ref(&mut |term: &Term| match term {
-            Term::Variable(var) => head_vs.push(var.clone()),
-            _ => (),
-        });
-    }
-    let mut body_vss = Vec::new();
-    if let Some(ref body) = body {
-        let iter = match &body[0] {
-            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
-                let mut iter = body.iter();
-                let _ = iter.next();
-                iter
-            }
-            _ => body.iter(),
-        };
-        for goal in iter {
-            let mut body_vs = Vec::new();
-            match goal {
-                Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => {
-                    body_vs.push(Var::from(&**atom))
-                }
-                _ => {
-                    goal.pre_order_walk_by_ref(&mut |term: &Term| match term {
-                        Term::Variable(var) => body_vs.push(var.clone()),
-                        _ => (),
-                    });
-                }
-            }
-            body_vss.push(body_vs);
-        }
-    }
-
-    let mut vs_num: HashMap<Var, usize> = HashMap::new();
-    let (ns, ys) = if !body_vss.is_empty() {
-        let mut ys = Vec::new();
-        let mut vs0 = head_vs.clone();
-        vs0.extend_from_slice(&body_vss[0]);
-        let mut yss = vec![&vs0];
-        yss.extend(body_vss[1..].iter());
-        // yss.reverse();
-        // eprintln!("yss: {:?}", yss);
-        for (i, vs) in yss.iter().enumerate().rev() {
-            vs.iter()
-                .rev() // Comment the `rev`
-                .for_each(|v| {
-                    let v = v.clone();
-                    *vs_num.entry(v.clone()).or_insert(0) += 1;
-                    if !ys.contains(&v) {
-                        if &*v != "!" {
-                            yss[..i].iter().rev().any(|body_vs| {
-                                if body_vs.contains(&v) {
-                                    ys.push(v.clone());
-                                    true
-                                } else {
-                                    false
-                                }
-                            });
-                        } else {
-                            ys.push(v);
-                        }
-                    }
-                });
-        }
-        let mut visited = HashSet::new();
-        let mut ns: Vec<_> = body_vss
-            .iter()
-            .rev()
-            .map(|vs| {
-                vs.iter()
-                    .filter(|&v| ys.contains(v))
-                    .filter(|&v| visited.insert(v))
-                    .count()
-            })
-            // .rev() // Not possible.
-            .collect();
-        {
-            let mut sum = 0;
-            for n in ns.iter_mut() {
-                let m = *n;
-                *n = sum;
-                sum += m;
-            }
-        }
-        ns.reverse();
-        (Some(ns), ys)
-    } else {
-        // Head only case.
-        head_vs
-            .iter()
-            .for_each(|v| *vs_num.entry(v.clone()).or_insert(0) += 1);
-        (None, Vec::new())
-    };
-    let singletons: Vec<_> = vs_num
-        .iter()
-        .filter(|(_, v)| **v == 1)
-        .filter(|(k, _)| &***k != "!")
-        .map(|(k, _)| k.clone())
-        // .filter_map(|(k, v)| if *v == 1 { Some(k.clone()) } else { None })
-        .collect();
-
-    // eprintln!("ys: {:?}", ys);
-    // eprintln!("ns: {:?}", ns);
-    // eprintln!("vs_num: {:?}", vs_num);
-    // eprintln!("singletons: {:?}", singletons);
-
-    let allocate_cuts = |goals: &[Term]| -> (bool, bool, bool) {
-        let is_cut = |term: &Term| match term {
-            Term::Atomic(Constant::Atom(atom)) if &**atom == "!" => true,
-            _ => false,
-        };
-        let has_deep_cut = goals.iter().skip(1).any(|term| is_cut(term));
-        let has_neck_cut = is_cut(&goals[0]);
-        let allocate =
-            has_deep_cut || goals.len() > 1 + if has_neck_cut { 1 } else { 0 };
-        (allocate, has_neck_cut, has_deep_cut)
-    };
-    match (head, body) {
-        (Some(head), None) => {
-            let head = TermIr::from(head);
-            let code = fact_instr(head, &singletons[..], &ys[..]);
-            // code.iter().for_each(|instr| eprintln!("{:?}", instr));
-            code
-        }
-        (Some(head), Some(goals)) => {
-            let (allocate, neck_cut, cut) = allocate_cuts(&goals[..]);
-            let (head, goals) = TermIr::from_head_body(head, goals);
-            let ns = if let Some(ref ns) = ns { &ns[..] } else { &[] };
-            let code = body_instr(
-                Some(head),
-                goals,
-                &singletons[..],
-                &ys[..],
-                ns,
-                neck_cut,
-                cut,
-                allocate,
-            );
-            // code.iter().for_each(|instr| eprintln!("{:?}", instr));
-            code
-        }
-        // HACK: For the time being, query is being handled here.
-        (None, Some(goals)) => {
-            let (allocate, neck_cut, cut) = allocate_cuts(&goals[..]);
-            let goals = TermIr::from_query(goals);
-            let code = body_instr(
-                None,
-                goals,
-                &singletons[..],
-                &ys[..],
-                &ns.unwrap(),
-                neck_cut,
-                cut,
-                allocate,
-            );
-            // code.iter().for_each(|instr| eprintln!("{:?}", instr));
-            code
-        }
-        (None, None) => unreachable!(),
-    }
+    let (head, body) = clause.into();
+    compile(head, body)
 }
 
-fn fact_instr(term: TermIr, singletons: &[Var], ys: &[Var]) -> Vec<Instr> {
-    let mut code = Vec::new();
-    // Head.
-    match term {
-        TermIr::Variable(..) => unreachable!(),
-        TermIr::Atomic(..) => (),
-        TermIr::Compound(_, _, args) => {
-            let arity = args.len();
-            let iter =
-                get_arg_instr(singletons, ys, args.into_iter()).into_iter();
-            let mut locality = HashMap::new();
-            let wcode = local_instr(&mut locality, &[], iter);
-            let (edges, singletons) = graph(0, &wcode[..]);
-            let graph = expand_graph(&edges, &singletons);
-            let labels = label_graph(arity, &graph);
-            // Coloration.
-            let mut codes: Vec<_> = labels
-                .into_iter()
-                .map(|label| {
-                    let mut code = label_instr(&wcode[..], label);
-                    nop_instr(&mut code);
-                    code
-                })
-                .collect();
-            // Smallest code.
-            codes.sort_by_key(|code: &Vec<_>| code.len());
-            code = codes.swap_remove(0);
+fn compile(head: Option<Term>, body: Vec<Term>) -> Code {
+    let is_cut = |term: &Term| match term {
+        Term::Variable(name) => &**name == "!",
+        _ => false,
+    };
+    let (head, mut body) = {
+        let mut names = HashSet::new();
+        let mut id = 0;
+        let mut all_names = |term: &Term| match term {
+            Term::Variable(name) => {
+                let _ = names.insert((*name).clone());
+            }
+            _ => (),
+        };
+        match head {
+            Some(ref head) => head.pre_order_walk_by_ref(&mut all_names),
+            None => (),
         }
+        body.iter()
+            .for_each(|goal| goal.pre_order_walk_by_ref(&mut all_names));
+        let mut rename = |term: Term| -> Term {
+            match term {
+                Term::Variable(ref name) if &**name == "_" => loop {
+                    let name = format!("_{}", id);
+                    if !names.contains(&*name) {
+                        let name = Var::from(name);
+                        names.insert(name.clone());
+                        return Term::Variable(name);
+                    }
+                    id += 1;
+                },
+                term => term,
+            }
+        };
+        let head = match head {
+            Some(head) => Some(head.pre_order_walk(&mut rename)),
+            None => None,
+        };
+        let mut body: Vec<_> = body
+            .into_iter()
+            .map(|goal| goal.pre_order_walk(&mut rename))
+            .map(|goal| match goal {
+                Term::Atomic(Constant::Atom(name)) if &*name == "!" => {
+                    Term::Variable(name)
+                }
+                term => term,
+            })
+            .collect();
+        body.dedup_by(|t0, t1| is_cut(t0) && is_cut(t1));
+        (head, body)
+    };
+
+    // Cut.
+    let (body, neck_get) = match body.first() {
+        Some(term) if is_cut(term) => {
+            body.remove(0);
+            let neck = true;
+            let get = body.iter().any(is_cut);
+            (body, (neck, get))
+        }
+        _ => {
+            let neck = false;
+            let get = body.iter().any(is_cut);
+            (body, (neck, get))
+        }
+    };
+
+    let ss = single_variables(&head, &body);
+    let (ys0, yss) = permanent_terms(&head, &body);
+    let allocation = body.len() > 1;
+    let (hcode, codes) = generate(&head, &body, &yss, &ys0, &ss);
+    let mut code = Code::new();
+
+    // Allocate.
+    if allocation {
+        code.push(Instr::from(Control::Allocate(ys0.len())));
     }
-    code.push(Instr::from(Control::Proceed));
+    // Head.
+    code.extend(hcode.into_iter());
+    // Neck.
+    if neck_get.0 {
+        code.push(Instr::from(Cut::Neck));
+    }
+    // Get.
+    if neck_get.1 {
+        let n = ys0.iter().position(|&y| is_cut(y)).unwrap();
+        code.push(Instr::from(Cut::GetLevel(Rg::Y(n))));
+    }
+    // Body.
+    code.extend(codes.into_iter().flat_map(|code| code.into_iter()));
+    // Last call optimization.
+    match code.last() {
+        Some(Instr::Control(Control::Call(pi, _))) => {
+            let pi = pi.clone();
+            code.pop();
+            code.push(Instr::from(Control::Execute(pi)))
+        }
+        _ => code.push(Instr::from(Control::Proceed)),
+    }
+    // Deallocate.
+    if allocation {
+        let instr = code.pop().unwrap();
+        code.push(Instr::from(Control::Deallocate));
+        code.push(instr);
+    }
+    {
+        iter::empty()
+            .chain(head.into_iter())
+            .chain(body.into_iter())
+            .for_each(Term::drop)
+    }
+
     code
 }
 
-fn body_instr(
-    head: Option<TermIr>,
-    body: Vec<TermIr>,
-    singletons: &[Var],
-    ys: &[Var],
-    ns: &[usize],
-    has_neck_cut: bool,
-    has_deep_cut: bool,
-    has_allocation: bool,
-) -> Vec<Instr> {
-    let cut = ys.iter().position(|n| &**n == "!");
-    let mut hwcode = Vec::new();
-    if has_allocation {
-        hwcode.push(Wir::Control(Control::Allocate(ys.len())));
-    }
-    // Head.
-    if let Some(head) = head {
-        match head {
-            TermIr::Variable(..) => unreachable!(),
-            TermIr::Atomic(..) => (),
-            TermIr::Compound(_, _, args) => {
-                hwcode.extend(get_arg_instr(singletons, ys, args.into_iter()));
-            }
-        }
-    }
-    if has_neck_cut {
-        hwcode.push(Wir::Cut(Cut::Neck));
-    }
-    if has_deep_cut {
-        let v = Rg::Y(cut.unwrap());
-        hwcode.push(Wir::Cut(Cut::GetLevel(v)));
-    }
-    // Body.
-    let n = if has_neck_cut { 1 } else { 0 };
-    let mut wcodes: Vec<_> = body
-        .into_iter()
-        .skip(n)
-        .enumerate()
-        .map(|(i, goal)| match goal {
-            TermIr::Variable(..) => unreachable!(),
-            TermIr::Atomic(_, Constant::Atom(atom)) if &*atom == "!" => {
-                (vec![Wir::Cut(Cut::Cut(Rg::Y(cut.unwrap())))], 0)
-            }
-            TermIr::Atomic(id, constant) => match constant {
-                Constant::Atom(atom) => {
-                    let pi = Pi(atom, 0);
-                    (vec![Wir::Control(Control::Call(pi, ns[i]))], 0)
-                }
-                Constant::Number(_) => {
-                    let goal = TermIr::Atomic(id, constant);
-                    panic!("Unexpected goal: {:?}", goal)
-                }
-            },
-            TermIr::Compound(_, atom, args) => {
-                let arity = args.len();
-                let mut wcode = put_arg_instr(singletons, ys, args.into_iter());
-                let pi = Pi(atom, arity);
-                wcode.push(Wir::Control(Control::Call(pi, ns[i])));
-                (wcode, arity)
-            }
-        })
-        .collect();
-    match wcodes.first_mut() {
-        None => wcodes.push((hwcode, 0)),
-        Some(first) => {
-            mem::swap(&mut hwcode, &mut first.0);
-            first.0.extend(hwcode);
-        }
-    }
-
-    // Last call optimization.
-    let (ref mut last, _) = wcodes.last_mut().unwrap();
-    match last.last_mut().unwrap() {
-        Wir::Control(ref mut instr) => {
-            match *instr {
-                Control::Call(ref pi, _) => {
-                    let pi = pi.clone();
-                    *instr = Control::Execute(pi)
-                }
-                ref instr => panic!("Unexpected instruction: {:?}", instr),
-            }
-            if has_allocation {
-                let instr = last.pop().unwrap();
-                last.push(Wir::Control(Control::Deallocate));
-                last.push(instr);
-            }
-        }
-        Wir::Cut(Cut::Cut(_)) => {
-            if has_allocation {
-                last.push(Wir::Control(Control::Deallocate));
-            }
-            last.push(Wir::Control(Control::Proceed));
-        }
-        Wir::Cut(Cut::Neck) => {
-            debug_assert!(!has_allocation);
-            last.push(Wir::Control(Control::Proceed));
-        }
-        instr => panic!("Unexpected instruction: {:?}", instr),
-    }
-
-    let mut locality = HashMap::new();
-    let yss: Vec<_> = wcodes
+// TODO: This analysis can and should be done with Wir.
+fn single_variables<'term>(
+    head: &'term Option<Term>,
+    body: &'term [Term],
+) -> Vec<&'term Term> {
+    let is_cut = |term: &Term| match term {
+        Term::Variable(name) => &**name == "!",
+        _ => false,
+    };
+    // Only variables in unvisited structure are collected if false.
+    let revisit = false;
+    let mut vcs = HashMap::new();
+    let mut visited = HashSet::new();
+    let mut pdl: Vec<_> = head
         .iter()
-        .map(|(wcode, _)| {
-            let mut buffer = Vec::new();
-            wcode
-                .iter()
-                .for_each(|instr| instr_register(instr, &mut buffer));
-            buffer
-                .into_iter()
-                .filter_map(|r| match r {
-                    Ku::Known(Rg::Y(n)) => Some(n),
-                    _ => None,
+        .chain(body.iter())
+        .filter_map(|term| term.args())
+        .flat_map(|args| args.iter().rev())
+        .rev()
+        .collect();
+    while let Some(term) = pdl.pop() {
+        match term {
+            term @ Term::Variable(..) => *vcs.entry(term).or_insert(0) += 1,
+            Term::Atomic(..) => (),
+            term @ Term::Compound(.., args) => {
+                if revisit || visited.insert(term) {
+                    pdl.extend(args.iter().rev())
+                }
+            }
+        }
+    }
+    let ss: Vec<_> = vcs
+        .iter()
+        .filter(|(_, &v)| v <= 1)
+        .filter(|(&k, _)| !is_cut(k))
+        .map(|(&k, _)| k)
+        .collect();
+
+    ss
+}
+
+// TODO: This analysis could and should be done with Wir.
+fn permanent_terms<'term>(
+    head: &'term Option<Term>,
+    body: &'term [Term],
+) -> (Vec<&'term Term>, Vec<Vec<&'term Term>>) {
+    let is_cut = |term: &Term| match term {
+        Term::Variable(name) => &**name == "!",
+        _ => false,
+    };
+    let cut = body.iter().find(|&term| is_cut(term));
+    // Only variables are collected if true.
+    let revisit = false;
+    let mut tss = Vec::new();
+    let mut visited = HashSet::new();
+    let mut pdl: Vec<_> = iter::empty()
+        .chain(cut.into_iter())
+        .chain(head.iter())
+        .collect();
+    for term in body.iter() {
+        match term {
+            term @ Term::Variable(..) => pdl.push(term),
+            Term::Atomic(..) => (),
+            Term::Compound(.., args) => pdl.extend(args.iter()),
+        }
+        pdl.reverse();
+        let mut ts = Vec::new();
+        while let Some(term) = pdl.pop() {
+            match term {
+                term @ Term::Variable(..) => ts.push(term),
+                Term::Atomic(..) => (),
+                term @ Term::Compound(.., args) => {
+                    if !revisit {
+                        ts.push(term);
+                    }
+                    if revisit || visited.insert(term) {
+                        pdl.extend(args.iter().rev())
+                    }
+                }
+            }
+        }
+        tss.push(ts);
+    }
+    let mut us0 = Vec::new();
+    let mut uss: Vec<Vec<_>> = tss
+        .iter()
+        .enumerate()
+        .rev()
+        .map(|(i, ts)| {
+            ts.iter()
+                .rev()
+                .filter(|&t| {
+                    !us0.contains(t)
+                        && tss[..i].iter().rev().any(|ts| {
+                            if ts.contains(t) {
+                                us0.push(*t);
+                                true
+                            } else {
+                                false
+                            }
+                        })
                 })
+                .cloned()
                 .collect()
         })
         .collect();
-    let codes: Vec<_> = wcodes
-        .into_iter()
+    uss.reverse();
+
+    (us0, uss)
+}
+
+fn generate(
+    head: &Option<Term>,
+    body: &[Term],
+    yss: &[Vec<&Term>],
+    ys0: &[&Term],
+    ss: &[&Term],
+) -> (Vec<Instr>, Vec<Vec<Instr>>) {
+    // if head.is_none() && body.is_empty() {
+    //     return (Vec::new(), Vec::new());
+    // }
+    assert!(head.is_some() || !body.is_empty());
+    let is_cut = |term: &Term| match term {
+        Term::Variable(name) => &**name == "!",
+        _ => false,
+    };
+    let n = ys0.len();
+    // let mut registers: Vec<_> = (0..n).map(|i| Some(Rg::Y(i))).collect();
+    let mut registers: Vec<_> = (0..n).map(Rg::Y).map(Option::Some).collect();
+    let mut tis = HashMap::new();
+    let mut locality = HashMap::new();
+    let (mut hwcode, hxs) = match head {
+        Some(head) => {
+            // let (mut wcode, xs) =
+            //     head_instr2(&ys0, &mut registers, &mut tis, head);
+            let (mut wcode, xs) =
+                head_instr(&ys0, &mut registers, &mut tis, head);
+            void_optimization(n, &tis, ss, &mut wcode);
+            local_pass(n, &tis, &[], &mut locality, &mut wcode);
+            (wcode, xs)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let mut n0 = ys0.len();
+    let mut wcodexs: Vec<_> = body
+        .iter()
         .enumerate()
-        .map(|(i, (wcode, arity))| {
-            let wcode =
-                local_instr(&mut locality, &yss[i + 1..], wcode.into_iter());
-            (wcode, arity)
+        .map(|(i, goal)| match goal {
+            term if is_cut(term) => {
+                n0 -= yss[i].len();
+                let n = ys0.iter().position(|&t| t == term).unwrap();
+                (vec![Wir::Cut(Cut::Cut(Rg::Y(n)))], Vec::new())
+            }
+            goal => {
+                n0 -= yss[i].len();
+                let pi = Pi::from(goal.indicator().unwrap());
+                let ys = &yss[i];
+                // let (mut wcode, xs) =
+                //     goal_instr2(&ys0, &mut registers, &mut tis, goal);
+                let (mut wcode, xs) =
+                    goal_instr(&ys0, &mut registers, &mut tis, goal);
+                void_optimization(n, &tis, ss, &mut wcode);
+                local_pass(n, &tis, ys, &mut locality, &mut wcode);
+                wcode.push(Wir::Control(Control::Call(pi, n0)));
+                {
+                    let n = Id::try_from(n).unwrap();
+                    tis.retain(|_, &mut v| v < n);
+                    locality.retain(|&k, _| k < n);
+                }
+                // (mem::replace(&mut head, None), Some(goal))
+                (wcode, xs)
+            }
         })
-        .map(|(wcode, arity)| {
-            let (edges, singletons) = graph(arity, &wcode[..]);
-            let graph = expand_graph(&edges, &singletons);
-            // dump_graphviz("/tmp/graph.gv", &graph);
-            let labels = label_graph(arity, &graph);
-            // Coloration.
-            let mut codes: Vec<_> = labels
+        .collect();
+    // TODO: Do "void optimization" here.
+    /*
+    let n = cmp::max(head.iter().count(), body.iter().count());
+    iter::empty()
+        .chain(iter::once(Some((hwcode, hxs))))
+        .chain(iter::repeat(None))
+        .zip(
+            iter::empty()
+                .chain(wcodexs.into_iter().map(Some))
+                .chain(iter::repeat(None)),
+        )
+        .take(n);
+    */
+    // TODO: Find an alternative to this:
+    let (hcode, codes) = match wcodexs.first_mut() {
+        None => {
+            let harity = hxs.len();
+            // Constraints.
+            let hcs = constraints(&registers, n, &hxs, &[], &hwcode);
+            // Colors.
+            let colorss = colorings(&registers, harity, &hcs);
+            let colorss: Vec<HashMap<_, _>> = colorss
                 .into_iter()
-                .map(|label| {
-                    let mut code = label_instr(&wcode[..], label);
-                    nop_instr(&mut code);
-                    code
+                .map(|colors| {
+                    colors
+                        .into_iter()
+                        .map(|(v, i)| (v, Rg::X(i)))
+                        .chain(registers.iter().enumerate().take(n).map(
+                            |(v, y)| (Id::try_from(v).unwrap(), y.unwrap()),
+                        ))
+                        .collect()
                 })
                 .collect();
-            // Smallest code.
-            codes.sort_by_key(|code: &Vec<_>| code.len());
-            codes.swap_remove(0)
-        })
-        .collect();
-    let len = codes.iter().map(|code| code.len()).sum();
-    let mut code = Vec::with_capacity(len);
-    codes.into_iter().for_each(|_code| code.extend(_code));
-    code
-}
-
-#[allow(dead_code)]
-fn dump_graphviz(path: &str, graph: &HashMap<Ku, HashSet<Ku>>) {
-    use std::fs::OpenOptions;
-    use std::io::Write;
-
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
-        .unwrap();
-    writeln!(file, "strict graph G {{").unwrap();
-    writeln!(file, "    graph [bgcolor=black];").unwrap();
-    writeln!(file, "    node [color=white fontcolor=white];").unwrap();
-    writeln!(file, "    edge [color=white];\n").unwrap();
-    for (v0, vertices) in graph.iter() {
-        writeln!(file, "    \"{:?}\" [label=\"{:?}\"];", v0, v0).unwrap();
-        for v1 in vertices.iter() {
-            writeln!(file, "    \"{:?}\" -- \"{:?}\";", v0, v1).unwrap();
+            // Best colors.
+            let colors = colorss
+                .iter()
+                .map(|colors| {
+                    let mut hwcode = hwcode.clone();
+                    nop_optimization(&registers, colors, &mut hwcode);
+                    (colors, hwcode.len())
+                })
+                .min_by_key(|&(_, len)| len)
+                .unwrap()
+                .0;
+            // Code Generation.
+            nop_optimization(&registers, colors, &mut hwcode);
+            let hcode = hwcode
+                .into_iter()
+                .map(|instr| label(colors, instr))
+                .collect();
+            (hcode, Vec::new())
         }
-    }
-    writeln!(file, "}}").unwrap();
-}
-
-fn put_arg_instr<I>(singletons: &[Var], ys: &[Var], iter: I) -> Vec<Wir>
-where
-    I: Iterator<Item = TermIr>,
-{
-    let mut wcode = Vec::new();
-    for (i, term) in iter.enumerate() {
-        match term {
-            TermIr::Variable(_, ref name) if singletons.contains(name) => {
-                let ku = Ku::from(Rg::X(i));
-                wcode.push(Wir::Put(Ha::Variable(ku), ku))
-            }
-            TermIr::Variable(id, ref name) => {
-                let ku0 = match ys.iter().position(|n| n == name) {
-                    Some(n) => Ku::Known(Rg::Y(n)),
-                    None => Ku::Unknown(id),
-                };
-                wcode.push(Wir::Put(Ha::Variable(ku0), Ku::Known(Rg::X(i))))
-            }
-            TermIr::Atomic(_, c) => {
-                wcode.push(Wir::Put(Ha::Constant(c), Ku::from(Rg::X(i))));
-            }
-            TermIr::Compound(_, atom, args) => {
-                put_instr(singletons, ys, args.iter(), &mut wcode);
-                let arity = args.len();
-                let ha = if &*atom == "." && arity == 2 {
-                    Ha::List
-                } else {
-                    let pi = Pi(atom, arity);
-                    Ha::Structure(pi)
-                };
-                wcode.push(Wir::Put(ha, Ku::from(Rg::X(i))));
-                {
-                    let mut void = None;
-                    for term in args.iter() {
-                        if void_instr(
-                            Wir::Set,
-                            singletons,
-                            &mut wcode,
-                            &mut void,
-                            term,
-                        ) {
-                            continue;
-                        }
-                        wcode.push(set_instr(term, ys));
-                    }
-                    match void {
-                        Some(n) => wcode.push(Wir::Set(Ar::Void(n))),
-                        None => (),
-                    }
-                }
-            }
+        Some((wcode, xs)) => {
+            let arity = xs.len();
+            let hold: Vec<_> = hwcode
+                .iter()
+                .cloned()
+                .chain(wcode.iter().cloned())
+                .collect();
+            // Constraints.
+            let cs = constraints(&registers, n, &hxs, xs, &hold);
+            // Colors.
+            let colorss = colorings(&registers, arity, &cs);
+            let colorss: Vec<HashMap<_, _>> = colorss
+                .into_iter()
+                .map(|colors| {
+                    colors
+                        .into_iter()
+                        .map(|(v, i)| (v, Rg::X(i)))
+                        .chain(registers.iter().enumerate().take(n).map(
+                            |(v, y)| (Id::try_from(v).unwrap(), y.unwrap()),
+                        ))
+                        .collect()
+                })
+                .collect();
+            // Best colors.
+            let colors = colorss
+                .iter()
+                .map(|colors| {
+                    let mut hold = hold.clone();
+                    nop_optimization(&registers, colors, &mut hold);
+                    (colors, hold.len())
+                })
+                .min_by_key(|&(_, len)| len)
+                .unwrap()
+                .0;
+            // Code Generation.
+            nop_optimization(&registers, colors, &mut hwcode);
+            let hcode = hwcode
+                .iter()
+                .cloned()
+                .map(|instr| label(colors, instr))
+                .collect();
+            let mut hold = hwcode.clone();
+            hold.extend(wcode.iter().cloned());
+            nop_optimization(&registers, colors, &mut hold);
+            let hold: Vec<_> = hold.into_iter().skip(hwcode.len()).collect();
+            let code = hold
+                .iter()
+                .cloned()
+                .map(|instr| label(colors, instr))
+                .collect();
+            let mut codes = vec![code];
+            codes.extend(wcodexs.into_iter().skip(1).map(|(mut wcode, xs)| {
+                let arity = xs.len();
+                // Constraints.
+                let cs = constraints(&registers, n, &[], &xs, &wcode);
+                // Colors.
+                let colorss = colorings(&registers, arity, &cs);
+                let colorss: Vec<HashMap<_, _>> = colorss
+                    .into_iter()
+                    .map(|colors| {
+                        colors
+                            .into_iter()
+                            .map(|(v, i)| (v, Rg::X(i)))
+                            .chain(registers.iter().enumerate().take(n).map(
+                                |(v, y)| (Id::try_from(v).unwrap(), y.unwrap()),
+                            ))
+                            .collect()
+                    })
+                    .collect();
+                // Best colors.
+                let colors = colorss
+                    .iter()
+                    .map(|colors| {
+                        let mut wcode = wcode.clone();
+                        nop_optimization(&registers, colors, &mut wcode);
+                        (colors, wcode.len())
+                    })
+                    .min_by_key(|&(_, len)| len)
+                    .unwrap()
+                    .0;
+                // Code Generation.
+                nop_optimization(&registers, colors, &mut wcode);
+                wcode
+                    .into_iter()
+                    .map(|instr| label(&colors, instr))
+                    .collect()
+            }));
+            (hcode, codes)
         }
-    }
-    wcode
-}
-
-fn put_instr<'term, I>(
-    singletons: &[Var],
-    ys: &[Var],
-    iter: I,
-    wcode: &mut Vec<Wir>,
-) where
-    I: Iterator<Item = &'term TermIr>,
-{
-    for term in iter {
-        match term {
-            TermIr::Compound(id, atom, args) => {
-                put_instr(singletons, ys, args.iter(), wcode);
-                let arity = args.len();
-                let ha = if &**atom == "." && arity == 2 {
-                    Ha::List
-                } else {
-                    let pi = Pi(atom.clone(), arity);
-                    Ha::Structure(pi)
-                };
-                wcode.push(Wir::Put(ha, Ku::Unknown(*id)));
-                {
-                    let mut void = None;
-                    for term in args.iter() {
-                        if void_instr(
-                            Wir::Set,
-                            singletons,
-                            wcode,
-                            &mut void,
-                            term,
-                        ) {
-                            continue;
-                        }
-                        wcode.push(set_instr(term, ys));
-                    }
-                    match void {
-                        Some(n) => wcode.push(Wir::Set(Ar::Void(n))),
-                        None => (),
-                    }
-                }
-            }
-            _ => (),
-        }
-    }
-}
-
-fn get_arg_instr<I>(singletons: &[Var], ys: &[Var], iter: I) -> Vec<Wir>
-where
-    I: Iterator<Item = TermIr>,
-{
-    let mut wcode = Vec::new();
-    let mut next = Vec::new();
-    for (i, term) in iter.enumerate() {
-        match term {
-            TermIr::Variable(_, ref name) if singletons.contains(name) => (),
-            TermIr::Variable(id, ref name) => {
-                let ku0 = match ys.iter().position(|n| n == name) {
-                    Some(n) => Ku::Known(Rg::Y(n)),
-                    None => Ku::Unknown(id),
-                };
-                wcode.push(Wir::Get(Ha::Variable(ku0), Ku::Known(Rg::X(i))))
-            }
-            TermIr::Atomic(_, c) => {
-                wcode.push(Wir::Get(Ha::Constant(c), Ku::from(Rg::X(i))));
-            }
-            TermIr::Compound(_, atom, args) => {
-                let arity = args.len();
-                let ha = if &*atom == "." && arity == 2 {
-                    Ha::List
-                } else {
-                    let pi = Pi(atom, arity);
-                    Ha::Structure(pi)
-                };
-                wcode.push(Wir::Get(ha, Ku::from(Rg::X(i))));
-                {
-                    let mut void = None;
-                    for term in args.iter() {
-                        if void_instr(
-                            Wir::Unify,
-                            singletons,
-                            &mut wcode,
-                            &mut void,
-                            term,
-                        ) {
-                            continue;
-                        }
-                        wcode.push(unify_instr(term, ys));
-                    }
-                    match void {
-                        Some(n) => wcode.push(Wir::Unify(Ar::Void(n))),
-                        None => (),
-                    }
-                }
-                next.extend(args.into_iter());
-            }
-        }
-    }
-    // `get_instr`
-    let mut terms = next;
-    let mut next = Vec::new();
-    while !terms.is_empty() {
-        next.clear();
-        for term in terms.drain(..) {
-            match term {
-                TermIr::Compound(id, atom, args) => {
-                    let arity = args.len();
-                    let ha = if &*atom == "." && arity == 2 {
-                        Ha::List
-                    } else {
-                        let pi = Pi(atom, arity);
-                        Ha::Structure(pi)
-                    };
-                    wcode.push(Wir::Get(ha, Ku::Unknown(id)));
-                    {
-                        let mut void = None;
-                        for term in args.iter() {
-                            if void_instr(
-                                Wir::Unify,
-                                singletons,
-                                &mut wcode,
-                                &mut void,
-                                term,
-                            ) {
-                                continue;
-                            }
-                            wcode.push(unify_instr(term, ys));
-                        }
-                        match void {
-                            Some(n) => wcode.push(Wir::Unify(Ar::Void(n))),
-                            None => (),
-                        }
-                    }
-                    next.extend(args.into_iter());
-                }
-                _ => (),
-            }
-        }
-        mem::swap(&mut terms, &mut next);
-    }
-    wcode
-}
-
-fn set_instr(term: &TermIr, ys: &[Var]) -> Wir {
-    match term {
-        TermIr::Variable(id, name) => {
-            let ku = match ys.iter().position(|n| n == name) {
-                Some(n) => Ku::Known(Rg::Y(n)),
-                None => Ku::Unknown(*id),
-            };
-            Wir::Set(Ar::Variable(ku))
-        }
-        TermIr::Atomic(_, c) => Wir::Set(Ar::Constant(c.clone())),
-        TermIr::Compound(id, ..) => Wir::Set(Ar::Value(Ku::Unknown(*id))),
-    }
-}
-
-fn unify_instr(term: &TermIr, ys: &[Var]) -> Wir {
-    match term {
-        TermIr::Variable(id, name) => {
-            let ku = match ys.iter().position(|n| n == name) {
-                Some(n) => Ku::Known(Rg::Y(n)),
-                None => Ku::Unknown(*id),
-            };
-            Wir::Unify(Ar::Variable(ku))
-        }
-        TermIr::Atomic(_, c) => Wir::Unify(Ar::Constant(c.clone())),
-        TermIr::Compound(id, ..) => Wir::Unify(Ar::Variable(Ku::Unknown(*id))),
-    }
-}
-
-// void_pass: independent
-fn void_instr<F>(
-    f: F,
-    singletons: &[Var],
-    wcode: &mut Vec<Wir>,
-    void: &mut Option<usize>,
-    term: &TermIr,
-) -> bool
-where
-    F: Fn(Ar) -> Wir,
-{
-    match term {
-        TermIr::Variable(_, name) if singletons.contains(name) => {
-            match void {
-                None => *void = Some(1),
-                Some(ref mut n) => *n += 1,
-            }
-            return true;
-        }
-        _ => (),
     };
-    match mem::replace(void, None) {
-        Some(n) => wcode.push(f(Ar::Void(n))),
-        None => (),
-    }
-    false
+
+    (hcode, codes)
 }
 
-// local_pass: all
-fn local_instr<I>(
-    locality: &mut HashMap<Ku, Storage>,
-    yss: &[Vec<usize>],
-    iter: I,
-) -> Vec<Wir>
-where
-    I: Iterator<Item = Wir>,
-{
-    let wcode = iter
-        .map(|instr| match instr {
-            Wir::Put(Ha::Variable(r), a) if !locality.contains_key(&r) => {
-                match r {
-                    Ku::Known(Rg::Y(_)) => {
-                        locality.insert(r.clone(), Storage::Stack(false));
-                        Wir::Put(Ha::Variable(r), a)
+fn goal_instr2<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> (Vec<Wir>, Vec<Id>) {
+    fn put_arg<'term>(
+        ys0: &[&Term],
+        registers: &mut Vec<Option<Rg>>,
+        tis: &mut HashMap<&'term Term, Id>,
+        (term, a): (&'term Term, Id),
+        wcode: &mut Vec<Wir>,
+    ) {
+        match term {
+            term if tis.contains_key(&term) => {
+                let v = *tis.get(&term).unwrap();
+                wcode.push(Wir::Put(Ha::Variable(v), a))
+            }
+            term @ Term::Variable(..) => {
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
                     }
-                    _ => {
-                        locality.insert(r.clone(), Storage::Heap);
-                        Wir::Put(Ha::Variable(r), a)
+                };
+                wcode.push(Wir::Put(Ha::Variable(v), a));
+                tis.insert(term, v);
+            }
+            Term::Atomic(c) => wcode.push(Wir::Put(Ha::Constant(c.clone()), a)),
+            term @ Term::Compound(.., ref args) => {
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Put(Ha::List, a)
+                } else {
+                    Wir::Put(Ha::Structure(Pi::from(pi)), a)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| set_instr(ys0, registers, tis, term)),
+                );
+                tis.insert(term, a); // no hash-consing.
+
+                //* hash-consing.
+                match ys0.iter().position(|&t| t == term) {
+                    None => (),
+                    Some(y) => {
+                        let y = Id::try_from(y).unwrap();
+                        wcode.push(Wir::Get(Ha::Variable(y), a));
+                        tis.insert(term, y);
+                    }
+                }
+                // */
+            }
+        }
+    }
+    fn put_str<'term>(
+        ys0: &[&Term],
+        registers: &mut Vec<Option<Rg>>,
+        tis: &mut HashMap<&'term Term, Id>,
+        term: &'term Term,
+        wcode: &mut Vec<Wir>,
+    ) {
+        match term {
+            term if tis.contains_key(&term) => (),
+            Term::Variable(..) | Term::Atomic(..) => (),
+            term @ Term::Compound(.., args) => {
+                let x = Id::try_from(registers.len()).unwrap();
+                registers.push(None);
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Put(Ha::List, x)
+                } else {
+                    Wir::Put(Ha::Structure(Pi::from(pi)), x)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| set_instr(ys0, registers, tis, term)),
+                );
+                tis.insert(term, x); // no hash-consing.
+
+                //* hash-consing.
+                match ys0.iter().position(|&t| t == term) {
+                    None => (),
+                    Some(y) => {
+                        let y = Id::try_from(y).unwrap();
+                        wcode.push(Wir::Get(Ha::Variable(y), x));
+                        tis.insert(term, y);
+                    }
+                }
+                // */
+            }
+        }
+    }
+    let arity = term.arity().unwrap();
+    // Collect.
+    let mut terms: Vec<_> = term.args().unwrap().iter().collect();
+    {
+        let keep = |term: &Term| -> bool {
+            match term.indicator() {
+                Some((_, arity)) => arity > 0,
+                None => false,
+            }
+        };
+        let mut i = 0;
+        while i < terms.len() {
+            match terms[i].args() {
+                Some(args) => {
+                    terms.extend(args.iter().filter(|&term| keep(term)))
+                }
+                None => (),
+            }
+            i += 1;
+        }
+    }
+    // Instructions.
+    let mut wcode = Vec::new();
+    let mut xs = Vec::with_capacity(arity);
+    for (i, term) in terms.into_iter().enumerate().rev() {
+        if i < arity {
+            let a = Id::try_from(registers.len()).unwrap();
+            registers.push(Some(Rg::X(i)));
+            xs.push(a);
+            put_arg(ys0, registers, tis, (term, a), &mut wcode);
+        } else {
+            put_str(ys0, registers, tis, term, &mut wcode);
+        }
+    }
+
+    (wcode, xs)
+}
+
+fn head_instr2<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> (Vec<Wir>, Vec<Id>) {
+    fn get_arg<'term>(
+        ys0: &[&Term],
+        registers: &mut Vec<Option<Rg>>,
+        tis: &mut HashMap<&'term Term, Id>,
+        visited: &mut HashSet<&'term Term>,
+        (term, a): (&'term Term, Id),
+        wcode: &mut Vec<Wir>,
+    ) {
+        match term {
+            term if tis.contains_key(&term) => {
+                let v = *tis.get(&term).unwrap();
+                wcode.push(Wir::Get(Ha::Variable(v), a))
+            }
+            term @ Term::Variable(..) => {
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
+                    }
+                };
+                tis.insert(term, v);
+                wcode.push(Wir::Get(Ha::Variable(v), a))
+            }
+            Term::Atomic(c) => wcode.push(Wir::Get(Ha::Constant(c.clone()), a)),
+            term @ Term::Compound(.., ref args) => {
+                visited.insert(term);
+                //* hash-consing.
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
+                    }
+                };
+                tis.insert(term, v);
+                wcode.push(Wir::Get(Ha::Variable(v), a));
+                // */
+                // tis.insert(term, a); // no hash-consing.
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Get(Ha::List, a)
+                } else {
+                    Wir::Get(Ha::Structure(Pi::from(pi)), a)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| unify_instr(ys0, registers, tis, term)),
+                );
+            }
+        }
+    }
+    fn get_str<'term>(
+        ys0: &[&Term],
+        registers: &mut Vec<Option<Rg>>,
+        tis: &mut HashMap<&'term Term, Id>,
+        visited: &mut HashSet<&'term Term>,
+        term: &'term Term,
+        wcode: &mut Vec<Wir>,
+    ) {
+        match term {
+            Term::Variable(..) | Term::Atomic(..) => (),
+            term @ Term::Compound(..) if !visited.insert(term) => (),
+            term @ Term::Compound(.., ref args) => {
+                let x = *tis.get(&term).unwrap();
+                //* hash-consing.
+                match ys0.iter().position(|&t| t == term) {
+                    None => (),
+                    Some(y) => {
+                        let y = Id::try_from(y).unwrap();
+                        tis.insert(term, y);
+                        wcode.push(Wir::Get(Ha::Variable(y), x))
+                    }
+                }
+                // */
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Get(Ha::List, x)
+                } else {
+                    Wir::Get(Ha::Structure(Pi::from(pi)), x)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| unify_instr(ys0, registers, tis, term)),
+                );
+            }
+        }
+    }
+    // Collect.
+    let mut terms: Vec<_> = term.args().unwrap().iter().collect();
+    {
+        let keep = |term: &Term| -> bool {
+            match term.indicator() {
+                Some((_, arity)) => arity > 0,
+                None => false,
+            }
+        };
+        let mut i = 0;
+        while i < terms.len() {
+            match terms[i].args() {
+                Some(args) => {
+                    terms.extend(args.iter().filter(|&term| keep(term)))
+                }
+                None => (),
+            }
+            i += 1;
+        }
+    }
+    // Instructions.
+    let mut wcode = Vec::new();
+    let arity = term.arity().unwrap();
+    let mut xs = Vec::with_capacity(arity);
+    let mut visited = HashSet::new();
+    for (i, term) in terms.into_iter().enumerate() {
+        if i < arity {
+            let a = Id::try_from(registers.len()).unwrap();
+            registers.push(Some(Rg::X(i)));
+            xs.push(a);
+            get_arg(ys0, registers, tis, &mut visited, (term, a), &mut wcode);
+        } else {
+            get_str(ys0, registers, tis, &mut visited, term, &mut wcode);
+        }
+    }
+
+    (wcode, xs)
+}
+
+fn goal_instr<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> (Vec<Wir>, Vec<Id>) {
+    let arity = term.arity().unwrap();
+    let mut wcode = Vec::new();
+    let mut xs = Vec::with_capacity(arity);
+    let mut terms = Vec::new();
+    for (i, term) in term.args().unwrap().iter().enumerate() {
+        let a = Id::try_from(registers.len()).unwrap();
+        registers.push(Some(Rg::X(i)));
+        xs.push(a);
+        match term {
+            term if tis.contains_key(&term) => {
+                let v = *tis.get(&term).unwrap();
+                wcode.push(Wir::Put(Ha::Variable(v), a))
+            }
+            term @ Term::Variable(..) => {
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
+                    }
+                };
+                wcode.push(Wir::Put(Ha::Variable(v), a));
+                tis.insert(term, v);
+            }
+            Term::Atomic(c) => wcode.push(Wir::Put(Ha::Constant(c.clone()), a)),
+            term @ Term::Compound(.., ref args) => {
+                {
+                    let mut pdl: Vec<_> = args.iter().collect();
+                    while let Some(term) = pdl.pop() {
+                        match term {
+                            Term::Variable(..) | Term::Atomic(..) => (),
+                            term @ Term::Compound(.., args) => {
+                                pdl.extend(args.iter());
+                                terms.push(term)
+                            }
+                        }
+                    }
+                    for term in terms.drain(..).rev() {
+                        if !match term {
+                            Term::Variable(..) | Term::Atomic(..) => false,
+                            term @ Term::Compound(..) => {
+                                !tis.contains_key(&term)
+                            }
+                        } {
+                            continue;
+                        }
+                        let x = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        let pi = term.indicator().unwrap();
+                        let instr = if (&**pi.0, pi.1) == (".", 2) {
+                            Wir::Put(Ha::List, x)
+                        } else {
+                            Wir::Put(Ha::Structure(Pi::from(pi)), x)
+                        };
+                        wcode.push(instr);
+                        wcode.extend(
+                            term.args().unwrap().iter().map(|term| {
+                                set_instr(ys0, registers, tis, term)
+                            }),
+                        );
+                        tis.insert(term, x); // no hash-consing.
+
+                        //* hash-consing.
+                        match ys0.iter().position(|&t| t == term) {
+                            None => (),
+                            Some(y) => {
+                                let y = Id::try_from(y).unwrap();
+                                wcode.push(Wir::Get(Ha::Variable(y), x));
+                                tis.insert(term, y);
+                            }
+                        }
+                        // */
+                    }
+                }
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Put(Ha::List, a)
+                } else {
+                    Wir::Put(Ha::Structure(Pi::from(pi)), a)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| set_instr(ys0, registers, tis, term)),
+                );
+                tis.insert(term, a); // no hash-consing.
+
+                //* hash-consing.
+                match ys0.iter().position(|&t| t == term) {
+                    None => (),
+                    Some(y) => {
+                        let y = Id::try_from(y).unwrap();
+                        wcode.push(Wir::Get(Ha::Variable(y), a));
+                        tis.insert(term, y);
+                    }
+                }
+                // */
+            }
+        }
+    }
+
+    (wcode, xs)
+}
+
+fn set_instr<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> Wir {
+    match term {
+        term if tis.contains_key(&term) => {
+            let v = *tis.get(&term).unwrap();
+            Wir::Set(Ar::Variable(v))
+        }
+        term @ Term::Variable(..) => {
+            let v = match ys0.iter().position(|&t| t == term) {
+                Some(y) => Id::try_from(y).unwrap(),
+                None => {
+                    let v = Id::try_from(registers.len()).unwrap();
+                    registers.push(None);
+                    v
+                }
+            };
+            tis.insert(term, v);
+            Wir::Set(Ar::Variable(v))
+        }
+        Term::Atomic(c) => Wir::Set(Ar::Constant(c.clone())),
+        Term::Compound(..) => unreachable!(),
+    }
+}
+
+fn head_instr<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> (Vec<Wir>, Vec<Id>) {
+    let arity = term.arity().unwrap();
+    let mut wcode = Vec::new();
+    let mut xs = Vec::with_capacity(arity);
+    let mut visited = HashSet::new();
+    let mut terms = Vec::new();
+    for (i, term) in term.args().unwrap().iter().enumerate() {
+        let a = Id::try_from(registers.len()).unwrap();
+        registers.push(Some(Rg::X(i)));
+        xs.push(a);
+        match term {
+            term if tis.contains_key(&term) => {
+                let v = *tis.get(&term).unwrap();
+                wcode.push(Wir::Get(Ha::Variable(v), a))
+            }
+            term @ Term::Variable(..) => {
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
+                    }
+                };
+                tis.insert(term, v);
+                wcode.push(Wir::Get(Ha::Variable(v), a));
+            }
+            Term::Atomic(c) => wcode.push(Wir::Get(Ha::Constant(c.clone()), a)),
+            term @ Term::Compound(.., ref args) => {
+                visited.insert(term);
+                //* hash-consing.
+                let v = match ys0.iter().position(|&t| t == term) {
+                    Some(y) => Id::try_from(y).unwrap(),
+                    None => {
+                        let v = Id::try_from(registers.len()).unwrap();
+                        registers.push(None);
+                        v
+                    }
+                };
+                tis.insert(term, v);
+                wcode.push(Wir::Get(Ha::Variable(v), a));
+                // */
+                // tis.insert(term, a); // no hash-consing.
+                let pi = term.indicator().unwrap();
+                let instr = if (&**pi.0, pi.1) == (".", 2) {
+                    Wir::Get(Ha::List, a)
+                } else {
+                    Wir::Get(Ha::Structure(Pi::from(pi)), a)
+                };
+                wcode.push(instr);
+                wcode.extend(
+                    args.iter()
+                        .map(|term| unify_instr(ys0, registers, tis, term)),
+                );
+                {
+                    let mut pdl: Vec<_> = args.iter().rev().collect();
+                    while let Some(term) = pdl.pop() {
+                        match term {
+                            Term::Variable(..) | Term::Atomic(..) => (),
+                            term @ Term::Compound(.., args) => {
+                                pdl.extend(args.iter().rev());
+                                terms.push(term)
+                            }
+                        }
+                    }
+                    for term in terms.drain(..) {
+                        if !match term {
+                            Term::Variable(..) | Term::Atomic(..) => false,
+                            term @ Term::Compound(..) => visited.insert(term),
+                        } {
+                            continue;
+                        }
+                        let x = *tis.get(&term).unwrap();
+                        //* hash-consing.
+                        match ys0.iter().position(|&t| t == term) {
+                            None => (),
+                            Some(y) => {
+                                let y = Id::try_from(y).unwrap();
+                                tis.insert(term, y);
+                                wcode.push(Wir::Get(Ha::Variable(y), x))
+                            }
+                        }
+                        // */
+                        let pi = term.indicator().unwrap();
+                        let instr = if (&**pi.0, pi.1) == (".", 2) {
+                            Wir::Get(Ha::List, x)
+                        } else {
+                            Wir::Get(Ha::Structure(Pi::from(pi)), x)
+                        };
+                        wcode.push(instr);
+                        wcode.extend(term.args().unwrap().iter().map(|term| {
+                            unify_instr(ys0, registers, tis, term)
+                        }));
                     }
                 }
             }
-            Wir::Put(Ha::Variable(r @ Ku::Known(Rg::Y(n))), a)
-                if !yss.iter().any(|ys| ys.contains(&n)) =>
+        }
+    }
+
+    (wcode, xs)
+}
+
+fn unify_instr<'term>(
+    ys0: &[&Term],
+    registers: &mut Vec<Option<Rg>>,
+    tis: &mut HashMap<&'term Term, Id>,
+    term: &'term Term,
+) -> Wir {
+    match term {
+        term if tis.contains_key(&term) => {
+            let v = *tis.get(&term).unwrap();
+            Wir::Unify(Ar::Variable(v))
+        }
+        term @ Term::Variable(..) => {
+            let v = match ys0.iter().position(|&t| t == term) {
+                Some(y) => Id::try_from(y).unwrap(),
+                None => {
+                    let v = Id::try_from(registers.len()).unwrap();
+                    registers.push(None);
+                    v
+                }
+            };
+            tis.insert(term, v);
+            Wir::Unify(Ar::Variable(v))
+        }
+        Term::Atomic(c) => Wir::Unify(Ar::Constant(c.clone())),
+        term @ Term::Compound(..) => {
+            let x = Id::try_from(registers.len()).unwrap();
+            registers.push(None);
+            tis.insert(term, x);
+            Wir::Unify(Ar::Variable(x))
+        }
+    }
+}
+
+fn void_optimization(
+    n: usize,
+    tis: &HashMap<&Term, Id>,
+    ss: &[&Term],
+    wcode: &mut Vec<Wir>,
+) {
+    let n = Id::try_from(n).unwrap();
+    let ss: HashSet<_> = tis
+        .iter()
+        .filter(|(&term, &v)| v >= n && ss.contains(&term))
+        .map(|(_, &x)| x)
+        .collect();
+    let mut previous = None;
+    let mut iter = mem::replace(wcode, Vec::new()).into_iter();
+    loop {
+        match match (previous, iter.next()) {
+            (None, None) => break,
+            (instr, Some(Wir::Put(Ha::Variable(v), a))) if ss.contains(&v) => {
+                (instr, Some(Wir::Put(Ha::Variable(a), a)))
+            }
+            (instr, Some(Wir::Get(Ha::Variable(v), _))) if ss.contains(&v) => {
+                (instr, None)
+            }
+            (Some(Wir::Set(Ar::Void(n))), Some(Wir::Set(Ar::Variable(v))))
+                if ss.contains(&v) =>
             {
-                match locality.get_mut(&r).unwrap() {
-                    s @ Storage::Stack(false) => {
-                        *s = Storage::Heap;
-                        Wir::Put(Ha::Unsafe(Rg::Y(n)), a)
-                    }
-                    _ => Wir::Put(Ha::Value(r), a),
+                (None, Some(Wir::Set(Ar::Void(n + 1))))
+            }
+            (instr, Some(Wir::Set(Ar::Variable(v)))) if ss.contains(&v) => {
+                (instr, Some(Wir::Set(Ar::Void(1))))
+            }
+            (
+                Some(Wir::Unify(Ar::Void(n))),
+                Some(Wir::Unify(Ar::Variable(v))),
+            ) if ss.contains(&v) => (None, Some(Wir::Unify(Ar::Void(n + 1)))),
+            (instr, Some(Wir::Unify(Ar::Variable(v)))) if ss.contains(&v) => {
+                (instr, Some(Wir::Unify(Ar::Void(1))))
+            }
+            s => s,
+        } {
+            (instr, next) => {
+                previous = next;
+                match instr {
+                    Some(instr) => wcode.push(instr),
+                    None => (),
                 }
             }
-            Wir::Put(Ha::Variable(r), a) => Wir::Put(Ha::Value(r), a),
-            instr @ Wir::Put(..) => instr,
-            Wir::Get(Ha::Variable(r), a) if !locality.contains_key(&r) => {
-                locality.insert(r.clone(), Storage::Stack(true));
-                Wir::Get(Ha::Variable(r), a)
-            }
-            Wir::Get(Ha::Variable(r), a) => Wir::Get(Ha::Value(r), a),
-            instr @ Wir::Get(..) => instr,
-            Wir::Set(Ar::Variable(r)) if !locality.contains_key(&r) => {
-                locality.insert(r.clone(), Storage::Heap);
-                Wir::Set(Ar::Variable(r))
-            }
-            Wir::Set(Ar::Variable(r)) => match locality[&r] {
-                Storage::Stack(_) => {
-                    locality.insert(r.clone(), Storage::Heap);
-                    Wir::Set(Ar::Local(r))
-                }
-                Storage::Heap => Wir::Set(Ar::Value(r)),
-            },
-            instr @ Wir::Set(Ar::Value(_)) => instr,
-            instr @ Wir::Set(Ar::Local(_)) => {
-                panic!("Unexpected local: {:?}", instr)
-            }
-            instr @ Wir::Set(Ar::Constant(_) | Ar::Void(_)) => instr,
-            instr @ Wir::Unify(Ar::Value(_) | Ar::Local(_)) => {
-                panic!("Unexpected local: {:?}", instr)
-            }
-            Wir::Unify(Ar::Variable(r)) if !locality.contains_key(&r) => {
-                locality.insert(r.clone(), Storage::Heap);
-                Wir::Unify(Ar::Variable(r))
-            }
-            Wir::Unify(Ar::Variable(r)) => match locality[&r] {
-                Storage::Stack(_) => {
-                    locality.insert(r.clone(), Storage::Heap);
-                    Wir::Unify(Ar::Local(r))
-                }
-                Storage::Heap => Wir::Unify(Ar::Value(r)),
-            },
-            instr @ Wir::Unify(Ar::Constant(_) | Ar::Void(_)) => instr,
-            instr @ Wir::Control(_) => instr,
-            instr @ Wir::Cut(_) => instr,
+        }
+    }
+}
+
+fn local_pass(
+    n: usize,
+    tis: &HashMap<&Term, Id>,
+    ys: &[&Term],
+    locality: &mut HashMap<Id, Storage>,
+    wcode: &mut Vec<Wir>,
+) {
+    let n = Id::try_from(n).unwrap();
+    let ys: HashSet<_> = tis
+        .iter()
+        .filter_map(|(k, v)| match k {
+            term if ys.contains(&term) => Some(*v),
+            _ => None,
         })
         .collect();
-    locality.retain(|ku, _| match ku {
-        Ku::Known(Rg::Y(_)) => true,
-        _ => false,
+    wcode.iter_mut().for_each(|instr| {
+        *instr = match *instr {
+            Wir::Put(Ha::Variable(v), _) if !locality.contains_key(&v) => {
+                if v < n {
+                    locality.insert(v, Storage::Stack);
+                } else {
+                    locality.insert(v, Storage::Heap);
+                }
+                return;
+            }
+            Wir::Put(Ha::Variable(v), a) => {
+                if v < n && ys.contains(&v) && locality[&v] == Storage::Stack {
+                    Wir::Put(Ha::Unsafe(v), a)
+                } else {
+                    Wir::Put(Ha::Value(v), a)
+                }
+            }
+            Wir::Put(Ha::Structure(_) | Ha::List, x) => {
+                locality.insert(x, Storage::Heap);
+                return;
+            }
+            Wir::Put(Ha::Value(_) | Ha::Unsafe(_), _) => unreachable!(),
+            Wir::Get(Ha::Variable(v), _) if !locality.contains_key(&v) => {
+                locality.insert(v, Storage::Reg);
+                return;
+            }
+            Wir::Get(Ha::Variable(v), a) => Wir::Get(Ha::Value(v), a),
+            Wir::Get(Ha::Structure(_) | Ha::List, x) => {
+                locality.insert(x, Storage::Heap);
+                return;
+            }
+            Wir::Get(Ha::Value(_) | Ha::Unsafe(_), _) => unreachable!(),
+            Wir::Set(Ar::Variable(v)) if !locality.contains_key(&v) => {
+                locality.insert(v, Storage::Heap);
+                return;
+            }
+            Wir::Set(Ar::Variable(v)) => match locality[&v] {
+                Storage::Heap => Wir::Set(Ar::Value(v)),
+                storage => {
+                    // More powerful trail required.
+                    if let Storage::Stack = storage {
+                        locality.insert(v, Storage::Heap);
+                    }
+                    Wir::Set(Ar::Local(v))
+                }
+            },
+            Wir::Set(Ar::Value(_) | Ar::Local(_)) => unreachable!(),
+            Wir::Unify(Ar::Variable(v)) if !locality.contains_key(&v) => {
+                locality.insert(v, Storage::Heap);
+                return;
+            }
+            Wir::Unify(Ar::Variable(v)) => match locality[&v] {
+                Storage::Heap => Wir::Unify(Ar::Value(v)),
+                storage => {
+                    // More powerful trail required.
+                    if let Storage::Stack = storage {
+                        locality.insert(v, Storage::Heap);
+                    }
+                    Wir::Unify(Ar::Local(v))
+                }
+            },
+            Wir::Unify(Ar::Value(_) | Ar::Local(_)) => unreachable!(),
+            _ => return,
+        }
     });
-    wcode
 }
 
-fn nop_instr(code: &mut Vec<Instr>) {
-    code.retain(|instr| match instr {
-        Instr::Put(Put::Value(Rg::X(n), i)) => n != i,
-        Instr::Get(Get::Variable(Rg::X(n), i)) => n != i,
-        _ => true,
-    });
-    /*
-    code.into_iter()
-        .filter(|instr| match instr {
-            Instr::Put(instr) => match instr {
-                Put::Value(Rg::X(n), i) => n != i,
-                _ => true,
-            }
-            Instr::Get(instr) => match instr {
-                Get::Variable(Rg::X(n), i) => n != i,
-                _ => true,
-            }
-            _ => true,
-        })
-        .collect()
-    // */
-}
+fn constraints(
+    registers: &[Option<Rg>],
+    n: usize,
+    has: &[Id],
+    gas: &[Id],
+    wcode: &[Wir],
+) -> Graph {
+    use std::convert::identity as id;
 
-fn label_instr(wcode: &[Wir], label: HashMap<Ku, usize>) -> Vec<Instr> {
-    wcode
-        .iter()
-        .cloned()
-        .map(|instr| match instr {
-            Wir::Put(ha, ku) => {
-                let i = match ku {
-                    Ku::Known(Rg::X(i)) => i,
-                    ku @ Ku::Unknown(_) => label[&ku],
-                    _ => unreachable!(),
-                };
-                match ha {
-                    Ha::Variable(ku) => {
-                        let v = match ku {
-                            Ku::Known(v) => v,
-                            ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                        };
-                        Instr::from(Put::Variable(v, i))
-                    }
-                    Ha::Value(ku) => {
-                        let v = match ku {
-                            Ku::Known(v) => v,
-                            ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                        };
-                        Instr::from(Put::Value(v, i))
-                    }
-                    Ha::Unsafe(v) => match v {
-                        v @ Rg::X(_) => {
-                            let ha = Ha::Unsafe(v);
-                            panic!("Unexpected unsafe: {:?}", Wir::Put(ha, ku))
+    let n = Id::try_from(n).unwrap();
+    let p = |c| match c {
+        Constraint::Put(v) if v >= n => Some(v),
+        _ => None,
+    };
+    let g = |c| match c {
+        Constraint::Get(v) if v >= n => Some(v),
+        _ => None,
+    };
+    let mut graph = Graph::new();
+    let cs0: Vec<_> = iter::empty()
+        .chain(has.iter().rev().map(|&v| [None, Some(Constraint::Put(v))]))
+        .chain(wcode.iter().map(|instr| constraint(registers, instr)))
+        .chain(gas.iter().rev().map(|&v| [Some(Constraint::Get(v)), None]))
+        .collect();
+    let mut cs0 = &cs0[..];
+    while let Some((c, cs)) = cs0.split_first() {
+        cs0 = cs;
+        for x in (*c).into_iter().filter_map(id).filter_map(p) {
+            let vertices = graph.entry(x).or_insert_with(Vertices::new);
+            let mut last = None;
+            for (i, &c) in cs0.iter().enumerate() {
+                if c.into_iter().filter_map(id).filter_map(g).any(|v| v == x) {
+                    last = Some(i);
+                    continue;
+                }
+                if c.into_iter().filter_map(id).filter_map(p).any(|v| v == x) {
+                    break;
+                }
+            }
+            let i = match last {
+                Some(i) => i,
+                None => continue,
+            };
+            vertices.extend(
+                cs0[..i]
+                    .iter()
+                    // .flat_map(|&c| c.into_iter().filter_map(id))
+                    .flat_map(|&c| {
+                        if c.into_iter()
+                            .filter_map(id)
+                            .filter_map(g)
+                            .any(|v| v == x)
+                        {
+                            [None, None].into_iter().filter_map(id)
+                        } else {
+                            c.into_iter().filter_map(id)
                         }
-                        Rg::Y(n) => Instr::from(Put::UnsafeValue(n, i)),
-                    },
-                    Ha::Structure(pi) => Instr::from(Put::Structure(pi, i)),
-                    Ha::List => Instr::from(Put::List(i)),
-                    Ha::Constant(c) => Instr::from(Put::Constant(c, i)),
-                }
-            }
-            Wir::Get(ha, ku) => {
-                let i = match ku {
-                    Ku::Known(Rg::X(i)) => i,
-                    ku @ Ku::Unknown(_) => label[&ku],
-                    _ => unreachable!(),
-                };
-                match ha {
-                    Ha::Variable(ku) => {
-                        let v = match ku {
-                            Ku::Known(v) => v,
-                            ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                        };
-                        Instr::from(Get::Variable(v, i))
-                    }
-                    Ha::Value(ku) => {
-                        let v = match ku {
-                            Ku::Known(v) => v,
-                            ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                        };
-                        Instr::from(Get::Value(v, i))
-                    }
-                    ha @ Ha::Unsafe(_) => {
-                        panic!("Unexpected unsafe: {:?}", Wir::Get(ha, ku))
-                    }
-                    Ha::Structure(pi) => Instr::from(Get::Structure(pi, i)),
-                    Ha::List => Instr::from(Get::List(i)),
-                    Ha::Constant(c) => Instr::from(Get::Constant(c, i)),
-                }
-            }
-            Wir::Set(ar) => match ar {
-                Ar::Variable(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Set::Variable(v))
-                }
-                Ar::Value(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Set::Value(v))
-                }
-                Ar::Local(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Set::LocalValue(v))
-                }
-                Ar::Constant(c) => Instr::from(Set::Constant(c)),
-                Ar::Void(n) => Instr::from(Set::Void(n)),
-            },
-            Wir::Unify(ar) => match ar {
-                Ar::Variable(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Unify::Variable(v))
-                }
-                Ar::Value(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Unify::Value(v))
-                }
-                Ar::Local(ku) => {
-                    let v = match ku {
-                        Ku::Known(v) => v,
-                        ku @ Ku::Unknown(_) => Rg::X(label[&ku]),
-                    };
-                    Instr::from(Unify::LocalValue(v))
-                }
-                Ar::Constant(c) => Instr::from(Unify::Constant(c)),
-                Ar::Void(n) => Instr::from(Unify::Void(n)),
-            },
-            Wir::Control(instr) => Instr::from(instr),
-            Wir::Cut(instr) => Instr::from(instr),
-        })
-        .collect()
+                    })
+                    .filter_map(p)
+                    .filter(|&v| v != x),
+            );
+        }
+    }
+    // Make it an undirected graph.
+    let mut edges = Vec::new();
+    loop {
+        edges.extend(
+            graph
+                .iter()
+                .flat_map(|(v0, vs)| vs.iter().map(|v| (*v, *v0))),
+        );
+        if edges.iter().all(|&(v0, v)| edges.contains(&(v, v0))) {
+            break;
+        }
+        edges.drain(..).for_each(|(v0, v)| {
+            graph.entry(v0).or_insert_with(Vertices::new).insert(v);
+        });
+    }
+
+    graph
 }
 
-fn label_graph(
+fn constraint(
+    registers: &[Option<Rg>],
+    instr: &Wir,
+) -> [Option<Constraint<Id>>; 2] {
+    // Copy the value of `v` in `a`.
+    // Put the value of `v` in `a` -> Constraint::Put(Some(v), Some(a))
+    // Unify the value of `a` with `v`.
+    // Get the value of `a` in `v` -> Constraint::Get(Some(a), Some(v))
+    // Read, Write.
+    // Input, Output.
+    match *instr {
+        Wir::Put(Ha::Variable(v), a) => {
+            [Some(Constraint::Put(v)), Some(Constraint::Put(a))]
+        }
+        Wir::Put(Ha::Value(v), a) => {
+            [Some(Constraint::Get(v)), Some(Constraint::Put(a))]
+        }
+        Wir::Put(Ha::Unsafe(y), a) => {
+            [Some(Constraint::Get(y)), Some(Constraint::Put(a))]
+        }
+        Wir::Put(Ha::Structure(_) | Ha::List | Ha::Constant(_), x) => {
+            [None, Some(Constraint::Put(x))]
+        }
+        Wir::Get(Ha::Variable(v), a) => {
+            [Some(Constraint::Get(a)), Some(Constraint::Put(v))]
+        }
+        Wir::Get(Ha::Value(v), a) => {
+            [Some(Constraint::Get(a)), Some(Constraint::Get(v))]
+        }
+        Wir::Get(Ha::Unsafe(_), _) => panic!("Unexpected unsafe: {:?}", instr),
+        Wir::Get(Ha::Structure(_) | Ha::List | Ha::Constant(_), x) => {
+            [None, Some(Constraint::Get(x))]
+        }
+        Wir::Set(Ar::Variable(v)) => [None, Some(Constraint::Put(v))],
+        Wir::Set(Ar::Value(v) | Ar::Local(v)) => {
+            [None, Some(Constraint::Get(v))]
+        }
+        Wir::Set(Ar::Void(_) | Ar::Constant(_)) => [None, None],
+        Wir::Unify(Ar::Variable(v)) => [None, Some(Constraint::Put(v))],
+        Wir::Unify(Ar::Value(v) | Ar::Local(v)) => {
+            [None, Some(Constraint::Get(v))]
+        }
+        Wir::Unify(Ar::Void(_) | Ar::Constant(_)) => [None, None],
+        Wir::Cut(Cut::Block | Cut::Neck) => [None, None],
+        Wir::Cut(Cut::Cut(v)) => {
+            let v = registers.iter().position(|&v0| v0 == Some(v)).unwrap();
+            let v = Id::try_from(v).unwrap();
+            [None, Some(Constraint::Get(v))]
+        }
+        Wir::Cut(Cut::GetLevel(v)) => {
+            let v = registers.iter().position(|&v0| v0 == Some(v)).unwrap();
+            let v = Id::try_from(v).unwrap();
+            [None, Some(Constraint::Put(v))]
+        }
+        Wir::Cut(Cut::SetLevel(v)) => {
+            let v = registers.iter().position(|&v0| v0 == Some(v)).unwrap();
+            let v = Id::try_from(v).unwrap();
+            [None, Some(Constraint::Get(v))]
+        }
+        Wir::Control(_) => [None, None],
+    }
+}
+
+fn colorings(
+    registers: &[Option<Rg>],
     arity: usize,
-    graph: &HashMap<Ku, HashSet<Ku>>,
-) -> Vec<HashMap<Ku, usize>> {
+    graph: &Graph,
+) -> Vec<HashMap<Id, usize>> {
     // TODO: test chordality and study more.
-    let mut labels = Vec::new();
+    let mut vcolorss = Vec::new();
     if graph.is_empty() {
-        labels.push(HashMap::new());
-        return labels;
+        vcolorss.push(HashMap::new());
+        return vcolorss;
     }
     // Source: https://en.wikipedia.org/wiki/Degeneracy_(graph_theory)#Algorithms
-    let pog = |graph: &HashMap<Ku, HashSet<Ku>>| -> (usize, Vec<Ku>) {
+    let pog = |graph: &Graph| -> (usize, Vec<Id>) {
         let mut d = HashMap::new();
         let mut _d = HashMap::with_capacity(graph.len());
         for (vertex, neighbors) in graph.iter() {
-            let len = neighbors
-                .iter()
-                .filter(|ku| match ku {
-                    Ku::Known(_) => false,
-                    _ => true,
-                })
-                .count();
+            let len = neighbors.iter().count();
             d.entry(len).or_insert_with(Vec::new).push(*vertex);
             _d.insert(*vertex, len);
         }
@@ -1456,15 +1731,6 @@ fn label_graph(
                 .min()
                 .unwrap();
             k = cmp::max(k, i);
-            /*
-            let vertex = {
-                let vertices = d.get_mut(&i).unwrap();
-                let vertex = *vertices.iter().max().unwrap();
-                let j = vertices.iter().position(|v| *v == vertex).unwrap();
-                let _ = vertices.swap_remove(j);
-                vertex
-            };
-            // */
             // Take the maximum from sorted list.
             let vertex = d.get_mut(&i).unwrap().pop().unwrap();
             // Reverse at the end.
@@ -1473,10 +1739,6 @@ fn label_graph(
             let neighbors = &graph[&vertex];
             neighbors
                 .iter()
-                .filter(|ku| match ku {
-                    Ku::Known(_) => false,
-                    _ => true,
-                })
                 .filter(|vertex| !l.contains(vertex))
                 .for_each(|w| {
                     let i = _d[w];
@@ -1491,37 +1753,46 @@ fn label_graph(
         (k, l)
     };
     let (k, ordering) = pog(graph);
-    if (cmp::max(k + 1, 2) as f64).log2() * (graph.len() as f64) <= 20.0 {
+    let mut vcolors = HashMap::with_capacity(graph.len());
+    registers
+        .iter()
+        .enumerate()
+        .filter_map(|(v, &rg)| match rg {
+            Some(Rg::X(n)) => Some((v, n)),
+            _ => None,
+        })
+        .for_each(|(v, c)| {
+            let v = Id::try_from(v).unwrap();
+            vcolors.insert(v, c);
+        });
+    //*
+    if (cmp::max(k + 1, 2) as f64).log2() * (graph.len() as f64) <= 24.0 {
         let min = if k > 0 { k - 1 } else { 0 };
         let max = cmp::max(arity, k) + 1;
         // TODO: Avoid brute force
         // Do some pre-coloring that would minimizes the code size.
         // Brute force.
         for n in min..max + 1 {
-            _label(n, graph, &mut labels, &mut HashMap::new());
+            brutec(n, graph, &mut vcolorss, &mut vcolors);
         }
     }
-    if labels.is_empty() {
+    // */
+    if vcolorss.is_empty() {
         /*
-        let mcs = |graph: &HashMap<Ku, HashSet<Ku>>| -> HashMap<usize, Ku> {
+        let mcs = |graph: &HashMap<Id, HashSet<Id>>| -> HashMap<usize, Id> {
             // Page 5 of Register Allocation via Coloring of Chordal Graphs
             let mut lambda: HashMap<_, _> =
-                graph.keys().map(|&ku| (ku, 0)).collect();
+                graph.keys().map(|&v| (v, 0)).collect();
             let mut vertices: HashSet<_> = graph.keys().cloned().collect();
             let mut sigma = HashMap::new();
             let n = graph.len();
             for i in 0..n {
-                let m = vertices.iter().map(|v| lambda[v]).max().unwrap();
-                let vertex =
-                    *vertices.iter().filter(|&v| lambda[v] == m).max().unwrap();
-                    // Possible.
-                    // *vertices.iter().filter(|&v| lambda[v] == m).min().unwrap();
-                // This version picks a random vertex that has a maximal lambda.
-                // let vertex = *vertices
-                //     .iter()
-                //     .max_by_key(|v| lambda[v])
-                //     // .reduce(|v, u| if lambda[v] >= lambda[u] { v } else { u })
-                //     .unwrap();
+                let max = vertices.iter().map(|v| lambda[v]).max().unwrap();
+                let vertex = *vertices
+                    .iter()
+                    .filter(|&v| lambda[v] == max)
+                    .max() // Alternative `min`, `next` for random order.
+                    .unwrap();
                 sigma.insert(i, vertex);
                 graph[&vertex]
                     .iter()
@@ -1544,284 +1815,239 @@ fn label_graph(
             eprintln!("ordering: {} {:?} {:?}", k, ordering, vertices);
         }
         // */
-        let mut vertex_color = HashMap::with_capacity(graph.len());
-        for ref vertex in ordering
-        // for (vertex, neighbors) in graph.iter()
-        {
-            let neighbors = &graph[vertex];
-            'next: for color in 0.. {
-                for _vertex in neighbors.iter() {
-                    match *_vertex {
-                        Ku::Known(Rg::X(i)) => {
-                            if color == i {
-                                continue 'next;
-                            }
-                        }
-                        ku => match vertex_color.get(&ku).cloned() {
-                            Some(_color) => {
-                                if color == _color {
-                                    continue 'next;
-                                }
-                            }
-                            None => (),
-                        },
-                    }
-                }
-                vertex_color.insert(*vertex, color);
-                break;
-            }
-        }
-        labels.push(vertex_color);
-    }
-    debug_assert!(!labels.iter().any(|vertex_color| vertex_color.is_empty()));
-    labels
-}
-
-fn _label(
-    n: usize,
-    graph: &HashMap<Ku, HashSet<Ku>>,
-    colored: &mut Vec<HashMap<Ku, usize>>,
-    cmap: &mut HashMap<Ku, usize>,
-) {
-    if graph.len() == cmap.len() {
-        if colored.iter().all(|g| g != cmap) {
-            colored.push(cmap.clone());
-        }
-        return;
-    }
-    let mut vertices: Vec<_> =
-        graph.keys().filter(|ku| !cmap.contains_key(ku)).collect();
-    // let subgraph: HashMap<_, _> = graph.iter().filter(|(ku, _)| !cmap.contains_key(ku)).collect();
-    vertices.sort_by_cached_key(|ku| {
-        let c = graph[ku]
-            .iter()
-            .filter(|ku| match ku {
-                Ku::Known(_) => true,
-                ku => cmap.contains_key(ku),
-            })
-            .count();
-        let n = graph[ku]
-            .iter()
-            .filter(|ku| match ku {
-                Ku::Known(_) => false,
-                ku => !cmap.contains_key(ku),
-            })
-            .count();
-        // (-(n as isize) * if c > 0 { 1 } else { 0 }, -(c as isize))
-        (-(c as isize), -(n as isize))
-        // -((c * n) as isize)
-    });
-    for ku in vertices
-    // for (ku, v) in graph.iter().filter(|(ku, _)| !cmap.contains_key(ku))
-    {
-        let v = &graph[ku];
-        'color: for color in 0..n {
-            for &ku0 in v.iter() {
-                match ku0 {
-                    Ku::Known(Rg::X(i)) => {
-                        if i == color {
-                            continue 'color;
-                        }
-                    }
-                    ku @ Ku::Unknown(_) => match cmap.get(&ku) {
-                        Some(c) => {
-                            if *c == color {
-                                continue 'color;
-                            }
-                        }
-                        None => (),
-                    },
-                    ku => panic!("ku: {:?}", ku),
-                }
-            }
-            cmap.insert(*ku, color);
-            _label(n, graph, colored, cmap);
-            cmap.remove(ku);
-        }
-        break;
-    }
-}
-
-fn expand_graph(
-    edges: &HashSet<(Ku, Ku)>,
-    singletons: &HashSet<Ku>,
-) -> HashMap<Ku, HashSet<Ku>> {
-    let mut graph = HashMap::new();
-    singletons.iter().for_each(|&ku| {
-        graph.insert(ku, HashSet::new());
-    });
-    edges.iter().for_each(|&(ku0, ku1)| {
-        for (ku0, ku1) in [(ku0, ku1), (ku1, ku0)] {
-            if let Ku::Known(_) = ku0 {
+        for vertex in ordering.iter() {
+            if vcolors.get(vertex).is_some() {
                 continue;
             }
-            graph.entry(ku0).or_insert_with(HashSet::new).insert(ku1);
-        }
-    });
-    graph
-}
-
-fn graph(n: usize, mut code: &[Wir]) -> (HashSet<(Ku, Ku)>, HashSet<Ku>) {
-    // TODO: Make it clearer.
-    let mut edges = HashSet::new();
-    let mut singletons = HashSet::new();
-    let mut visited = HashSet::new();
-    let mut arguments = HashSet::with_capacity(n);
-    let mut buffer = Vec::with_capacity(2);
-    let mut hold_rg = None;
-    while let Some((instr, _code)) = code.split_first() {
-        code = _code;
-        let ku = match *instr {
-            Wir::Put(ref ha, Ku::Known(rg)) => {
-                match *ha {
-                    Ha::Variable(Ku::Known(_))
-                    | Ha::Value(Ku::Known(_))
-                    | Ha::Unsafe(_)
-                    | Ha::Structure(_)
-                    | Ha::List
-                    | Ha::Constant(_) => {
-                        match rg {
-                            Rg::X(i) if i < n => {
-                                arguments.insert(i);
-                            }
-                            _ => (),
-                        }
-                        continue;
-                    }
-                    _ => (),
-                }
-                match rg {
-                    Rg::X(i) if i < n => hold_rg = Some(i),
-                    Rg::Y(_) => unreachable!(),
-                    _ => (),
-                }
-                match *ha {
-                    Ha::Variable(ku @ Ku::Unknown(_)) => ku,
-                    Ha::Value(ku @ Ku::Unknown(_)) => ku,
-                    _ => unreachable!(),
-                }
-            }
-            Wir::Put(ref ha, ku @ Ku::Unknown(_)) => {
-                match ha {
-                    Ha::Structure(_) | Ha::List => (),
-                    _ => unreachable!(),
-                }
-                ku
-            }
-            Wir::Control(_) | Wir::Cut(_) => continue,
-            ref instr => {
-                buffer.clear();
-                instr_register(instr, &mut buffer);
-                let mut buf: Vec<_> = buffer
+            for color in 0.. {
+                if !graph[vertex]
                     .iter()
-                    // .filter(|&ku| matches!(ku, Ku::Unknown(_)))
-                    .filter(|&ku| match ku {
-                        Ku::Unknown(_) => true,
-                        Ku::Known(_) => false,
-                    })
-                    .map(|&ku| ku)
-                    .collect();
-                if buf.is_empty() {
-                    continue;
+                    .filter_map(|v| vcolors.get(v))
+                    .any(|&c| c == color)
+                {
+                    vcolors.insert(*vertex, color);
+                    break;
                 }
-                assert!(buf.len() == 1);
-                buf.pop().unwrap()
             }
+        }
+        vcolorss.push(vcolors);
+    }
+    debug_assert!(!vcolorss.iter().any(|vcolors| vcolors.is_empty()));
+    debug_assert!(!vcolorss.iter().any(|vcolors| graph.iter().any(
+        |(v, vs)| {
+            let c = vcolors[v];
+            vs.iter().any(|v| vcolors[v] == c)
+        }
+    )));
+
+    vcolorss
+}
+
+fn brutec(
+    n: usize,
+    graph: &Graph,
+    vcolorss: &mut Vec<HashMap<Id, usize>>,
+    vcolors: &mut HashMap<Id, usize>,
+) {
+    match graph.iter().find(|(v, _)| vcolors.get(v).is_none()) {
+        None => {
+            /*
+            if !graph.iter().any(|(v, vs)| {
+                let c = vcolors[v];
+                vs.iter().any(|v| vcolors[v] == c)
+            }) && !vcolorss.iter().any(|vc| vc == vcolors)
+            {
+                vcolorss.push(vcolors.clone())
+            }
+            // */
+            if !vcolorss.iter().any(|vc| vc == vcolors) {
+                vcolorss.push(vcolors.clone())
+            }
+        }
+        Some((vertex, neighbors)) => {
+            for c in 0..n {
+                if !neighbors
+                    .iter()
+                    .filter(|&v| vcolors.get(v).is_some())
+                    .any(|v| vcolors[v] == c)
+                {
+                    vcolors.insert(*vertex, c);
+                    brutec(n, graph, vcolorss, vcolors);
+                }
+            }
+            vcolors.remove(vertex);
+        }
+    }
+}
+
+fn nop_optimization(
+    registers: &[Option<Rg>],
+    colors: &HashMap<Id, Rg>,
+    wcode: &mut Vec<Wir>,
+) {
+    use std::convert::identity as id;
+
+    let nop = |instr: &Wir| -> bool {
+        match *instr {
+            Wir::Put(Ha::Value(v), a) => colors[&v] != colors[&a],
+            Wir::Get(Ha::Variable(v), a) => colors[&v] != colors[&a],
+            _ => true,
+        }
+    };
+    wcode.retain(nop);
+
+    let p = |c| match c {
+        Constraint::Put(v) => Some(v),
+        _ => None,
+    };
+    let mut indices = Vec::new();
+    for i in 0..wcode.len() {
+        let (v, a) = match &wcode[i] {
+            Wir::Get(Ha::Variable(v), a) => (colors[v], colors[a]),
+            _ => continue,
         };
-        if !visited.insert(ku) {
-            match hold_rg {
-                Some(i) => {
-                    assert!(arguments.insert(i));
-                    hold_rg = None;
-                }
-                None => (),
-            }
-            continue;
+        let j = match wcode[i + 1..].iter().position(|instr| match instr {
+            Wir::Put(Ha::Value(w), b) => colors[w] == v && colors[b] == a,
+            _ => false,
+        }) {
+            Some(j) => i + j,
+            None => continue,
+        };
+        if !wcode[i + 1..j + 1]
+            .iter()
+            .flat_map(|instr| {
+                constraint(registers, instr).into_iter().filter_map(id)
+            })
+            .filter_map(p)
+            .any(|v| colors[&v] == a)
+        {
+            indices.push(j + 1);
         }
-        buffer.clear();
-        // Collect all the register between `ku`.
-        extract_registers(ku, code, &mut buffer);
-        buffer.retain(|&ku0| match ku0 {
-            Ku::Known(Rg::Y(_)) => false,
-            ku0 => ku0 != ku,
-        });
-        buffer.iter().for_each(|&ku0| {
-            edges.insert((ku, ku0));
-        });
-        if buffer.is_empty() {
-            singletons.insert(ku);
-        }
-        // Constraint with input register (Get(.., i)).
-        code.iter().for_each(|instr| {
-            let ku0 = match *instr {
-                Wir::Get(_, ku0 @ Ku::Known(_)) => Some(ku0),
-                _ => None,
+    }
+    for i in indices.into_iter().rev() {
+        wcode.remove(i);
+    }
+}
+
+fn label(colors: &HashMap<Id, Rg>, instr: Wir) -> Instr {
+    match instr {
+        Wir::Put(Ha::Variable(v), a) => {
+            let v = colors[&v];
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
             };
-            match ku0 {
-                Some(ku0) => {
-                    edges.insert((ku, ku0));
-                }
-                None => (),
-            }
-        });
-        // Constraint with the previous placed argument register.
-        arguments.iter().for_each(|&i| {
-            edges.insert((ku, Ku::from(Rg::X(i))));
-        });
-        match hold_rg {
-            Some(i) => {
-                assert!(arguments.insert(i));
-                hold_rg = None;
-            }
-            None => (),
+            Instr::from(Put::Variable(v, i))
         }
-    }
-    (edges, singletons)
-}
-
-fn extract_registers(ku: Ku, mut code: &[Wir], registers: &mut Vec<Ku>) {
-    let mut buffer = Vec::with_capacity(2 * code.len());
-    while let Some((instr, _code)) = code.split_first() {
-        code = _code;
-        buffer.clear();
-        code.iter()
-            .for_each(|instr| instr_register(instr, &mut buffer));
-        if !buffer.contains(&ku) {
-            break;
+        Wir::Put(Ha::Value(v), a) => {
+            let v = colors[&v];
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Put::Value(v, i))
         }
-        match instr {
-            Wir::Put(Ha::Value(ku0), _) if *ku0 == ku => (),
-            instr => instr_register(instr, registers),
+        Wir::Put(Ha::Unsafe(y), a) => {
+            let n = match colors[&y] {
+                Rg::Y(n) => n,
+                _ => unreachable!(),
+            };
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Put::UnsafeValue(n, i))
         }
-    }
-}
-
-fn instr_register(instr: &Wir, registers: &mut Vec<Ku>) {
-    match *instr {
-        Wir::Put(ref ha, ku) => match *ha {
-            Ha::Variable(ku0) => registers.extend([ku0, ku]),
-            Ha::Value(ku0) => registers.extend([ku0, ku]),
-            Ha::Unsafe(v) => registers.extend([Ku::from(v), ku]),
-            Ha::Structure(_) | Ha::List | Ha::Constant(_) => registers.push(ku),
-        },
-        Wir::Get(ref ha, ku) => match *ha {
-            Ha::Variable(ku0) => registers.extend([ku, ku0]),
-            Ha::Value(ku0) => registers.extend([ku, ku0]),
-            Ha::Unsafe(_) => panic!("Unexpected unsafe: {:?}", instr),
-            Ha::Structure(_) | Ha::List | Ha::Constant(_) => registers.push(ku),
-        },
-        Wir::Set(ref ar) | Wir::Unify(ref ar) => match *ar {
-            Ar::Variable(ku) => registers.push(ku),
-            Ar::Value(ku) => registers.push(ku),
-            Ar::Local(ku) => registers.push(ku),
-            Ar::Constant(_) | Ar::Void(_) => (),
-        },
-        Wir::Control(_) => (),
-        Wir::Cut(ref instr) => match *instr {
-            Cut::GetLevel(v) => registers.push(Ku::from(v)),
-            Cut::SetLevel(v) => registers.push(Ku::from(v)),
-            Cut::Cut(v) => registers.push(Ku::from(v)),
-            _ => (),
-        },
+        Wir::Put(Ha::Structure(pi), a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Put::Structure(pi, i))
+        }
+        Wir::Put(Ha::List, a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Put::List(i))
+        }
+        Wir::Put(Ha::Constant(c), a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Put::Constant(c, i))
+        }
+        Wir::Get(Ha::Variable(v), a) => {
+            let v = colors[&v];
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Get::Variable(v, i))
+        }
+        Wir::Get(Ha::Value(v), a) => {
+            let v = colors[&v];
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Get::Value(v, i))
+        }
+        instr @ Wir::Get(Ha::Unsafe(_), _) => {
+            panic!("Unexpected instruction: {:?}", instr)
+        }
+        Wir::Get(Ha::Structure(pi), a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Get::Structure(pi, i))
+        }
+        Wir::Get(Ha::List, a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Get::List(i))
+        }
+        Wir::Get(Ha::Constant(c), a) => {
+            let i = match colors[&a] {
+                Rg::X(i) => i,
+                _ => unreachable!(),
+            };
+            Instr::from(Get::Constant(c, i))
+        }
+        Wir::Set(Ar::Variable(v)) => {
+            let v = colors[&v];
+            Instr::from(Set::Variable(v))
+        }
+        Wir::Set(Ar::Value(v)) => {
+            let v = colors[&v];
+            Instr::from(Set::Value(v))
+        }
+        Wir::Set(Ar::Local(v)) => {
+            let v = colors[&v];
+            Instr::from(Set::LocalValue(v))
+        }
+        Wir::Set(Ar::Constant(c)) => Instr::from(Set::Constant(c)),
+        Wir::Set(Ar::Void(n)) => Instr::from(Set::Void(n)),
+        Wir::Unify(Ar::Variable(v)) => {
+            let v = colors[&v];
+            Instr::from(Unify::Variable(v))
+        }
+        Wir::Unify(Ar::Value(v)) => {
+            let v = colors[&v];
+            Instr::from(Unify::Value(v))
+        }
+        Wir::Unify(Ar::Local(v)) => {
+            let v = colors[&v];
+            Instr::from(Unify::LocalValue(v))
+        }
+        Wir::Unify(Ar::Constant(c)) => Instr::from(Unify::Constant(c)),
+        Wir::Unify(Ar::Void(n)) => Instr::from(Unify::Void(n)),
+        Wir::Control(instr) => Instr::from(instr),
+        Wir::Cut(instr) => Instr::from(instr),
     }
 }

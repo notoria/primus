@@ -1,12 +1,11 @@
 use log::{info, warn};
 use prolog::{self, Atom, Constant, Num, Number};
 
-use crate::codegen;
+use crate::codegen::{self, Clause};
 use crate::instructions::{
     Choice, Control, Cut, Get, Indexing, Instr, Put, Rg, Set, Table, Unify,
 };
 use crate::machine::{Addr, Cell, Machine, Pi};
-use crate::predicate::Clause;
 
 use std::collections::HashMap;
 
@@ -901,6 +900,8 @@ impl Machine {
 
     pub(super) fn compile_from_stream(&mut self) -> Result<(), Cell> {
         use prolog::{lexer, Term};
+
+        use crate::codegen::Query;
         use crate::system::stream::Mode;
 
         let pi = Pi(Atom::from("$compile_from_stream"), 2);
@@ -912,63 +913,47 @@ impl Machine {
             self.stream_get(a0, mode, ty, alias, pi.clone())?
         };
         let mut clauses = Vec::with_capacity(16);
-        let term;
+        let mut term;
         loop {
-            let clause = {
-                let term = match prolog::read_term(
-                    &mut stream,
-                    &self.ops,
-                    self.flags.double_quotes,
-                ) {
-                    Ok(term) => term,
-                    Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
-                        let eof_atom = Atom::from("end_of_file");
-                        term = Term::Atomic(Constant::Atom(eof_atom));
-                        break;
-                    }
-                    Err(e) => {
-                        let constant =
-                            Constant::Atom(Atom::from(e.to_string()));
-                        return Err(self.syntax_error(constant, pi));
-                    }
-                };
-                // println!("Term: {:?}", term);
-                // TODO: Return proper error, compiling partial predicate is
-                // wrong.
-                match Clause::try_from(term) {
-                    Ok(clause) => clause,
-                    Err(Term::Compound(atom, ..)) if &*atom == ":-" => {
-                        eprintln!("Error: Inadmissible rule.");
-                        continue;
-                    }
-                    _ => {
-                        eprintln!("Error: Inadmissible fact.");
-                        continue;
-                    }
+            term = match prolog::read_term(
+                &mut stream,
+                &self.ops,
+                self.flags.double_quotes,
+            ) {
+                Ok(term) => term,
+                Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => {
+                    term =
+                        Term::Atomic(Constant::Atom(Atom::from("end_of_file")));
+                    break;
+                }
+                Err(e) => {
+                    eprintln!("Error: {:?}", e);
+                    continue;
                 }
             };
-            // println!("Clause: {:?}", clause);
-            match clause {
-                Clause::Fact(Term::Atomic(Constant::Atom(atom)))
-                    if &*atom == "end_of_file" =>
-                {
-                    term = Term::Atomic(Constant::Atom(atom));
-                    break;
+            // TODO: Return proper error, compiling partial predicate is
+            // wrong.
+            match term.indicator() {
+                Some((name, 1)) if (&**name == "?-" || &**name == ":-") => {
+                    match Query::try_from(term.clone()) {
+                        Ok(_) => break,
+                        Err(_) => eprintln!("Error: Inadmissible query."),
+                    }
                 }
-                Clause::Fact(Term::Compound(atom, args))
-                    if &*atom == "?-" && args.len() == 1 =>
-                {
-                    term = Term::Compound(atom, args);
-                    break;
-                }
-                clause => clauses.push(clause),
-            }
+                Some(_) => match Clause::try_from(term) {
+                    Ok(clause) => clauses.push(clause),
+                    Err(_) => eprintln!("Error: Inadmissible clause."),
+                },
+                None => eprintln!("Error: Inadmissible clause."),
+            };
         }
-
         {
             codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
-                // .inspect(|pair| eprintln!("{:?}", pair))
+                // .inspect(|(pi, code)| {
+                //     eprintln!("{:?}", pi);
+                //     code.iter().for_each(|instr| eprintln!("{:?}", instr));
+                // })
                 .for_each(|(pi, code)| {
                     let code_addr = self.codes.len();
                     let has_cut = code[1..].iter().any(|i| match i {
