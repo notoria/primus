@@ -875,8 +875,8 @@ impl Machine {
     pub fn execute_indexing(&mut self, instr: Indexing) {
         match instr {
             Indexing::SwitchOnTerm(n, v, c, l, s) => {
-                let an = self.deref(Addr::Reg(n as _));
-                let m = match self.store(an) {
+                let a = self.deref(Addr::Reg(n as _));
+                let m = match self.store(a) {
                     Cell::Ref(_) => v,
                     Cell::Con(_) => c,
                     Cell::Lis(_) => l,
@@ -887,8 +887,8 @@ impl Machine {
                 self.fail = m == 0;
             }
             Indexing::SwitchOnConstant(n, table) => {
-                let an = self.deref(Addr::Reg(n));
-                let constant = match self.store(an) {
+                let a = self.deref(Addr::Reg(n));
+                let constant = match self.store(a) {
                     Cell::Con(ref c) => c,
                     _ => unreachable!(),
                 };
@@ -898,9 +898,9 @@ impl Machine {
                 }
             }
             Indexing::SwitchOnStructure(n, table) => {
-                let an = self.deref(Addr::Reg(n));
-                let pi = match *self.store(an) {
-                    Cell::Str(a) => match self.heap[a] {
+                let a = self.deref(Addr::Reg(n));
+                let pi = match *self.store(a) {
+                    Cell::Str(v) => match self.heap[v] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     },

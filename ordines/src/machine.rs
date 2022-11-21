@@ -296,9 +296,9 @@ impl Machine {
         let mut pdl = vec![(a0, a1)];
         self.fail = false;
         while !(pdl.is_empty() || self.fail) {
-            let (d0, d1) = pdl.pop().unwrap();
-            let d0 = self.deref(d0);
-            let d1 = self.deref(d1);
+            let (a0, a1) = pdl.pop().unwrap();
+            let d0 = self.deref(a0);
+            let d1 = self.deref(a1);
             if d0 == d1 {
                 continue;
             }
@@ -364,12 +364,12 @@ impl Machine {
 
     // Page 114 of the wambook.
     pub(crate) fn unwind_trail(&mut self, tr0: usize, tr1: usize) {
-        for &tr in self.trail[tr0..tr1].iter() {
-            match tr {
-                Addr::Reg(i) => self.registers[i] = Cell::Ref(tr),
-                Addr::Heap(h) => self.heap[h] = Cell::Ref(tr),
+        for &a in self.trail[tr0..tr1].iter() {
+            match a {
+                Addr::Reg(i) => self.registers[i] = Cell::Ref(a),
+                Addr::Heap(h) => self.heap[h] = Cell::Ref(a),
                 Addr::Stack(i) => {
-                    *self.stack[i].cell_mut().unwrap() = Cell::Ref(tr);
+                    *self.stack[i].cell_mut().unwrap() = Cell::Ref(a);
                 }
             }
         }
