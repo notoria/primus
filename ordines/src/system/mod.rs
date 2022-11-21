@@ -191,6 +191,19 @@ impl Machine {
                             _ => unreachable!(),
                         };
                         self.b = b;
+                        match self.b.cmp(&self.e) {
+                            Ordering::Less => {
+                                let e = self.e;
+                                let n = self.stack[e + 2].num().unwrap();
+                                self.stack.truncate(e + 3 + n);
+                            }
+                            Ordering::Greater => {
+                                let b = self.b;
+                                let n = self.stack[b].num().unwrap();
+                                self.stack.truncate(b + n + 8);
+                            }
+                            Ordering::Equal => (),
+                        }
                     }
                 }
                 ("$b0", 1) => {
@@ -1868,6 +1881,19 @@ impl Machine {
                     if self.stack[b + n + 3].num().unwrap() == old_b {
                         let n = self.stack[old_b].num().unwrap();
                         self.b = self.stack[old_b + n + 3].num().unwrap();
+                    }
+                    match self.b.cmp(&self.e) {
+                        Ordering::Less => {
+                            let e = self.e;
+                            let n = self.stack[e + 2].num().unwrap();
+                            self.stack.truncate(e + 3 + n);
+                        }
+                        Ordering::Greater => {
+                            let b = self.b;
+                            let n = self.stack[b].num().unwrap();
+                            self.stack.truncate(b + n + 8);
+                        }
+                        Ordering::Equal => (),
                     }
                 }
                 _ if self.predicate_address(&pi).is_some() => {

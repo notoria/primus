@@ -763,6 +763,7 @@ impl Machine {
                 self.trail.truncate(tr);
                 self.h = self.stack[b + n + 6].num().unwrap();
                 self.hb = self.h;
+                self.stack.truncate(b + n + 8);
                 self.heap.truncate(self.h);
                 self.p += 1;
             }
@@ -786,6 +787,19 @@ impl Machine {
                 self.hb = self.h;
                 self.stack.truncate(b);
                 assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let e = self.e;
+                        let n = self.stack[e + 2].num().unwrap();
+                        self.stack.truncate(e + 3 + n);
+                    }
+                    Ordering::Greater => {
+                        let b = self.b;
+                        let n = self.stack[b].num().unwrap();
+                        self.stack.truncate(b + n + 8);
+                    }
+                    Ordering::Equal => (),
+                }
                 self.heap.truncate(self.h);
                 self.p += 1;
             }
@@ -842,6 +856,7 @@ impl Machine {
                 self.trail.truncate(tr);
                 self.h = self.stack[b + n + 6].num().unwrap();
                 self.hb = self.h;
+                self.stack.truncate(b + n + 8);
                 self.heap.truncate(self.h);
                 self.p += l;
             }
@@ -865,6 +880,19 @@ impl Machine {
                 self.hb = self.h;
                 self.stack.truncate(b);
                 assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let e = self.e;
+                        let n = self.stack[e + 2].num().unwrap();
+                        self.stack.truncate(e + 3 + n);
+                    }
+                    Ordering::Greater => {
+                        let b = self.b;
+                        let n = self.stack[b].num().unwrap();
+                        self.stack.truncate(b + n + 8);
+                    }
+                    Ordering::Equal => (),
+                }
                 self.heap.truncate(self.h);
                 self.p += l;
             }
@@ -938,7 +966,6 @@ impl Machine {
                         }
                         Ordering::Equal => (),
                     }
-                    // */
                     self.tidy_trail();
                 }
             }
