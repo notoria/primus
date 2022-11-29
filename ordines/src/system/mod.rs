@@ -1622,6 +1622,103 @@ impl Machine {
                     self.registers[1] = list;
                     self.unify(Addr::Reg(0), Addr::Reg(1));
                 }
+                ("$skip_max_list", 4) => {
+                    let f = |a0: Addr| -> Addr {
+                        match self.store(a0) {
+                            Cell::Lis(v) => self.deref(Addr::Heap(v + 1)),
+                            Cell::Fn(_) => unreachable!(),
+                            _ => a0,
+                        }
+                    };
+                    let a0 = self.deref(Addr::Reg(0)); // Skip
+                    let a1 = self.deref(Addr::Reg(1)); // Max
+                    let a2 = self.deref(Addr::Reg(2)); // Xs0
+                    let a3 = self.deref(Addr::Reg(3)); // Xs
+                    let max = match self.store(a1) {
+                        Cell::Ref(_) => None,
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => {
+                                let _ = n.signum().to_usize().unwrap();
+                                n.to_usize()
+                            }
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    // The maximum Skip:
+                    // If there is a cycle then
+                    // Skip = Mu + (K + 1) * Lambda, K in 0..sup
+                    // (for the smallest lambda) else
+                    // Skip = Mu
+                    let (skip, a) = {
+                        let a = a2;
+                        let (mut power, mut lambda) = (1, 1);
+                        let mut tortoise = a;
+                        let mut hare = f(a);
+                        while tortoise != hare {
+                            if power == lambda {
+                                tortoise = hare;
+                                power *= 2;
+                                lambda = 0;
+                            }
+                            hare = f(hare);
+                            lambda += 1;
+                        }
+                        tortoise = a;
+                        hare = a;
+                        for _ in 0..lambda {
+                            hare = f(hare);
+                        }
+                        let mut mu = 0;
+                        if let Some(max) = max {
+                            while mu < max && tortoise != hare {
+                                tortoise = f(tortoise);
+                                hare = f(hare);
+                                mu += 1;
+                            }
+                            if max <= mu {
+                                (max, tortoise)
+                            } else {
+                                match self.store(tortoise) {
+                                    Cell::Lis(_) => {
+                                        let nu = max - mu;
+                                        if nu < lambda {
+                                            for _ in 0..nu {
+                                                tortoise = f(tortoise);
+                                            }
+                                            (max, tortoise)
+                                        } else {
+                                            (mu + lambda, tortoise)
+                                        }
+                                    }
+                                    Cell::Fn(_) => unreachable!(),
+                                    _ => (mu, tortoise),
+                                }
+                            }
+                        } else {
+                            while tortoise != hare {
+                                tortoise = f(tortoise);
+                                hare = f(hare);
+                                mu += 1;
+                            }
+                            match self.store(tortoise) {
+                                Cell::Lis(_) => (mu + lambda, tortoise),
+                                Cell::Fn(_) => unreachable!(),
+                                _ => (mu, tortoise),
+                            }
+                        }
+                    };
+                    let a4 = Addr::Reg(4);
+                    let num = Num::from(Number::from(skip));
+                    let constant = Constant::Number(num);
+                    self.registers[4] = Cell::Con(constant);
+                    for (z0, z) in [(a0, a4), (a3, a)] {
+                        self.unify(z0, z);
+                        if self.fail {
+                            break;
+                        }
+                    }
+                }
                 ("$nvariable", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
