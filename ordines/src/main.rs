@@ -26,7 +26,12 @@ fn main() {
     {
         env_logger::builder().format_timestamp(None).init()
     }
-    let mut m = Machine::new();
+    let mut m = Machine::options()
+        .registers(32)
+        .stream_alias(Stream::stdin(), "user_input")
+        .stream_alias(Stream::stdout(), "user_output")
+        .stream_alias(Stream::stderr(), "user_error")
+        .build();
     // let mut stream = Stream::options()
     //     .read(true)
     //     .open_with_bytes(include_str!("../bootstrap.pl"));

@@ -87,8 +87,7 @@ impl Cell {
     }
 }
 
-pub type Heap = Vec<Cell>;
-pub type Registers = Vec<Cell>;
+pub type Cells = Vec<Cell>;
 pub type Code = Vec<Instr>;
 pub type Stack = Vec<stack::Cell>;
 pub type Trail = Vec<Addr>;
@@ -105,14 +104,14 @@ pub struct Machine {
     pub code: Code,
     pub pi_code: HashMap<Pi, usize>,
 
+    pub fail: bool, // Page 18 of wambook.
+    pub mode: Mode, // Page 15 to 18 of wambook.
     pub h: usize, // Page 13 of wambook.
     /// A global register that contains at all times the heap address of the
     /// next subterm to be matched.
     pub s: usize, // Page 16 of wambook.
     /// A global register that contains the address of the next instruction
     /// to execute (an instruction counter) when there is one.
-    // A better alternative is to initialize the machine with address of
-    // `loader` (?) and `toplevel`.
     pub p: usize, // Page 21 of wambook.
     pub cp: usize, // Page 26 of wambook.
     pub e: usize, // Page 28 of wambook.
@@ -120,7 +119,6 @@ pub struct Machine {
     pub tr: usize, // Page 36 of wambook.
     pub hb: usize, // Page 36 of wambook.
     pub b0: usize, // Page 83 of wambook.
-    pub fail: bool, // Page 18 of wambook.
     pub noa: usize,
 
     pub block: usize,
@@ -129,9 +127,8 @@ pub struct Machine {
     pub streams: HashMap<usize, Stream>,
     pub alias_stream: HashMap<String, usize>,
 
-    pub heap: Heap,
-    pub mode: Mode, // Page 15 to 18 of wambook.
-    pub registers: Registers,
+    pub registers: Cells,
+    pub heap: Cells,
     pub stack: Stack, // Page 28 of wambook.
     pub trail: Trail, // Page 36 of wambook.
 
@@ -142,27 +139,14 @@ pub struct Machine {
 impl Machine {
     pub fn new() -> Machine {
         let ops = ops::default();
-
-        let reserve = 32;
-        let registers = (0..)
-            .take(reserve)
-            .map(|i| Cell::Ref(Addr::Reg(i)))
-            .collect();
-
-        let mut streams = HashMap::new();
-        streams.insert(0, Stream::stdin());
-        streams.insert(1, Stream::stdout());
-        streams.insert(2, Stream::stderr());
-        let mut alias_stream = HashMap::new();
-        alias_stream.insert(String::from("user_input"), 0);
-        alias_stream.insert(String::from("user_output"), 1);
-        alias_stream.insert(String::from("user_error"), 2);
         Machine {
             flags: Flags::default(),
             ops,
-            code: Code::with_capacity(reserve),
-            pi_code: HashMap::with_capacity(reserve),
+            code: Code::new(),
+            pi_code: HashMap::new(),
 
+            fail: false,
+            mode: Mode::Write,
             h: 0,
             s: 0,
             p: 0,
@@ -172,20 +156,18 @@ impl Machine {
             tr: 0,
             hb: 0,
             b0: 0,
-            fail: false,
             noa: 0,
 
             block: 0,
-            ball: Vec::with_capacity(reserve),
+            ball: Vec::new(),
 
-            streams,
-            alias_stream,
+            streams: HashMap::new(),
+            alias_stream: HashMap::new(),
 
-            heap: Heap::with_capacity(reserve),
-            mode: Mode::Write,
-            registers,
-            stack: Stack::with_capacity(reserve),
-            trail: Trail::with_capacity(reserve),
+            registers: Cells::new(),
+            heap: Cells::new(),
+            stack: Stack::new(),
+            trail: Trail::new(),
 
             #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
             interrupt: {
@@ -205,26 +187,32 @@ impl Machine {
         }
     }
 
+    pub fn options() -> MachineOptions {
+        MachineOptions::new()
+    }
+
     pub fn reset(&mut self) {
+        self.fail = false;
+        self.mode = Mode::Write;
         self.h = 0;
         self.s = 0;
         self.p = usize::MAX;
         self.cp = usize::MAX;
         self.e = 0;
         self.b = 0;
+        self.tr = 0;
+        self.hb = 0;
         self.b0 = 0;
-        self.fail = false;
         self.noa = 0;
         self.block = 0;
         self.ball.clear();
-        self.heap.clear();
-        self.mode = Mode::Write;
         self.registers
             .iter_mut()
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
-        // self.stack.truncate(1); // Keep the first element.
+        self.heap.clear();
         self.stack.clear();
+        self.trail.clear();
     }
 
     // Page 17 of wambook.
@@ -410,5 +398,46 @@ impl Machine {
             self.b0 = self.stack[b + n + 7].num().unwrap();
             self.p = self.stack[b + n + 4].num().unwrap();
         }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct MachineOptions {
+    registers: usize,
+    streams: HashMap<usize, Stream>,
+    alias_stream: HashMap<String, usize>,
+}
+
+impl MachineOptions {
+    pub fn new() -> MachineOptions {
+        MachineOptions {
+            registers: 0,
+            streams: HashMap::new(),
+            alias_stream: HashMap::new(),
+        }
+    }
+
+    pub fn registers(mut self, number: usize) -> Self {
+        self.registers = number;
+        self
+    }
+
+    pub fn stream_alias<T>(mut self, stream: Stream, alias: T) -> Self
+    where
+        T: Into<String>,
+    {
+        let id = self.streams.len();
+        self.streams.insert(id, stream);
+        self.alias_stream.insert(alias.into(), id);
+        self
+    }
+
+    pub fn build(self) -> Machine {
+        let mut m = Machine::new();
+        m.registers =
+            (0..).take(self.registers).map(Addr::Reg).map(Cell::Ref).collect();
+        m.streams = self.streams;
+        m.alias_stream = self.alias_stream;
+        m
     }
 }
