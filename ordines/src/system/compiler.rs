@@ -1,4 +1,4 @@
-use log::{info, warn};
+use log;
 use prolog::{self, Atom, Constant, Num, Number};
 
 use crate::codegen::{self, Clause};
@@ -459,9 +459,9 @@ impl Machine {
         }
         {
             let mut p = self.code.len();
-            info!("{:?}", pi);
+            log::info!("{:?}", pi);
             code.iter().for_each(|instr| {
-                info!("{} {:?}", p, instr);
+                log::info!("{} {:?}", p, instr);
                 p += 1
             });
         }
@@ -471,7 +471,7 @@ impl Machine {
         // The predicate cannot be overwritten in-place (it may be in
         // execution).
         if self.pi_code.insert(pi.clone(), ca).is_some() {
-            warn!("Overwriting predicate {:?}", pi);
+            log::warn!("Overwriting predicate {:?}", pi);
         }
     }
 
@@ -543,7 +543,7 @@ impl Machine {
         // What if it isn't in the database (does not exist)?
         match self.predicate_address(&pi) {
             None => {
-                warn!("Unknown: {:?}", pi);
+                log::warn!("Unknown: {:?}", pi);
                 self.fail = true;
                 return;
             }
@@ -1001,9 +1001,9 @@ impl Machine {
             codegen::compile_predicates_from_clauses(clauses)
                 .into_iter()
                 .inspect(|(pi, code)| {
-                    info!("{:?}", pi);
+                    log::info!("{:?}", pi);
                     code.iter().for_each(|instr| {
-                        info!("{} {:?}", p, instr);
+                        log::info!("{} {:?}", p, instr);
                         p += 1
                     })
                 })
@@ -1017,7 +1017,7 @@ impl Machine {
                     }
                     self.code.extend(code);
                     if self.pi_code.insert(pi.clone(), ca).is_some() {
-                        warn!("Overwriting predicate {:?}", pi);
+                        log::warn!("Overwriting predicate {:?}", pi);
                     }
                 });
         }

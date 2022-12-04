@@ -39,18 +39,17 @@ fn main() {
                 Ok(term) => term,
                 Err(prolog::Error::Lexer(lexer::Error::UnexpectedEof)) => break,
                 Err(e) => {
-                    eprintln!("Error: {:?}", e);
+                    log::error!("{:?}", e);
                     continue;
                 }
             };
         m.reset();
-        // eprintln!("{:?}", m);
         let (predicates, query) = match term.indicator() {
             Some((name, 1)) if (&**name == "?-" || &**name == ":-") => {
                 let query = match Query::try_from(term) {
                     Ok(query) => query,
                     Err(_) => {
-                        eprintln!("Error: Inadmissible query.");
+                        log::error!("Inadmissible query.");
                         continue;
                     }
                 };
@@ -66,7 +65,7 @@ fn main() {
                 let clause = match Clause::try_from(term) {
                     Ok(clause) => clause,
                     Err(_) => {
-                        eprintln!("Error: Inadmissible clause.");
+                        log::error!("Inadmissible clause.");
                         continue;
                     }
                 };
@@ -74,7 +73,7 @@ fn main() {
                 (None, None)
             }
             None => {
-                eprintln!("Error: Inadmissible clause.");
+                log::error!("Inadmissible clause.");
                 continue;
             }
         };
@@ -109,7 +108,6 @@ fn main() {
         match query {
             Some(query) => {
                 let code = codegen::compile_query(query);
-                // eprintln!("code: {:?}", code);
                 m.query(&code);
             }
             None => (),

@@ -1,4 +1,4 @@
-use log::trace;
+use log;
 use prolog::{Constant, Num, Number};
 
 use crate::machine::{Addr, Cell, Machine, Mode, Pi};
@@ -222,6 +222,7 @@ pub enum Cut {
 impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
+        log::info!("query: {:?}", instructions);
         let p = self.code.len();
         self.code.extend(instructions.iter().cloned());
         self.p = p;
@@ -270,7 +271,7 @@ impl Machine {
                 }
             };
             let instr = instr.clone();
-            trace!("Instr: {:?} {:?}", self.p, instr);
+            log::trace!("Instr: {:?} {:?}", self.p, instr);
             match instr {
                 Instr::Put(instr) => self.execute_put(instr),
                 Instr::Get(instr) => self.execute_get(instr),

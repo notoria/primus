@@ -1,4 +1,4 @@
-use log::trace;
+use log;
 use prolog::{Atom, Constant, Float, Integer, Num, Number};
 
 mod compiler;
@@ -229,7 +229,7 @@ impl Machine {
                 // Control.
                 ("fail" | "false", 0) => self.fail = true,
                 ("call" | "$exec", arity) if arity > 0 => {
-                    trace!("{:?}: {:?}", pi, &self.registers[..pi.arity()]);
+                    log::trace!("{:?}: {:?}", pi, &self.registers[..arity]);
                     pi = match self.meta_call(pi) {
                         Ok(pi) => pi,
                         Err(cell) => {
@@ -237,7 +237,8 @@ impl Machine {
                             Pi(Atom::from("throw"), 1)
                         }
                     };
-                    trace!("{:?}: {:?}", pi, &self.registers[..pi.arity()]);
+                    let arity = pi.arity();
+                    log::trace!("{:?}: {:?}", pi, &self.registers[..arity]);
                     continue;
                 }
                 // Prolog term types.
