@@ -324,22 +324,20 @@ impl Machine {
             Put::UnsafeValue(n, i) => {
                 let e = self.e;
                 let addr = self.deref(Addr::Stack(e + 3 + n));
-                if addr < Addr::Stack(e) {
-                    self.registers[i] = self.store(addr).clone()
-                } else if let Addr::Stack(idx) = addr {
-                    let cell = self.stack[idx].cell().unwrap();
-                    match cell {
-                        Cell::Ref(_) => {
-                            let h = self.h;
-                            self.heap.push(Cell::Ref(Addr::Heap(h)));
-                            self.bind(addr, Addr::Heap(h));
-                            self.registers[i] = self.heap[h].clone();
-                            self.h += 1;
+                match addr {
+                    Addr::Stack(idx) if idx >= e => {
+                        match self.stack[idx].cell().unwrap() {
+                            Cell::Ref(_) => {
+                                let h = self.h;
+                                self.heap.push(Cell::Ref(Addr::Heap(h)));
+                                self.bind(addr, Addr::Heap(h));
+                                self.registers[i] = self.heap[h].clone();
+                                self.h += 1;
+                            }
+                            cell => self.registers[i] = cell.clone(),
                         }
-                        cell => self.registers[i] = cell.clone(),
                     }
-                } else {
-                    unreachable!()
+                    addr => self.registers[i] = self.store(addr).clone(),
                 }
             }
             Put::Structure(pi, i) => {
