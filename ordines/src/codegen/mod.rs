@@ -1182,6 +1182,9 @@ fn goal_instr<'term>(
                         match term {
                             Term::Variable(..) | Term::Atomic(..) => (),
                             term @ Term::Compound(.., args) => {
+                                if tis.contains_key(&term) {
+                                    continue
+                                }
                                 pdl.extend(args.iter());
                                 terms.push(term)
                             }
