@@ -1552,8 +1552,9 @@ impl Machine {
                         let mut visited2 = HashSet::new();
                         let mut a = a;
                         loop {
-                            if visited2.contains(&a)
-                                || visited2.iter().any(|&a0| eq(a0, a))
+                            if !acyclic
+                                && (visited2.contains(&a)
+                                    || visited2.iter().any(|&a0| eq(a0, a)))
                             {
                                 la = a;
                                 break;
@@ -1570,8 +1571,9 @@ impl Machine {
                                     break;
                                 }
                             };
-                            if visited.contains_key(&a)
-                                || visited.keys().any(|&a0| eq(a0, a))
+                            if !acyclic
+                                && (visited.contains_key(&a)
+                                    || visited.keys().any(|&a0| eq(a0, a)))
                             {
                                 la = a;
                                 break;
