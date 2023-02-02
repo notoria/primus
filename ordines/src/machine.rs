@@ -283,10 +283,11 @@ impl Machine {
         let mut visited = HashSet::new();
         let mut pdl = vec![(a0, a1)];
         self.fail = false;
-        while !(pdl.is_empty() || self.fail) {
-            let (a0, a1) = pdl.pop().unwrap();
-            let d0 = self.deref(a0);
-            let d1 = self.deref(a1);
+        while !self.fail {
+            let (d0, d1) = match pdl.pop() {
+                Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
+                None => break,
+            };
             if d0 == d1 {
                 continue;
             }
@@ -434,8 +435,11 @@ impl MachineOptions {
 
     pub fn build(self) -> Machine {
         let mut m = Machine::new();
-        m.registers =
-            (0..).take(self.registers).map(Addr::Reg).map(Cell::Ref).collect();
+        m.registers = (0..)
+            .take(self.registers)
+            .map(Addr::Reg)
+            .map(Cell::Ref)
+            .collect();
         m.streams = self.streams;
         m.alias_stream = self.alias_stream;
         m

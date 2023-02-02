@@ -1041,7 +1041,7 @@ impl Machine {
                                 continue;
                             }
                         };
-                        let atom = Atom::from(c.to_string());
+                        let atom = Atom::from(String::from(c));
                         let constant = Constant::Atom(atom);
                         self.registers[2] = Cell::Con(constant);
                         a0
@@ -1600,8 +1600,8 @@ impl Machine {
                         let mut list = list.clone();
                         for c in s.chars().rev() {
                             let h = self.h;
-                            let constant =
-                                Constant::Atom(Atom::from(String::from(c)));
+                            let atom = Atom::from(String::from(c));
+                            let constant = Constant::Atom(atom);
                             self.heap.push(Cell::Con(constant));
                             self.heap.push(list);
                             self.h += 2;

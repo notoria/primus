@@ -162,10 +162,11 @@ impl Machine {
         let mut pdl = vec![(a0, a1)];
         let mut visited = HashSet::new();
         let mut ordering = Ordering::Equal;
-        while !pdl.is_empty() && ordering == Ordering::Equal {
-            let (d0, d1) = pdl.pop().unwrap();
-            let d0 = self.deref(d0);
-            let d1 = self.deref(d1);
+        while ordering == Ordering::Equal {
+            let (d0, d1) = match pdl.pop() {
+                Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
+                None => break,
+            };
             if d0 == d1 {
                 continue;
             }
@@ -273,10 +274,11 @@ impl Machine {
         let mut pdl = vec![(a0, a1)];
         let mut visited = HashSet::new();
         let mut ordering = Ordering::Equal;
-        while !pdl.is_empty() && ordering == Ordering::Equal {
-            let (d0, d1) = pdl.pop().unwrap();
-            let d0 = self.deref(d0);
-            let d1 = self.deref(d1);
+        while ordering == Ordering::Equal {
+            let (d0, d1) = match pdl.pop() {
+                Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
+                None => break,
+            };
             if d0 == d1 {
                 continue;
             }

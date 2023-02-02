@@ -222,7 +222,7 @@ pub enum Cut {
 impl Machine {
     // Temporary solution.
     pub fn query<'a, 'b: 'a>(&'a mut self, instructions: &'b [Instr]) {
-        log::info!("query: {:?}", instructions);
+        log::info!("Query: {:?}", instructions);
         let p = self.code.len();
         self.code.extend(instructions.iter().cloned());
         self.p = p;
@@ -230,14 +230,9 @@ impl Machine {
         // No interactive backtracking.
         for _i in 0.. {
             self.execute();
-            // eprintln!("{} Heap({:?}) Stack({:?})", _i, self.heap, self.stack);
-            // eprintln!("{:?}", self);
-            // eprintln!("{:?}.", !self.fail);
-            if self.b != 0 {
-                self.backtrack();
-            } else {
-                break;
-            }
+            // log::debug!("{:?}", self);
+            log::info!("{:?}.", !self.fail);
+            self.backtrack();
             if self.fail {
                 break;
             }

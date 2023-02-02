@@ -1183,7 +1183,7 @@ fn goal_instr<'term>(
                             Term::Variable(..) | Term::Atomic(..) => (),
                             term @ Term::Compound(.., args) => {
                                 if tis.contains_key(&term) {
-                                    continue
+                                    continue;
                                 }
                                 pdl.extend(args.iter());
                                 terms.push(term)
@@ -1645,9 +1645,11 @@ fn constraint(
     instr: &Wir,
 ) -> [Option<Constraint<Id>>; 2] {
     // Copy the value of `v` in `a`.
-    // Put the value of `v` in `a` -> Constraint::Put(Some(v), Some(a))
+    // Put the value of `v` in `a`.
+    // -> Constraint::Get(v), Constraint::Put(a)
     // Unify the value of `a` with `v`.
-    // Get the value of `a` in `v` -> Constraint::Get(Some(a), Some(v))
+    // Get the value of `a` in `v`.
+    // -> Constraint::Get(a), Constraint::Put(v)
     // Read, Write.
     // Input, Output.
     match *instr {

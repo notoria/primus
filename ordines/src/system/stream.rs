@@ -1836,9 +1836,7 @@ impl Machine {
                         || visited.keys().any(|&a0| eq(a0, a)))
                 {
                     // TODO: Investigate this leap of faith.
-                    refs.iter().find(|&&(a0, _)| {
-                        self.term_cmp(a0, a) == Ordering::Equal
-                    })
+                    refs.iter().find(|&&(a0, _)| eq(a0, a))
                 } else {
                     None
                 };
