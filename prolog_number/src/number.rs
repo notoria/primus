@@ -248,6 +248,129 @@ impl Number {
         }
     }
 
+    pub fn div_rem_ceil(
+        &self,
+        other: &Number,
+    ) -> Result<(Number, Number), Error> {
+        match other {
+            Number::Ratio(r) => {
+                if *r.numer() == Integer::from(0) {
+                    return Err(Error::ZeroDivisor);
+                }
+            }
+            Number::Float(f) => {
+                if f.to_f64().unwrap() == 0.0 {
+                    return Err(Error::ZeroDivisor);
+                }
+            }
+            Number::Int(n) => {
+                if *n == Integer::from(0) {
+                    return Err(Error::ZeroDivisor);
+                }
+            }
+        }
+        match (self, other) {
+            (Number::Ratio(r0), Number::Ratio(r1)) => {
+                let q = (r0.clone() / r1).ceil();
+                let r = r0.clone() - q.clone() * r1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
+            }
+            (Number::Ratio(r0), Number::Float(f1)) => match r0.to_f64() {
+                Some(f0) if f0.is_finite() => {
+                    let f1 = f1.to_f64().unwrap();
+                    let q = (f0 / f1).ceil();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
+                    } else {
+                        Err(Error::FloatOverflow)
+                    }
+                }
+                _ => Err(Error::FloatOverflow),
+            },
+            (Number::Ratio(r0), Number::Int(n1)) => {
+                let q = (r0.clone() / n1).ceil();
+                let r = r0.clone() - q.clone() * n1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
+            }
+            (Number::Float(f0), Number::Float(f1)) => {
+                let f0 = f0.to_f64().unwrap();
+                let f1 = f1.to_f64().unwrap();
+                let q = (f0 / f1).ceil();
+                let r = f0 - q * f1;
+                if q.is_finite() && r.is_finite() {
+                    Ok((
+                        Number::from(Float::from(q)),
+                        Number::from(Float::from(r)),
+                    ))
+                } else {
+                    Err(Error::FloatOverflow)
+                }
+            }
+            (Number::Float(f0), Number::Ratio(r1)) => match r1.to_f64() {
+                Some(f1) if f1.is_finite() => {
+                    let f0 = f0.to_f64().unwrap();
+                    let q = (f0 / f1).ceil();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
+                    } else {
+                        Err(Error::FloatOverflow)
+                    }
+                }
+                _ => Err(Error::FloatOverflow),
+            },
+            (Number::Float(f0), Number::Int(n1)) => match n1.to_f64() {
+                Some(f1) if f1.is_finite() => {
+                    let f0 = f0.to_f64().unwrap();
+                    let q = (f0 / f1).ceil();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
+                    } else {
+                        Err(Error::FloatOverflow)
+                    }
+                }
+                _ => Err(Error::FloatOverflow),
+            },
+            (Number::Int(n0), Number::Int(n1)) => {
+                let (q, r) = n0.div_rem_ceil(n1);
+                Ok((Number::Int(q), Number::Int(r)))
+            }
+            (Number::Int(n0), Number::Ratio(r1)) => {
+                let n0 = Rational::from(n0.clone());
+                let q = (n0.clone() / r1).ceil();
+                let r = n0 - q.clone() * r1;
+                Ok((Number::Ratio(q), Number::Ratio(r)))
+            }
+            (Number::Int(n0), Number::Float(f1)) => match n0.to_f64() {
+                Some(f0) if f0.is_finite() => {
+                    let f1 = f1.to_f64().unwrap();
+                    let q = (f0 / f1).ceil();
+                    let r = f0 - q * f1;
+                    if q.is_finite() && r.is_finite() {
+                        Ok((
+                            Number::from(Float::from(q)),
+                            Number::from(Float::from(r)),
+                        ))
+                    } else {
+                        Err(Error::FloatOverflow)
+                    }
+                }
+                _ => Err(Error::FloatOverflow),
+            },
+        }
+    }
+
     pub fn div_rem_floor(
         &self,
         other: &Number,

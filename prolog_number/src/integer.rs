@@ -201,6 +201,27 @@ impl Integer {
 
     #[cfg(feature = "num_wrapper")]
     #[inline]
+    pub fn div_rem_ceil(&self, other: &Integer) -> (Integer, Integer) {
+        let (mut q, mut r) =
+            num_integer::div_mod_floor(self.0.clone(), other.0.clone());
+        if !r.is_zero() {
+            q += ll::Integer::one();
+            r -= &other.0;
+        }
+        (Integer(q), Integer(r))
+    }
+
+    #[cfg(feature = "rug_wrapper")]
+    #[inline]
+    pub fn div_rem_ceil(&self, other: &Integer) -> (Integer, Integer) {
+        let (q, r) = <(ll::Integer, ll::Integer)>::from(
+            self.0.div_rem_ceil_ref(&other.0),
+        );
+        (Integer(q), Integer(r))
+    }
+
+    #[cfg(feature = "num_wrapper")]
+    #[inline]
     pub fn div_rem_floor(&self, other: &Integer) -> (Integer, Integer) {
         let (q, r) =
             num_integer::div_mod_floor(self.0.clone(), other.0.clone());

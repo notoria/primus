@@ -8,7 +8,9 @@ pub(crate) mod traits {
     #[cfg(feature = "num_wrapper")]
     pub(crate) use num_integer::Integer as _;
     #[cfg(feature = "num_wrapper")]
-    pub(crate) use num_traits::{FromPrimitive, Num, Signed, ToPrimitive};
+    pub(crate) use num_traits::{
+        FromPrimitive, Num, One, Signed, ToPrimitive, Zero,
+    };
 
     #[cfg(feature = "rug_wrapper")]
     pub(crate) use rug::ops::Pow;
