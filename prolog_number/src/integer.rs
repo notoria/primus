@@ -427,19 +427,19 @@ impl_trait_method_op_val_val!(ShrAssign, shr_assign, >>=, Integer, Integer);
 impl_trait_method_op_ref_val!(ShrAssign, shr_assign, >>=, Integer, Integer);
 // */
 
-pri_impl_trait_method_op_out_val_val!(Integer, Shl, shl, <<, Integer, u32, Integer);
-pri_impl_trait_method_op_out_ref_val!(Integer, Shl, shl, <<, Integer, u32, Integer);
-//pri_impl_trait_method_op_out_val_ref!(Integer, Shl, shl, <<, Integer, u32, Integer);
+pri_impl_trait_method_op_out_val_val!(Integer, Shl, shl, <<, Integer, usize, Integer);
+pri_impl_trait_method_op_out_ref_val!(Integer, Shl, shl, <<, Integer, usize, Integer);
+//pri_impl_trait_method_op_out_val_ref!(Integer, Shl, shl, <<, Integer, usize, Integer);
 
-pri_impl_trait_method_op_val_val!(ShlAssign, shl_assign, <<=, u32, Integer);
-pri_impl_trait_method_op_ref_val!(ShlAssign, shl_assign, <<=, u32, Integer);
+pri_impl_trait_method_op_val_val!(ShlAssign, shl_assign, <<=, usize, Integer);
+pri_impl_trait_method_op_ref_val!(ShlAssign, shl_assign, <<=, usize, Integer);
 
-pri_impl_trait_method_op_out_val_val!(Integer, Shr, shr, >>, Integer, u32, Integer);
-pri_impl_trait_method_op_out_ref_val!(Integer, Shr, shr, >>, Integer, u32, Integer);
-//pri_impl_trait_method_op_out_val_ref!(Integer, Shr, shr, >>, Integer, u32, Integer);
+pri_impl_trait_method_op_out_val_val!(Integer, Shr, shr, >>, Integer, usize, Integer);
+pri_impl_trait_method_op_out_ref_val!(Integer, Shr, shr, >>, Integer, usize, Integer);
+//pri_impl_trait_method_op_out_val_ref!(Integer, Shr, shr, >>, Integer, usize, Integer);
 
-pri_impl_trait_method_op_val_val!(ShrAssign, shr_assign, >>=, u32, Integer);
-pri_impl_trait_method_op_ref_val!(ShrAssign, shr_assign, >>=, u32, Integer);
+pri_impl_trait_method_op_val_val!(ShrAssign, shr_assign, >>=, usize, Integer);
+pri_impl_trait_method_op_ref_val!(ShrAssign, shr_assign, >>=, usize, Integer);
 
 // Rust Primitives
 
