@@ -443,17 +443,17 @@ pri_impl_trait_method_op_ref_val!(ShrAssign, shr_assign, >>=, usize, Integer);
 
 // Rust Primitives
 
-pri_impl_trait_method_op_out_all!(Integer, Add, add, +, Integer, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
-pri_impl_trait_method_op_out_assign_all!(AddAssign, add_assign, +=, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
+pri_impl_trait_method_op_out_all!(Integer, Add, add, +, Integer, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+pri_impl_trait_method_op_out_assign_all!(AddAssign, add_assign, +=, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
 
-pri_impl_trait_method_op_out_all!(Integer, Sub, sub, -, Integer, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
-pri_impl_trait_method_op_out_assign_all!(SubAssign, sub_assign, -=, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
+pri_impl_trait_method_op_out_all!(Integer, Sub, sub, -, Integer, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+pri_impl_trait_method_op_out_assign_all!(SubAssign, sub_assign, -=, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
 
-pri_impl_trait_method_op_out_all!(Integer, Mul, mul, *, Integer, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
-pri_impl_trait_method_op_out_assign_all!(MulAssign, mul_assign, *=, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
+pri_impl_trait_method_op_out_all!(Integer, Mul, mul, *, Integer, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+pri_impl_trait_method_op_out_assign_all!(MulAssign, mul_assign, *=, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
 
-pri_impl_trait_method_op_out_all!(Integer, Div, div, /, Integer, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
-pri_impl_trait_method_op_out_assign_all!(DivAssign, div_assign, /=, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
+pri_impl_trait_method_op_out_all!(Integer, Div, div, /, Integer, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+pri_impl_trait_method_op_out_assign_all!(DivAssign, div_assign, /=, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
 
-pri_impl_trait_method_op_out_all!(Integer, Rem, rem, %, Integer, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
-pri_impl_trait_method_op_out_assign_all!(RemAssign, rem_assign, %=, Integer, i8 i16 i32 i64 u8 u16 u32 u64);
+pri_impl_trait_method_op_out_all!(Integer, Rem, rem, %, Integer, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
+pri_impl_trait_method_op_out_assign_all!(RemAssign, rem_assign, %=, Integer, i8 i16 i32 i64 isize u8 u16 u32 u64 usize);
