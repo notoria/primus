@@ -134,8 +134,7 @@ impl Machine {
     }
 
     pub(super) fn stream_file_name(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_file_name"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -165,8 +164,7 @@ impl Machine {
     }
 
     pub(super) fn stream_modes(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_modes"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -198,8 +196,7 @@ impl Machine {
     }
 
     pub(super) fn stream_alias(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_alias"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         match self.store(a1) {
@@ -230,7 +227,7 @@ impl Machine {
                         let h = self.h;
                         let cell = Cell::Str(h + 1);
                         self.heap.push(cell.clone());
-                        self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
+                        self.heap.push(Cell::Fn(Pi::from((stream_atom, 1))));
                         self.h += 2;
 
                         self.heap.push(Cell::Con(constant));
@@ -249,8 +246,7 @@ impl Machine {
     }
 
     pub(super) fn stream_eos(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_eos"), 3);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let (mut stream, _) = {
@@ -296,8 +292,7 @@ impl Machine {
     }
 
     pub(super) fn stream_eof_action(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_eof_action"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -317,8 +312,7 @@ impl Machine {
     }
 
     pub(super) fn stream_reposition(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_reposition"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -334,8 +328,7 @@ impl Machine {
     }
 
     pub(super) fn stream_type(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("stream_property"), 2);
-        // let pi = Pi(Atom::from("$stream_type"), 2);
+        let pi = Pi::from((Atom::from("stream_property"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (stream, _) = {
             let mode = None;
@@ -354,7 +347,7 @@ impl Machine {
     }
 
     pub(super) fn open_stream_from_chars(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$open_stream_from_chars"), 7);
+        let pi = Pi::from((Atom::from("open_stream_from_chars"), 4));
         let a0 = self.deref(Addr::Reg(0)); // Chars.
         let a1 = self.deref(Addr::Reg(1)); // Mode.
         let a2 = self.deref(Addr::Reg(2)); // Type.
@@ -452,7 +445,7 @@ impl Machine {
                 let h = self.h;
                 let cell = Cell::Str(h + 1);
                 self.heap.push(cell.clone());
-                self.heap.push(Cell::Fn(Pi(Atom::from("alias"), 1)));
+                self.heap.push(Cell::Fn(Pi::from((Atom::from("alias"), 1))));
                 self.h += 2;
                 let alias = self.store(a5).clone();
                 self.heap.push(alias);
@@ -487,7 +480,7 @@ impl Machine {
         let stream_atom = Atom::from("stream");
         let h = self.h;
         self.heap.push(Cell::Str(h + 1));
-        self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
+        self.heap.push(Cell::Fn(Pi::from((stream_atom, 1))));
         self.h += 2;
 
         self.heap.push(Cell::Con(constant));
@@ -500,7 +493,7 @@ impl Machine {
     }
 
     pub(super) fn open_stream_from_file(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$open_stream_from_file"), 7);
+        let pi = Pi::from((Atom::from("open_stream_from_file"), 4));
         let a0 = self.deref(Addr::Reg(0)); // Path.
         let a1 = self.deref(Addr::Reg(1)); // Mode.
         let a2 = self.deref(Addr::Reg(2)); // Type.
@@ -598,7 +591,7 @@ impl Machine {
                 let h = self.h;
                 let cell = Cell::Str(h + 1);
                 self.heap.push(cell.clone());
-                self.heap.push(Cell::Fn(Pi(Atom::from("alias"), 1)));
+                self.heap.push(Cell::Fn(Pi::from((Atom::from("alias"), 1))));
                 self.h += 2;
                 let alias = self.store(a5).clone();
                 self.heap.push(alias);
@@ -635,7 +628,7 @@ impl Machine {
                 let stream_atom = Atom::from("stream");
                 let h = self.h;
                 self.heap.push(Cell::Str(h + 1));
-                self.heap.push(Cell::Fn(Pi(stream_atom, 1)));
+                self.heap.push(Cell::Fn(Pi::from((stream_atom, 1))));
                 self.h += 2;
 
                 self.heap.push(Cell::Con(constant));
@@ -663,7 +656,7 @@ impl Machine {
     }
 
     pub(super) fn close_stream(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$close_stream"), 2);
+        let pi = Pi::from((Atom::from("close_stream"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let (mut stream, stream_id) = {
@@ -715,7 +708,7 @@ impl Machine {
     }
 
     pub(super) fn get_byte(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("get_byte"), 2);
+        let pi = Pi::from((Atom::from("get_byte"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
@@ -778,7 +771,7 @@ impl Machine {
     }
 
     pub(super) fn get_char(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("get_char"), 2);
+        let pi = Pi::from((Atom::from("get_char"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
@@ -914,7 +907,7 @@ impl Machine {
     pub(super) fn read_from_stream(&mut self) -> Result<(), Cell> {
         use prolog::lexer;
 
-        let pi = Pi(Atom::from("$read_from_stream"), 5);
+        let pi = Pi::from((Atom::from("$read_from_stream"), 5));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
@@ -1028,7 +1021,7 @@ impl Machine {
         }
 
         let mut cells = Vec::with_capacity(vns.len());
-        let pi = Cell::Fn(Pi(Atom::from("="), 2));
+        let pi = Cell::Fn(Pi::from((Atom::from("="), 2)));
         for v in vs.iter().rev() {
             let (atom, v) = match vns.iter().find(|(_, v0)| *v0 == v) {
                 Some((name, v)) => (Atom::from(&**name), v),
@@ -1065,7 +1058,7 @@ impl Machine {
         }
 
         let mut cells = Vec::with_capacity(singletons.len());
-        // let pi = Cell::Fn(Pi(Atom::from("="), 2));
+        // let pi = Cell::Fn(Pi::from((Atom::from("="), 2)));
         for v in vs.iter().rev() {
             let (atom, v) = match singletons.iter().find(|(_, v0)| *v0 == v) {
                 Some((name, v)) => (Atom::from(&***name), (*v).clone()),
@@ -1100,7 +1093,7 @@ impl Machine {
     }
 
     pub(super) fn put_byte(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("put_byte"), 2);
+        let pi = Pi::from((Atom::from("put_byte"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let byte = match self.store(a1) {
@@ -1126,7 +1119,7 @@ impl Machine {
     }
 
     pub(super) fn put_char(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("put_char"), 2);
+        let pi = Pi::from((Atom::from("put_char"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let atom = match self.store(a1) {
@@ -1152,7 +1145,7 @@ impl Machine {
     }
 
     pub(super) fn flush_stream(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$flush_stream"), 2);
+        let pi = Pi::from((Atom::from("$flush_stream"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
             let mode = Some(Mode::Write);
@@ -1166,7 +1159,7 @@ impl Machine {
     }
 
     pub(super) fn write_atomic(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$write_atomic"), 2);
+        let pi = Pi::from((Atom::from("$write_atomic"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1));
         let cell = self.store(a1).clone();
@@ -1195,7 +1188,7 @@ impl Machine {
 
     //*
     pub(super) fn write_to_stream(&mut self) -> Result<(), Cell> {
-        let pi = Pi(Atom::from("$write_to_stream"), 5);
+        let pi = Pi::from((Atom::from("write_to_stream"), 3));
         let a0 = self.deref(Addr::Reg(0));
         let a1 = self.deref(Addr::Reg(1)); // variable_names
         let a2 = self.deref(Addr::Reg(2)); // quoted
@@ -1375,10 +1368,10 @@ impl Machine {
                         let _ = write!(stream, "{}", s);
                     } else {
                         *visited.entry(a).or_insert(0) += 1;
-                        let Pi(atom, arity) = match self.heap[v] {
-                            Cell::Fn(ref pi) => pi.clone(),
-                            _ => unreachable!(),
+                        let Cell::Fn(ref pi) = self.heap[v] else {
+                            unreachable!()
                         };
+                        let (atom, arity) = pi.clone().into();
                         let (atom, quoted) =
                             if quote { quoted(atom) } else { (atom, quote) };
                         if quoted {
@@ -1851,10 +1844,10 @@ impl Machine {
                     (**s).to_owned()
                 } else {
                     *visited.entry(a).or_insert(0) += 1;
-                    let Pi(atom, arity) = match self.heap[v] {
-                        Cell::Fn(ref pi) => pi.clone(),
-                        _ => unreachable!(),
+                    let Cell::Fn(ref pi) = self.heap[v] else {
+                        unreachable!()
                     };
+                    let (atom, arity) = pi.clone().into();
                     let ops = if arity > 0 && arity < 3 {
                         match self.ops.get(&atom) {
                             Some(ops) => ops
