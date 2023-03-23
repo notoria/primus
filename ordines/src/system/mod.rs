@@ -28,7 +28,7 @@ impl Machine {
             let cell = self.store(a).clone();
             let (atom, arity) = match cell {
                 Cell::Ref(_) => return Err(self.instantiation_error(pi)),
-                Cell::Con(Constant::Atom(ref atom)) => (atom.clone(), 0),
+                Cell::Con(Constant::Atom(ref atom)) => (Atom::clone(atom), 0),
                 culprit @ Cell::Con(_) => {
                     let ty = Constant::Atom(Atom::from("callable"));
                     return Err(self.type_error(ty, culprit, pi));
@@ -37,12 +37,8 @@ impl Machine {
                 Cell::Str(a) => {
                     // let Pi(atom, &arity) = self.heap[a].functor().unwrap();
                     // (atom.clone(), arity)
-                    if let Cell::Fn(ref pi) = self.heap[a] {
-                        let Pi(ref atom, arity) = *pi;
-                        (atom.clone(), arity)
-                    } else {
-                        unreachable!()
-                    }
+                    let Cell::Fn(pi) = &self.heap[a] else { unreachable!() };
+                    pi.clone().into()
                 }
                 Cell::Fn(_) => unreachable!(),
             };
