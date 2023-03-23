@@ -35,8 +35,8 @@ impl TryFrom<Term> for Query {
     }
 }
 
-impl Into<(Option<Term>, Vec<Term>)> for Query {
-    fn into(self) -> (Option<Term>, Vec<Term>) {
-        (None, self.body)
+impl From<Query> for (Option<Term>, Vec<Term>) {
+    fn from(query: Query) -> Self {
+        (None, query.body)
     }
 }

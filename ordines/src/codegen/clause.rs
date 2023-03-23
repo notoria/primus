@@ -64,8 +64,8 @@ impl TryFrom<Term> for Clause {
     }
 }
 
-impl Into<(Option<Term>, Vec<Term>)> for Clause {
-    fn into(self) -> (Option<Term>, Vec<Term>) {
-        (Some(self.head), self.body)
+impl From<Clause> for (Option<Term>, Vec<Term>) {
+    fn from(clause: Clause) -> Self {
+        (Some(clause.head), clause.body)
     }
 }

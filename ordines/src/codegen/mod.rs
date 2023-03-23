@@ -446,7 +446,7 @@ fn compile(head: Option<Term>, body: Vec<Term>) -> Code {
         let mut id = 0;
         let mut all_names = |term: &Term| match term {
             Term::Variable(name) => {
-                let _ = names.insert((*name).clone());
+                let _ = names.insert(Var::clone(name));
             }
             _ => (),
         };
@@ -462,7 +462,7 @@ fn compile(head: Option<Term>, body: Vec<Term>) -> Code {
                     let name = format!("_{}", id);
                     if !names.contains(&*name) {
                         let name = Var::from(name);
-                        names.insert(name.clone());
+                        names.insert(Var::clone(&name));
                         return Term::Variable(name);
                     }
                     id += 1;
@@ -479,7 +479,7 @@ fn compile(head: Option<Term>, body: Vec<Term>) -> Code {
             .map(|goal| goal.pre_order_walk(&mut rename))
             .map(|goal| match goal {
                 Term::Atomic(Constant::Atom(name)) if &*name == "!" => {
-                    Term::Variable(name)
+                    Term::Variable(Var::from(&*name))
                 }
                 term => term,
             })
