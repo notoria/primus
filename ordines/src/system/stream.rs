@@ -438,7 +438,7 @@ impl Machine {
         };
         let alias = match self.store(a5) {
             Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(s)) => Some(s.clone()),
+            Cell::Con(Constant::Atom(s)) => Some(Atom::clone(s)),
             _ => unreachable!(),
         };
         let permission_err = |m: &mut Machine, culprit| -> Cell {
@@ -584,7 +584,7 @@ impl Machine {
         };
         let alias = match self.store(a5) {
             Cell::Ref(_) => None,
-            Cell::Con(Constant::Atom(s)) => Some(s.clone()),
+            Cell::Con(Constant::Atom(s)) => Some(Atom::clone(s)),
             _ => unreachable!(),
         };
         let permission_err = |m: &mut Machine, culprit| -> Cell {
@@ -1132,7 +1132,7 @@ impl Machine {
         let atom = match self.store(a1) {
             Cell::Con(Constant::Atom(atom)) => {
                 assert!(atom.chars().count() == 1);
-                atom.clone()
+                Atom::clone(atom)
             }
             _ => unreachable!(),
         };
@@ -1224,7 +1224,7 @@ impl Machine {
                         let addr = self.deref(Addr::Heap(a + 1));
                         match self.store(addr) {
                             Cell::Con(Constant::Atom(atom)) => {
-                                refs.push((a0, atom.clone()));
+                                refs.push((a0, Atom::clone(atom)));
                             }
                             _ => unreachable!(),
                         }
@@ -1323,9 +1323,9 @@ impl Machine {
                     }
                     Constant::Atom(atom) => {
                         let (atom, quoted) = if quote {
-                            quoted(atom.clone())
+                            quoted(Atom::clone(atom))
                         } else {
-                            (atom.clone(), quote)
+                            (Atom::clone(atom), quote)
                         };
                         if quoted {
                             let _ = write!(stream, "'{}'", atom);
@@ -1354,8 +1354,9 @@ impl Machine {
                         } else {
                             let _ = write!(stream, ".(");
                         }
-                        stack.push((2 - 1, a));
-                        pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev());
+                        let arity = 2;
+                        stack.push((arity - 1, a));
+                        pdl.extend((0..arity).map(|i| Addr::Heap(v + i)).rev());
                         continue;
                     }
                 }
@@ -1504,9 +1505,9 @@ impl Machine {
                     let is_op =
                         operand_of.is_some() && self.ops.get(atom).is_some();
                     let (atom, quoted) = if quote {
-                        quoted(atom.clone())
+                        quoted(Atom::clone(atom))
                     } else {
-                        (atom.clone(), quote)
+                        (Atom::clone(atom), quote)
                     };
                     let last = if is_op {
                         let s = match operand_of {
@@ -2206,7 +2207,7 @@ fn quoted(atom: Atom) -> (Atom, bool) {
         (atom, false)
     } else {
         (
-            atom.clone(),
+            Atom::clone(&atom),
             &*atom == "."
                 || atom.is_empty()
                 || atom.chars().any(prolog::lexer::solo_char)
