@@ -35,8 +35,8 @@ impl Machine {
                 }
                 Cell::Lis(_) => (Atom::from("."), 2),
                 Cell::Str(a) => {
-                    // let Pi(atom, &arity) = self.heap[a].functor().unwrap();
-                    // (atom.clone(), arity)
+                    // let pi = self.heap[a].functor().unwrap();
+                    // pi.clone().into()
                     let Cell::Fn(pi) = &self.heap[a] else { unreachable!() };
                     pi.clone().into()
                 }
@@ -71,7 +71,7 @@ impl Machine {
                 }
                 _ => unreachable!(),
             }
-            pi = Pi(atom, arity + n);
+            pi = Pi::from((atom, arity + n));
         }
         Ok(pi)
     }
@@ -118,7 +118,7 @@ impl Machine {
         if self.interrupt.load(AtomicOrdering::SeqCst) {
             let cell = self.interruption_error(pi);
             self.registers[0] = cell;
-            pi = Pi(Atom::from("throw"), 1);
+            pi = Pi::from((Atom::from("throw"), 1));
         }
         let p = self.p;
         // Prematurely but OK.
@@ -230,7 +230,7 @@ impl Machine {
                         Ok(pi) => pi,
                         Err(cell) => {
                             self.registers[0] = cell;
-                            Pi(Atom::from("throw"), 1)
+                            Pi::from((Atom::from("throw"), 1))
                         }
                     };
                     let arity = pi.arity();
@@ -289,7 +289,7 @@ impl Machine {
                     if self.heap.try_reserve(reserve).is_err() {
                         let cell = self.memory_error(false, pi);
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
@@ -312,7 +312,7 @@ impl Machine {
                     if self.heap.try_reserve(reserve).is_err() {
                         let cell = self.memory_error(false, pi);
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                     let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
@@ -338,7 +338,7 @@ impl Machine {
                         (_, None) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -351,7 +351,7 @@ impl Machine {
                         (_, None) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -362,7 +362,7 @@ impl Machine {
                         (None, _) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -375,7 +375,7 @@ impl Machine {
                         (_, None) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -388,7 +388,7 @@ impl Machine {
                         (_, None) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -399,7 +399,7 @@ impl Machine {
                         (None, _) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -447,7 +447,7 @@ impl Machine {
                         (_, None) => {
                             let cell = self.instantiation_error(pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                     };
@@ -594,6 +594,7 @@ impl Machine {
                     }
                 }
                 ("$functor", 3) => {
+                    pi = Pi::from((Atom::from("functor"), 3));
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
                         let a1 = self.deref(Addr::Reg(1));
@@ -608,7 +609,10 @@ impl Machine {
                                             let cell =
                                                 self.memory_error(true, pi);
                                             self.registers[0] = cell;
-                                            pi = Pi(Atom::from("throw"), 1);
+                                            pi = Pi::from((
+                                                Atom::from("throw"),
+                                                1,
+                                            ));
                                             continue;
                                         }
                                     }
@@ -621,7 +625,7 @@ impl Machine {
                         if self.heap.try_reserve(reserve).is_err() {
                             let cell = self.memory_error(false, pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                         match self.store(a1) {
@@ -644,7 +648,8 @@ impl Machine {
                                 } else {
                                     // PutStructure
                                     let h = self.h;
-                                    let pi0 = Pi(atom.clone(), arity);
+                                    let pi0 =
+                                        Pi::from((Atom::clone(atom), arity));
                                     let cell = Cell::Str(h + 1);
                                     self.heap.push(cell.clone());
                                     self.heap.push(Cell::Fn(pi0));
@@ -666,8 +671,7 @@ impl Machine {
                         self.unify(a0, Addr::Reg(3));
                     } else if let Cell::Str(a) = *self.store(a0) {
                         if let Cell::Fn(ref pi) = self.heap[a] {
-                            let Pi(ref atom, arity) = *pi;
-                            let atom = atom.clone();
+                            let (atom, arity) = pi.clone().into();
                             let constant = Constant::Atom(atom);
                             self.registers[3] = Cell::Con(constant);
                             self.unify(Addr::Reg(1), Addr::Reg(3));
@@ -900,16 +904,17 @@ impl Machine {
                         self.registers[2] = Cell::Con(constant);
                         self.unify(a0, Addr::Reg(2));
                     } else {
-                        let atom = match self.store(a0) {
-                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                            _ => unreachable!(),
+                        let atom = {
+                            let Cell::Con(Constant::Atom(s)) = self.store(a0)
+                                else { unreachable!() };
+                            Atom::clone(s)
                         };
                         let reserve =
                             self.registers.len() + 2 * atom.chars().count();
                         if self.heap.try_reserve(reserve).is_err() {
                             let cell = self.memory_error(false, pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                         let mut list =
@@ -942,9 +947,10 @@ impl Machine {
                 }
                 ("$char_chars", 2) => {
                     let a0 = self.deref(Addr::Reg(0));
-                    let atom = match self.store(a0) {
-                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                        _ => unreachable!(),
+                    let atom = {
+                        let Cell::Con(Constant::Atom(s)) = self.store(a0)
+                            else { unreachable!() };
+                        Atom::clone(s)
                     };
                     let mut chars = atom.chars();
                     let c = chars.next().unwrap();
@@ -997,9 +1003,10 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
                     let a = if self.is_unbound(a1) {
-                        let atom = match self.store(a0) {
-                            Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                            _ => unreachable!(),
+                        let atom = {
+                            let Cell::Con(Constant::Atom(s)) = self.store(a0)
+                                else { unreachable!() };
+                            Atom::clone(s)
                         };
                         let mut chars = atom.chars();
                         let c = chars.next().unwrap();
@@ -1012,7 +1019,7 @@ impl Machine {
                         let representation_err = |m: &mut Machine| -> Cell {
                             let atom = Atom::from("character_code");
                             let flag = Constant::Atom(atom);
-                            let pi = Pi(Atom::from("char_code"), 2);
+                            let pi = Pi::from((Atom::from("char_code"), 2));
                             m.representation_error(flag, pi)
                         };
                         let code = match self.store(a1) {
@@ -1022,7 +1029,7 @@ impl Machine {
                                     None => {
                                         let cell = representation_err(self);
                                         self.registers[0] = cell;
-                                        pi = Pi(Atom::from("throw"), 1);
+                                        pi = Pi::from((Atom::from("throw"), 1));
                                         continue;
                                     }
                                 },
@@ -1035,7 +1042,7 @@ impl Machine {
                             Err(_) => {
                                 let cell = representation_err(self);
                                 self.registers[0] = cell;
-                                pi = Pi(Atom::from("throw"), 1);
+                                pi = Pi::from((Atom::from("throw"), 1));
                                 continue;
                             }
                         };
@@ -1064,9 +1071,10 @@ impl Machine {
                         }
                         _ => unreachable!(),
                     };
-                    let ty_atom = match self.store(a1) {
-                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                        _ => unreachable!(),
+                    let ty_atom = {
+                        let Cell::Con(Constant::Atom(s)) = self.store(a1)
+                                else { unreachable!() };
+                        Atom::clone(s)
                     };
                     self.fail = true; // This predicate fails by default.
                     macro_rules! function_check {
@@ -1180,7 +1188,8 @@ impl Machine {
                             .collect();
                         let constant = {
                             let syntax_err = |m: &mut Machine, error| {
-                                let pi = Pi(Atom::from("number_chars"), 2);
+                                let pi =
+                                    Pi::from((Atom::from("number_chars"), 2));
                                 // let error = Atom::from("incomplete_reduction");
                                 // let error = Constant::Atom(error);
                                 m.syntax_error(error, pi)
@@ -1206,7 +1215,7 @@ impl Machine {
                                         let error = Constant::Atom(error);
                                         let cell = syntax_err(self, error);
                                         self.registers[0] = cell;
-                                        pi = Pi(Atom::from("throw"), 1);
+                                        pi = Pi::from((Atom::from("throw"), 1));
                                         continue;
                                     }
                                     Err(e) => {
@@ -1214,7 +1223,7 @@ impl Machine {
                                         let error = Constant::Atom(error);
                                         let cell = syntax_err(self, error);
                                         self.registers[0] = cell;
-                                        pi = Pi(Atom::from("throw"), 1);
+                                        pi = Pi::from((Atom::from("throw"), 1));
                                         continue;
                                     }
                                 },
@@ -1224,7 +1233,7 @@ impl Machine {
                                     let error = Constant::Atom(error);
                                     let cell = syntax_err(self, error);
                                     self.registers[0] = cell;
-                                    pi = Pi(Atom::from("throw"), 1);
+                                    pi = Pi::from((Atom::from("throw"), 1));
                                     continue;
                                 }
                                 Err(e) => {
@@ -1232,7 +1241,7 @@ impl Machine {
                                     let error = Constant::Atom(error);
                                     let cell = syntax_err(self, error);
                                     self.registers[0] = cell;
-                                    pi = Pi(Atom::from("throw"), 1);
+                                    pi = Pi::from((Atom::from("throw"), 1));
                                     continue;
                                 }
                             }
@@ -1251,7 +1260,7 @@ impl Machine {
                         if self.heap.try_reserve(reserve).is_err() {
                             let cell = self.memory_error(false, pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                         let mut list =
@@ -1439,49 +1448,49 @@ impl Machine {
                 ("$stream_file_name", 2) => {
                     if let Err(cell) = self.stream_file_name() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_modes", 2) => {
                     if let Err(cell) = self.stream_modes() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_alias", 2) => {
                     if let Err(cell) = self.stream_alias() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_eos", 3) => {
                     if let Err(cell) = self.stream_eos() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_eof_action", 2) => {
                     if let Err(cell) = self.stream_eof_action() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_reposition", 2) => {
                     if let Err(cell) = self.stream_reposition() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$stream_type", 2) => {
                     if let Err(cell) = self.stream_type() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
@@ -1489,77 +1498,77 @@ impl Machine {
                 ("$get_byte", 2) => {
                     if let Err(cell) = self.get_byte() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$get_char", 2) => {
                     if let Err(cell) = self.get_char() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$open_stream_from_chars", 7) => {
                     if let Err(cell) = self.open_stream_from_chars() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$open_stream_from_file", 7) => {
                     if let Err(cell) = self.open_stream_from_file() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$close_stream", 2) => {
                     if let Err(cell) = self.close_stream() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$read_from_stream", 5) => {
                     if let Err(cell) = self.read_from_stream() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$put_byte", 2) => {
                     if let Err(cell) = self.put_byte() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$put_char", 2) => {
                     if let Err(cell) = self.put_char() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$flush_stream", 1) => {
                     if let Err(cell) = self.flush_stream() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$write_atomic", 2) => {
                     if let Err(cell) = self.write_atomic() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
                 ("$write_to_stream", 5) => {
                     if let Err(cell) = self.write_to_stream() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
@@ -1569,7 +1578,7 @@ impl Machine {
                 ("$compile_from_stream", 2) => {
                     if let Err(cell) = self.compile_from_stream() {
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                 }
@@ -1591,7 +1600,7 @@ impl Machine {
                     {
                         let cell = self.memory_error(false, pi);
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                     for s in env::args() {
@@ -1721,9 +1730,10 @@ impl Machine {
                 ("$nvariable", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
-                    let atom = match self.store(a0) {
-                        Cell::Con(Constant::Atom(atom)) => atom.clone(),
-                        _ => unreachable!(),
+                    let atom = {
+                        let Cell::Con(Constant::Atom(s)) = self.store(a0)
+                            else { unreachable!() };
+                        Atom::clone(s)
                     };
                     let n = match self.store(a1) {
                         Cell::Con(Constant::Number(n)) => n.clone(),
@@ -1771,7 +1781,7 @@ impl Machine {
                     {
                         let cell = self.memory_error(false, pi);
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                     self.registers[2] = self.copy_term(false, Addr::Reg(0));
@@ -1782,7 +1792,7 @@ impl Machine {
                     if self.heap.try_reserve(reserve).is_err() {
                         let cell = self.memory_error(false, pi);
                         self.registers[0] = cell;
-                        pi = Pi(Atom::from("throw"), 1);
+                        pi = Pi::from((Atom::from("throw"), 1));
                         continue;
                     }
                     self.registers[2] = self.copy_term(true, Addr::Reg(0));
@@ -1820,7 +1830,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     let operator = match self.store(a2) {
-                        Cell::Con(Constant::Atom(atom)) => match &**atom {
+                        Cell::Con(Constant::Atom(s)) => match &**s {
                             "," => {
                                 let operation =
                                     Constant::Atom(Atom::from("modify"));
@@ -1829,7 +1839,7 @@ impl Machine {
                                 let cell = self
                                     .permission_error(operation, ty, term, pi);
                                 self.registers[0] = cell;
-                                pi = Pi(Atom::from("throw"), 1);
+                                pi = Pi::from((Atom::from("throw"), 1));
                                 continue;
                             }
                             "[]" | "{}" => {
@@ -1840,10 +1850,10 @@ impl Machine {
                                 let cell = self
                                     .permission_error(operation, ty, term, pi);
                                 self.registers[0] = cell;
-                                pi = Pi(Atom::from("throw"), 1);
+                                pi = Pi::from((Atom::from("throw"), 1));
                                 continue;
                             }
-                            _ => atom.clone(),
+                            _ => Atom::clone(s),
                         },
                         _ => unreachable!(),
                     };
@@ -1940,7 +1950,7 @@ impl Machine {
                         {
                             let cell = self.memory_error(false, pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                         let cell = self.copy_term(true, a0);
@@ -1951,7 +1961,7 @@ impl Machine {
                             self.h = h;
                             let cell = self.memory_error(false, pi);
                             self.registers[0] = cell;
-                            pi = Pi(Atom::from("throw"), 1);
+                            pi = Pi::from((Atom::from("throw"), 1));
                             continue;
                         }
                         self.ball.extend(
@@ -1996,7 +2006,7 @@ impl Machine {
                     self.p = self.predicate_address(&pi).unwrap()
                 }
                 (s, arity) => {
-                    let throw = Pi(Atom::from("throw"), 1);
+                    let throw = Pi::from((Atom::from("throw"), 1));
                     match self.predicate_address(&throw) {
                         Some(_p) => {
                             let category =
@@ -2005,7 +2015,7 @@ impl Machine {
                             let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
                             let num = Num::from(Number::from(arity));
                             let c1 = Cell::Con(Constant::Number(num));
-                            let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
+                            let fn0 = Cell::Fn(Pi::from((Atom::from("/"), 2)));
 
                             let h = self.h;
                             culprit = Cell::Str(h + 1);
@@ -2020,7 +2030,7 @@ impl Machine {
 
                             pi = match self.code_pi(p) {
                                 Some(pi) => pi,
-                                None => Pi(Atom::from("call"), 1),
+                                None => Pi::from((Atom::from("call"), 1)),
                             };
                             let cell =
                                 self.existence_error(category, culprit, pi);
