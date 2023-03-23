@@ -12,67 +12,40 @@ use std::collections::HashMap;
 impl Machine {
     pub(super) fn assemble(&mut self) {
         let usize_from = |a: Addr| -> usize {
-            match self.store(a) {
-                Cell::Con(Constant::Number(number)) => match &**number {
-                    Number::Int(n) => n.to_usize().unwrap(),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            }
+            let Cell::Con(Constant::Number(n)) = self.store(a) else {
+                unreachable!()
+            };
+            let Number::Int(n) = &**n else { unreachable!() };
+            n.to_usize().unwrap()
         };
         let constant_from = |a: Addr| -> Constant {
-            match self.store(a) {
-                Cell::Con(c) => c.clone(),
-                _ => unreachable!(),
-            }
+            let Cell::Con(constant) = self.store(a) else { unreachable!() };
+            constant.clone()
         };
         let reg_from = |a: Addr| -> Rg {
-            let h = match *self.store(a) {
-                Cell::Str(h) => h,
-                _ => unreachable!(),
-            };
-            let a = self.deref(Addr::Heap(h + 1));
-            let n = match *self.store(a) {
-                Cell::Con(Constant::Number(ref number)) => match &**number {
-                    Number::Int(n) => n.to_usize().unwrap(),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            };
+            let Cell::Str(h) = *self.store(a) else { unreachable!() };
+            let n = usize_from(self.deref(Addr::Heap(h + 1)));
             let a = self.deref(Addr::Heap(h));
-            match *self.store(a) {
-                Cell::Fn(ref pi) => match (&**pi.name(), pi.arity()) {
-                    ("x", 1) => Rg::X(n),
-                    ("y", 1) => Rg::Y(n),
-                    _ => unreachable!(),
-                },
+            let Cell::Fn(pi) = self.store(a) else { unreachable!() };
+            match (&**pi.name(), pi.arity()) {
+                ("x", 1) => Rg::X(n),
+                ("y", 1) => Rg::Y(n),
                 _ => unreachable!(),
             }
         };
         let pi_from = |a: Addr| -> Pi {
-            let h = match *self.store(a) {
-                Cell::Str(h) => h,
-                _ => unreachable!(),
-            };
-            let a = self.deref(Addr::Heap(h));
-            match self.store(a) {
-                Cell::Fn(pi) if (&**pi.name(), pi.arity()) == ("/", 2) => (),
-                _ => unreachable!(),
-            }
+            let Cell::Str(h) = *self.store(a) else { unreachable!() };
+            let Cell::Fn(ref pi) = self.heap[h] else { unreachable!() };
+            assert!((&**pi.name(), pi.arity()) == ("/", 2));
             let a = self.deref(Addr::Heap(h + 1));
-            let atom = match *self.store(a) {
-                Cell::Con(Constant::Atom(ref atom)) => atom.clone(),
-                _ => unreachable!(),
+            let atom = {
+                let Cell::Con(Constant::Atom(s)) = self.store(a) else {
+                    unreachable!()
+                };
+                Atom::clone(s)
             };
-            let a = self.deref(Addr::Heap(h + 2));
-            let arity = match *self.store(a) {
-                Cell::Con(Constant::Number(ref number)) => match &**number {
-                    Number::Int(n) => n.to_usize().unwrap(),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            };
-            Pi(atom, arity)
+            let arity = usize_from(self.deref(Addr::Heap(h + 2)));
+            Pi::from((atom, arity))
         };
         let addrs_from = |mut a: Addr| -> Vec<Addr> {
             let mut addrs = Vec::new();
@@ -100,24 +73,19 @@ impl Machine {
                 Cell::Str(a) => a,
                 _ => unreachable!(),
             };
-            let pi = if let Cell::Fn(ref pi) = self.heap[h] {
-                pi
-            } else {
-                unreachable!()
-            };
+            let Cell::Fn(ref pi) = self.heap[h] else { unreachable!() };
             let instr = match (&**pi.name(), pi.arity()) {
                 ("put", 2) => {
-                    let i = match reg_from(Addr::Heap(h + 2)) {
-                        Rg::X(i) => i,
-                        Rg::Y(_) => unreachable!(),
+                    let Rg::X(i) = reg_from(Addr::Heap(h + 2)) else {
+                        unreachable!()
                     };
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -156,17 +124,16 @@ impl Machine {
                     }
                 }
                 ("get", 2) => {
-                    let i = match reg_from(Addr::Heap(h + 2)) {
-                        Rg::X(i) => i,
-                        Rg::Y(_) => unreachable!(),
+                    let Rg::X(i) = reg_from(Addr::Heap(h + 2)) else {
+                        unreachable!()
                     };
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -199,8 +166,8 @@ impl Machine {
                 ("set", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), a),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), v),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -232,8 +199,8 @@ impl Machine {
                 ("unify", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), a),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), v),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -265,11 +232,11 @@ impl Machine {
                 ("control", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -299,11 +266,11 @@ impl Machine {
                 ("choice", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -341,11 +308,11 @@ impl Machine {
                 ("indexing", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -369,22 +336,15 @@ impl Machine {
                             assert!(!addrs.is_empty());
                             let mut table = HashMap::new();
                             for addr in addrs.into_iter() {
-                                let h = match *self.store(addr) {
-                                    Cell::Str(h) => h,
-                                    _ => unreachable!(),
-                                };
-                                if let Cell::Fn(ref pi) = self.heap[h] {
-                                    if (&**pi.name(), pi.arity()) != ("-", 2) {
-                                        unreachable!()
-                                    }
-                                } else {
+                                let Cell::Str(h) = *self.store(addr) else {
                                     unreachable!()
-                                }
-                                let a = self.deref(Addr::Heap(h + 1));
-                                let c = match *self.store(a) {
-                                    Cell::Con(ref c) => c.clone(),
-                                    _ => unreachable!(),
                                 };
+                                let Cell::Fn(ref pi) = self.heap[h] else {
+                                    unreachable!()
+                                };
+                                assert!((&**pi.name(), pi.arity()) == ("-", 2));
+                                let a = self.deref(Addr::Heap(h + 1));
+                                let c = constant_from(a);
                                 let p = usize_from(Addr::Heap(h + 2));
                                 table.insert(c, p);
                             }
@@ -399,17 +359,13 @@ impl Machine {
                             assert!(!addrs.is_empty());
                             let mut table = HashMap::new();
                             for addr in addrs.into_iter() {
-                                let h = match *self.store(addr) {
-                                    Cell::Str(h) => h,
-                                    _ => unreachable!(),
-                                };
-                                if let Cell::Fn(ref pi) = self.heap[h] {
-                                    if (&**pi.name(), pi.arity()) != ("-", 2) {
-                                        unreachable!()
-                                    }
-                                } else {
+                                let Cell::Str(h) = *self.store(addr) else {
                                     unreachable!()
-                                }
+                                };
+                                let Cell::Fn(ref pi) = self.heap[h] else {
+                                    unreachable!()
+                                };
+                                assert!((&**pi.name(), pi.arity()) == ("-", 2));
                                 let pi = pi_from(Addr::Heap(h + 1));
                                 let p = usize_from(Addr::Heap(h + 2));
                                 table.insert(pi, p);
@@ -423,11 +379,11 @@ impl Machine {
                 ("cut", 1) => {
                     let a = self.deref(Addr::Heap(h + 1));
                     let (pi, a) = match *self.store(a) {
-                        Cell::Con(Constant::Atom(ref atom)) => {
-                            (Pi(atom.clone(), 0), None)
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            (Pi::from((Atom::clone(s), 0)), None)
                         }
-                        Cell::Str(a) => match self.heap[a] {
-                            Cell::Fn(ref pi) => (pi.clone(), Some(a)),
+                        Cell::Str(v) => match self.heap[v] {
+                            Cell::Fn(ref pi) => (pi.clone(), Some(v)),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
@@ -477,35 +433,32 @@ impl Machine {
 
     pub(super) fn disassemble(&mut self) {
         let pi_from = |a: Addr| -> Pi {
-            let h = match *self.store(a) {
-                Cell::Str(h) => h,
-                _ => unreachable!(),
+            let Cell::Str(h) = *self.store(a) else { unreachable!() };
+            let Cell::Fn(ref pi) = self.heap[h] else { unreachable!() };
+            assert!((&**pi.name(), pi.arity()) == ("/", 2));
+            let atom = {
+                let a = self.deref(Addr::Heap(h + 1));
+                let Cell::Con(Constant::Atom(s)) = self.store(a) else {
+                    unreachable!()
+                };
+                Atom::clone(s)
             };
-            match self.heap[h] {
-                Cell::Fn(ref pi) if (&**pi.name(), pi.arity()) == ("/", 2) => {}
-                _ => unreachable!(),
-            }
-            let a = self.deref(Addr::Heap(h + 1));
-            let atom = match *self.store(a) {
-                Cell::Con(Constant::Atom(ref atom)) => atom.clone(),
-                _ => unreachable!(),
+            let arity = {
+                let a = self.deref(Addr::Heap(h + 2));
+                let Cell::Con(Constant::Number(n)) = self.store(a) else {
+                    unreachable!()
+                };
+                let Number::Int(n) = &**n else { unreachable!() };
+                n.to_usize().unwrap()
             };
-            let a = self.deref(Addr::Heap(h + 2));
-            let arity = match *self.store(a) {
-                Cell::Con(Constant::Number(ref number)) => match &**number {
-                    Number::Int(n) => n.to_usize().unwrap(),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            };
-            Pi(atom, arity)
+            Pi::from((atom, arity))
         };
         let build = |m: &mut Machine, atom: Atom, args: &[Cell]| -> Cell {
             let arity = args.len();
             if arity == 0 {
                 Cell::Con(Constant::Atom(atom))
             } else {
-                let pi = Pi(atom, arity);
+                let pi = Pi::from((atom, arity));
                 let fn0 = Cell::Fn(pi);
                 let h = m.h;
                 let cell = Cell::Str(h + 1);
@@ -527,7 +480,7 @@ impl Machine {
             build(m, Atom::from(s), &[Cell::Con(constant)])
         };
         let build_pi = |m: &mut Machine, pi: Pi| -> Cell {
-            let Pi(atom, arity) = pi;
+            let (atom, arity) = pi.into();
             let cell0 = Cell::Con(Constant::Atom(atom));
             let num = Num::from(Number::from(arity));
             let cell1 = Cell::Con(Constant::Number(num));
@@ -904,7 +857,7 @@ impl Machine {
         use crate::codegen::Query;
         use crate::system::stream::Mode;
 
-        let pi = Pi(Atom::from("$compile_from_stream"), 2);
+        let pi = Pi::from((Atom::from("$compile_from_stream"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
             let mode = Some(Mode::Read);
