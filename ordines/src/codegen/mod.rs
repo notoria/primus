@@ -1529,11 +1529,8 @@ fn local_pass(
             }
             Wir::Set(Ar::Variable(v)) => match locality[&v] {
                 Storage::Heap => Wir::Set(Ar::Value(v)),
-                storage => {
-                    // More powerful trail required.
-                    if let Storage::Stack = storage {
-                        locality.insert(v, Storage::Heap);
-                    }
+                _ => {
+                    locality.insert(v, Storage::Heap);
                     Wir::Set(Ar::Local(v))
                 }
             },
@@ -1544,11 +1541,8 @@ fn local_pass(
             }
             Wir::Unify(Ar::Variable(v)) => match locality[&v] {
                 Storage::Heap => Wir::Unify(Ar::Value(v)),
-                storage => {
-                    // More powerful trail required.
-                    if let Storage::Stack = storage {
-                        locality.insert(v, Storage::Heap);
-                    }
+                _ => {
+                    locality.insert(v, Storage::Heap);
                     Wir::Unify(Ar::Local(v))
                 }
             },
