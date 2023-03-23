@@ -24,6 +24,7 @@ impl Machine {
             Cell::Lis(_) | Cell::Str(_) => (),
             Cell::Fn(_) => unreachable!(),
         }
+        let ss = |start, size| start..start + size;
         let mut stack = Vec::new();
         let mut refs = HashMap::new();
         let mut pdl = vec![a0];
@@ -35,75 +36,49 @@ impl Machine {
                     if *arity == 0 {
                         let h = self.h;
                         let (_, a) = stack.pop().unwrap();
-                        cell = match *self.store(a) {
+                        let addrs = match *self.store(a) {
                             Cell::Ref(_) | Cell::Con(_) => unreachable!(),
                             Cell::Lis(v) => {
-                                let cell = Cell::Lis(h);
+                                cell = Cell::Lis(h);
                                 refs.insert(a, cell.clone());
-                                for a in (0..2).map(|i| Addr::Heap(v + i)) {
-                                    let a = self.deref(a);
-                                    let cell = match self.store(a) {
-                                        Cell::Ref(_) => {
-                                            let h = self.h;
-                                            let cell = Cell::Ref(Addr::Heap(h));
-                                            refs.entry(a)
-                                                .or_insert(cell)
-                                                .clone()
-                                            // refs.entry(a).or_insert_with(|| {
-                                            //     let h = self.h;
-                                            //     Cell::Ref(Addr::Heap(h))
-                                            // }).clone()
-                                        }
-                                        cell @ Cell::Con(_) => cell.clone(),
-                                        Cell::Lis(_) | Cell::Str(_) => {
-                                            refs.get(&a).unwrap().clone()
-                                        }
-                                        Cell::Fn(_) => unreachable!(),
-                                    };
-                                    self.heap.push(cell);
-                                    self.h += 1;
-                                }
-                                cell
+                                let arity = 2;
+                                ss(v, arity).map(Addr::Heap)
                             }
                             Cell::Str(v) => {
                                 let pi = match self.heap[v] {
                                     Cell::Fn(ref pi) => pi.clone(),
                                     _ => unreachable!(),
                                 };
-                                let n = pi.arity();
-                                let cell = Cell::Str(h + 1);
+                                let arity = pi.arity();
+                                cell = Cell::Str(h + 1);
                                 refs.insert(a, cell.clone());
                                 // PutStructure
                                 self.heap.push(cell.clone());
                                 self.heap.push(Cell::Fn(pi));
                                 self.h += 2;
-                                for a in (1..n + 1).map(|i| Addr::Heap(v + i)) {
-                                    let a = self.deref(a);
-                                    let cell = match self.store(a) {
-                                        Cell::Ref(_) => {
-                                            let h = self.h;
-                                            let cell = Cell::Ref(Addr::Heap(h));
-                                            refs.entry(a)
-                                                .or_insert(cell)
-                                                .clone()
-                                            // refs.entry(a).or_insert_with(|| {
-                                            //     let h = self.h;
-                                            //     Cell::Ref(Addr::Heap(h))
-                                            // }).clone()
-                                        }
-                                        cell @ Cell::Con(_) => cell.clone(),
-                                        Cell::Lis(_) | Cell::Str(_) => {
-                                            refs.get(&a).unwrap().clone()
-                                        }
-                                        Cell::Fn(_) => unreachable!(),
-                                    };
-                                    self.heap.push(cell);
-                                    self.h += 1;
-                                }
-                                cell
+                                ss(v + 1, arity).map(Addr::Heap)
                             }
                             Cell::Fn(_) => unreachable!(),
                         };
+                        for a in addrs {
+                            let a = self.deref(a);
+                            let cell = match self.store(a) {
+                                Cell::Ref(_) => {
+                                    let h = self.h;
+                                    let cell = Cell::Ref(Addr::Heap(h));
+                                    refs.entry(a).or_insert(cell).clone()
+                                    // refs.entry(a).or_insert_with(|| {
+                                    //     let h = self.h;
+                                    //     Cell::Ref(Addr::Heap(h))
+                                    // }).clone()
+                                }
+                                cell @ Cell::Con(_) => cell.clone(),
+                                Cell::Lis(_) | Cell::Str(_) => refs[&a].clone(),
+                                Cell::Fn(_) => unreachable!(),
+                            };
+                            self.heap.push(cell);
+                            self.h += 1;
+                        }
                         continue;
                     } else {
                         *arity -= 1
@@ -125,8 +100,9 @@ impl Machine {
                     if skip || (!deep && self.term_ground(a)) {
                         continue;
                     }
-                    stack.push((2, a));
-                    pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
+                    let arity = 2;
+                    stack.push((arity, a));
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
                 Cell::Str(v) => {
                     let mut skip = false;
@@ -136,12 +112,12 @@ impl Machine {
                     if skip || (!deep && self.term_ground(a)) {
                         continue;
                     }
-                    let n = match self.heap[v] {
+                    let arity = match self.heap[v] {
                         Cell::Fn(ref pi) => pi.arity(),
                         _ => unreachable!(),
                     };
-                    stack.push((n, a));
-                    pdl.extend((1..n + 1).map(|i| Addr::Heap(v + i)).rev())
+                    stack.push((arity, a));
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
             }
