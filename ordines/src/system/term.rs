@@ -264,11 +264,15 @@ impl Machine {
         ordering
     }
 
-    pub(super) fn term_lcmp(&self, a0: Addr, a1: Addr) -> Option<Ordering> {
+    pub(super) fn term_lcmp(
+        &self,
+        a0: Addr,
+        a1: Addr,
+    ) -> (Option<bool>, Option<Ordering>) {
         let mut pdl = vec![(a0, a1)];
         let mut visited = HashSet::new();
-        let mut ordering = Ordering::Equal;
-        while ordering == Ordering::Equal {
+        let (mut equal, mut ordering) = (Some(true), Some(Ordering::Equal));
+        while equal != Some(false) {
             let (d0, d1) = match pdl.pop() {
                 Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
                 None => break,
@@ -279,21 +283,34 @@ impl Machine {
             let cell0 = self.store(d0);
             let cell1 = self.store(d1);
             match (cell0, cell1) {
-                (Cell::Ref(a0), Cell::Ref(a1)) if a0 == a1 => (),
-                (Cell::Ref(_), _) | (_, Cell::Ref(_)) => return None,
-                (Cell::Con(c0), Cell::Con(c1)) => ordering = c0.cmp(c1),
+                (cell0, cell1) if cell0 == cell1 => (),
+                (Cell::Ref(_), _) | (_, Cell::Ref(_)) => {
+                    equal = None;
+                    ordering = None;
+                }
+                (Cell::Con(c0), Cell::Con(c1)) => {
+                    if c0 != c1 {
+                        equal = Some(false)
+                    }
+                    match ordering {
+                        Some(ref mut ordering) => *ordering = c0.cmp(c1),
+                        None => (),
+                    }
+                    break;
+                }
                 (&Cell::Lis(v0), &Cell::Lis(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
+                    let arity = 2;
                     pdl.extend(
-                        (0..2)
+                        (0..arity)
                             .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
                             .rev(),
                     );
                 }
                 (&Cell::Str(v0), &Cell::Str(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
                     let pi0 = match self.heap[v0] {
@@ -305,24 +322,33 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
+                        equal = Some(false);
+                        match ordering {
+                            Some(ref mut ordering) => {
+                                let (atom0, arity0) = pi0.into();
+                                let (atom1, arity1) = pi1.into();
+                                *ordering =
+                                    (arity0, atom0).cmp(&(arity1, atom1));
+                            }
+                            None => (),
                         }
-                        ordering = atom0.cmp(atom1);
                         break;
                     }
-                    let n = pi0.arity();
+                    let arity = pi0.arity();
                     pdl.extend(
-                        (1..n + 1)
+                        (1..arity + 1)
                             .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
                             .rev(),
                     );
                 }
-                (Cell::Con(_), _) => ordering = Ordering::Less,
-                (_, Cell::Con(_)) => ordering = Ordering::Greater,
+                (Cell::Con(_), _) => {
+                    equal = Some(false);
+                    ordering = Some(Ordering::Less)
+                }
+                (_, Cell::Con(_)) => {
+                    equal = Some(false);
+                    ordering = Some(Ordering::Greater)
+                }
                 (Cell::Str(v0), Cell::Lis(_)) => {
                     let pi0 = match self.heap[*v0] {
                         Cell::Fn(ref pi) => pi,
@@ -330,13 +356,16 @@ impl Machine {
                     };
                     let pi1 = &Pi(Atom::from("."), 2);
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
+                        equal = Some(false);
+                        match ordering {
+                            Some(ref mut ordering) => {
+                                let (atom0, arity0) = pi0.into();
+                                let (atom1, arity1) = pi1.into();
+                                *ordering =
+                                    (arity0, atom0).cmp(&(arity1, atom1));
+                            }
+                            None => (),
                         }
-                        ordering = atom0.cmp(atom1);
                         break;
                     }
                     unreachable!()
@@ -348,13 +377,16 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
+                        equal = Some(false);
+                        match ordering {
+                            Some(ref mut ordering) => {
+                                let (atom0, arity0) = pi0.into();
+                                let (atom1, arity1) = pi1.into();
+                                *ordering =
+                                    (arity0, atom0).cmp(&(arity1, atom1));
+                            }
+                            None => (),
                         }
-                        ordering = atom0.cmp(atom1);
                         break;
                     }
                     unreachable!()
@@ -363,7 +395,7 @@ impl Machine {
             }
         }
 
-        Some(ordering)
+        (equal, ordering)
     }
 
     pub(super) fn term_ground(&self, a0: Addr) -> bool {
