@@ -95,9 +95,17 @@ fn main() {
                         });
                     })
                     .for_each(|(pi, code)| {
+                        use instructions::Control;
+
                         let mut ca = m.code.len();
                         if !code[1..].iter().any(|i| match i {
                             Instr::Cut(_) => true,
+                            Instr::Control(
+                                Control::Call(pi, _) | Control::Execute(pi),
+                            ) => match (&**pi.name(), pi.arity()) {
+                                (";", 2) | ("->", 2) => true,
+                                _ => false,
+                            },
                             _ => false,
                         }) {
                             ca += 1

@@ -1011,6 +1011,12 @@ impl Machine {
                     let mut ca = self.code.len();
                     if !code[1..].iter().any(|i| match i {
                         Instr::Cut(_) => true,
+                        Instr::Control(
+                            Control::Call(pi, _) | Control::Execute(pi),
+                        ) => match (&**pi.name(), pi.arity()) {
+                            (";", 2) | ("->", 2) => true,
+                            _ => false,
+                        },
                         _ => false,
                     }) {
                         ca += 1
