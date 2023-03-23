@@ -159,10 +159,15 @@ impl Machine {
     }
 
     pub(super) fn term_cmp(&self, a0: Addr, a1: Addr) -> Ordering {
+        let mut ordering = Ordering::Equal;
+        let a0 = self.deref(a0);
+        let a1 = self.deref(a1);
+        if a0 == a1 {
+            return ordering;
+        }
         let mut pdl = vec![(a0, a1)];
         let mut visited = HashSet::new();
-        let mut ordering = Ordering::Equal;
-        while ordering == Ordering::Equal {
+        while let Ordering::Equal = ordering {
             let (d0, d1) = match pdl.pop() {
                 Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
                 None => break,
@@ -173,10 +178,11 @@ impl Machine {
             let cell0 = self.store(d0);
             let cell1 = self.store(d1);
             match (cell0, cell1) {
+                (cell0, cell1) if cell0 == cell1 => (),
                 (Cell::Ref(a0), Cell::Ref(a1)) => ordering = a0.cmp(a1),
                 (Cell::Con(c0), Cell::Con(c1)) => ordering = c0.cmp(c1),
                 (&Cell::Lis(v0), &Cell::Lis(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
                     pdl.extend(
@@ -186,7 +192,7 @@ impl Machine {
                     );
                 }
                 (&Cell::Str(v0), &Cell::Str(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
                     let pi0 = match self.heap[v0] {
@@ -198,13 +204,9 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
-                        }
-                        ordering = atom0.cmp(atom1);
+                        let (atom0, arity0) = pi0.into();
+                        let (atom1, arity1) = pi1.into();
+                        ordering = (arity0, atom0).cmp(&(arity1, atom1));
                         break;
                     }
                     let n = pi0.arity();
@@ -225,13 +227,9 @@ impl Machine {
                     };
                     let pi1 = &Pi(Atom::from("."), 2);
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
-                        }
-                        ordering = atom0.cmp(atom1);
+                        let (atom0, arity0) = pi0.into();
+                        let (atom1, arity1) = pi1.into();
+                        ordering = (arity0, atom0).cmp(&(arity1, atom1));
                         break;
                     }
                     unreachable!()
@@ -248,13 +246,9 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
-                        let Pi(atom0, arity0) = pi0;
-                        let Pi(atom1, arity1) = pi1;
-                        ordering = arity0.cmp(arity1);
-                        if ordering != Ordering::Equal {
-                            break;
-                        }
-                        ordering = atom0.cmp(atom1);
+                        let (atom0, arity0) = pi0.into();
+                        let (atom1, arity1) = pi1.into();
+                        ordering = (arity0, atom0).cmp(&(arity1, atom1));
                         break;
                     }
                     unreachable!()
