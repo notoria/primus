@@ -1322,7 +1322,11 @@ impl Machine {
                         let _ = write!(stream, "{}", n);
                     }
                     Constant::Atom(atom) => {
-                        let (atom, quoted) = quoted(atom.clone());
+                        let (atom, quoted) = if quote {
+                            quoted(atom.clone())
+                        } else {
+                            (atom.clone(), quote)
+                        };
                         if quoted {
                             let _ = write!(stream, "'{}'", atom);
                         } else {
