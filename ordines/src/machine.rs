@@ -30,17 +30,21 @@ impl From<(Atom, usize)> for Pi {
 
 impl From<(&Atom, usize)> for Pi {
     fn from((atom, arity): (&Atom, usize)) -> Pi {
-        Pi(atom.clone(), arity)
+        Pi(Atom::clone(atom), arity)
     }
 }
 
-/*
-impl Into<(Atom, usize)> for Pi {
-    fn into(self) -> (Atom, usize) {
-        (self.0, self.1)
+impl From<Pi> for (Atom, usize) {
+    fn from(pi: Pi) -> Self {
+        (pi.0, pi.1)
     }
 }
-// */
+
+impl<'a> From<&'a Pi> for (&'a Atom, usize) {
+    fn from(pi: &'a Pi) -> (&'a Atom, usize) {
+        (&pi.0, pi.1)
+    }
+}
 
 impl Pi {
     pub fn name(&self) -> &Atom {
