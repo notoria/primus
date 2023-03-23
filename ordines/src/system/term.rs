@@ -201,7 +201,7 @@ impl Machine {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = &Pi(Atom::from("."), 2);
+                    let pi1 = &Pi::from((Atom::from("."), 2));
                     if pi0 != pi1 {
                         let (atom0, arity0) = pi0.into();
                         let (atom1, arity1) = pi1.into();
@@ -216,7 +216,7 @@ impl Machine {
                     // }
                 }
                 (Cell::Lis(_), Cell::Str(v1)) => {
-                    let pi0 = &Pi(Atom::from("."), 2);
+                    let pi0 = &Pi::from((Atom::from("."), 2));
                     let pi1 = match self.heap[*v1] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
@@ -330,7 +330,7 @@ impl Machine {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
                     };
-                    let pi1 = &Pi(Atom::from("."), 2);
+                    let pi1 = &Pi::from((Atom::from("."), 2));
                     if pi0 != pi1 {
                         equal = Some(false);
                         match ordering {
@@ -347,7 +347,7 @@ impl Machine {
                     unreachable!()
                 }
                 (Cell::Lis(_), Cell::Str(v1)) => {
-                    let pi0 = &Pi(Atom::from("."), 2);
+                    let pi0 = &Pi::from((Atom::from("."), 2));
                     let pi1 = match self.heap[*v1] {
                         Cell::Fn(ref pi) => pi,
                         _ => unreachable!(),
@@ -375,6 +375,7 @@ impl Machine {
     }
 
     pub(super) fn term_ground(&self, a0: Addr) -> bool {
+        let ss = |start, size| start..start + size;
         let mut pdl = vec![a0];
         let mut visited = HashSet::new();
         while let Some(a) = pdl.pop() {
@@ -382,20 +383,22 @@ impl Machine {
             match *self.store(a) {
                 Cell::Ref(_) => return false,
                 Cell::Con(_) => (),
-                Cell::Lis(a) => {
-                    if visited.insert(a) {
-                        pdl.extend((0..2).map(|i| Addr::Heap(a + i)).rev())
+                Cell::Lis(v) => {
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = 2;
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
-                Cell::Str(a) => {
-                    if visited.insert(a) {
-                        let pi = match self.heap[a] {
-                            Cell::Fn(ref pi) => pi,
-                            _ => unreachable!(),
-                        };
-                        let n = pi.arity();
-                        pdl.extend((1..n + 1).map(|i| Addr::Heap(a + i)).rev())
+                Cell::Str(v) => {
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi.arity(),
+                        _ => unreachable!(),
+                    };
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
             }
@@ -405,6 +408,7 @@ impl Machine {
     }
 
     pub(super) fn term_variables(&self, a0: Addr) -> Vec<Addr> {
+        let ss = |start, size| start..start + size;
         let mut pdl = vec![a0];
         let mut visited = HashSet::new();
         let mut unique = HashSet::new();
@@ -419,19 +423,21 @@ impl Machine {
                 }
                 Cell::Con(_) => (),
                 Cell::Lis(v) => {
-                    if visited.insert(v) {
-                        pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = 2;
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
                 Cell::Str(v) => {
-                    if visited.insert(v) {
-                        let pi = match self.heap[v] {
-                            Cell::Fn(ref pi) => pi,
-                            _ => unreachable!(),
-                        };
-                        let n = pi.arity();
-                        pdl.extend((1..n + 1).map(|i| Addr::Heap(v + i)).rev())
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi.arity(),
+                        _ => unreachable!(),
+                    };
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
             }
@@ -441,6 +447,7 @@ impl Machine {
     }
 
     pub(super) fn term_acyclic(&self, a0: Addr) -> bool {
+        let ss = |start, size| start..start + size;
         let mut stack = Vec::new();
         let mut visited = HashSet::new();
         let mut acyclic = HashSet::new();
@@ -472,8 +479,9 @@ impl Machine {
                     if !visited.insert(v) {
                         return false;
                     }
-                    stack.push((2, v));
-                    pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
+                    let arity = 2;
+                    stack.push((arity, v));
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
                 Cell::Str(v) => {
                     if acyclic.contains(&v) {
@@ -487,7 +495,7 @@ impl Machine {
                         _ => unreachable!(),
                     };
                     stack.push((arity, v));
-                    pdl.extend((1..arity + 1).map(|i| Addr::Heap(v + i)).rev())
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
             }
@@ -501,6 +509,7 @@ impl Machine {
         if self.term_acyclic(a0) {
             return addrs;
         }
+        let ss = |start, size| start..start + size;
         // In pre-order, find the cycles.
         let mut stack = Vec::new();
         let mut pdl = vec![a0];
@@ -525,14 +534,14 @@ impl Machine {
                 Cell::Ref(_) | Cell::Con(_) => continue,
                 Cell::Lis(v) => {
                     let arity: usize = 2;
-                    ((v..v + 2).map(Addr::Heap), arity)
+                    (ss(v, arity).map(Addr::Heap), arity)
                 }
                 Cell::Str(v) => {
                     let arity = match self.heap[v] {
                         Cell::Fn(ref pi) => pi.arity(),
                         _ => unreachable!(),
                     };
-                    ((v + 1..v + arity + 1).map(Addr::Heap), arity)
+                    (ss(v + 1, arity).map(Addr::Heap), arity)
                 }
                 Cell::Fn(_) => unreachable!(),
             };
@@ -585,7 +594,7 @@ impl Machine {
                             let cell = if arity == 2 && &**atom == "." {
                                 Cell::Lis(h)
                             } else {
-                                let pi = Pi(atom.clone(), arity);
+                                let pi = Pi::from((atom.clone(), arity));
                                 let cell = Cell::Str(h + 1);
                                 self.heap.push(cell.clone());
                                 self.heap.push(Cell::Fn(pi));
@@ -646,6 +655,7 @@ impl Machine {
             Cell::Str(h) => pdl.push(Addr::Heap(h - 1)),
             Cell::Fn(_) => unreachable!(),
         };
+        let ss = |start, size| start..start + size;
         let mut visited = HashSet::new();
         let mut unique = HashSet::new();
         while let Some(a) = pdl.pop() {
@@ -658,19 +668,21 @@ impl Machine {
                 }
                 Cell::Con(_) => (),
                 Cell::Lis(v) => {
-                    if visited.insert(v) {
-                        pdl.extend((0..2).map(|i| Addr::Heap(v + i)).rev())
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = 2;
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
                 Cell::Str(v) => {
-                    if visited.insert(v) {
-                        let pi = match self.heap[v] {
-                            Cell::Fn(ref pi) => pi,
-                            _ => unreachable!(),
-                        };
-                        let n = pi.arity();
-                        pdl.extend((1..n + 1).map(|i| Addr::Heap(v + i)).rev())
+                    if !visited.insert(v) {
+                        continue;
                     }
+                    let arity = match self.heap[v] {
+                        Cell::Fn(ref pi) => pi.arity(),
+                        _ => unreachable!(),
+                    };
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
                 Cell::Fn(_) => unreachable!(),
             }
@@ -681,6 +693,7 @@ impl Machine {
     // Warning: Calling this with cyclic term will exhaust the memory and
     // crash the machine.
     pub(super) fn term_from_heap(&mut self, a0: Addr) -> Term {
+        let ss = |start, size| start..start + size;
         let mut stack = Vec::new();
         let mut pdl = vec![a0];
         let mut output = Vec::new();
@@ -723,19 +736,20 @@ impl Machine {
                     let term = Term::Atomic(constant.clone());
                     output.push(term)
                 }
-                Cell::Lis(h) => {
+                Cell::Lis(v) => {
                     stack.push((Atom::from("."), 2, output.len()));
-                    pdl.extend((0..2).map(|i| Addr::Heap(h + i)).rev());
+                    let arity = 2;
+                    pdl.extend(ss(v, arity).map(Addr::Heap).rev())
                 }
-                Cell::Str(h) => {
-                    let Pi(atom, arity) = match self.heap[h] {
-                        Cell::Fn(ref pi) => pi.clone(),
-                        _ => unreachable!(),
+                Cell::Str(v) => {
+                    let Cell::Fn(ref pi) = self.heap[v] else {
+                        unreachable!()
                     };
+                    let (atom, arity) = pi.clone().into();
                     stack.push((atom, arity, output.len()));
-                    pdl.extend((1..arity + 1).map(|i| Addr::Heap(h + i)).rev())
+                    pdl.extend(ss(v + 1, arity).map(Addr::Heap).rev())
                 }
-                _ => unreachable!(),
+                Cell::Fn(_) => unreachable!(),
             }
         }
         assert!(output.len() == 1);
