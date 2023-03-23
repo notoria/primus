@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering as AtomicOrdering;
 
 impl Machine {
     pub(super) fn error(&mut self, name: Atom, args: &[Cell], pi: Pi) -> Cell {
-        let Pi(atom, arity) = pi;
+        let (atom, arity) = pi.into();
 
         let c0 = match args.len() {
             0 => Cell::Con(Constant::Atom(name)),
@@ -15,7 +15,7 @@ impl Machine {
                 let h = self.h;
                 let cell = Cell::Str(h + 1);
                 self.heap.push(cell.clone());
-                self.heap.push(Cell::Fn(Pi(name, arity)));
+                self.heap.push(Cell::Fn(Pi::from((name, arity))));
                 self.h += 2;
                 self.heap.extend_from_slice(args);
                 self.h += arity;
@@ -26,8 +26,8 @@ impl Machine {
         let c1 = Cell::Con(Constant::Atom(atom));
         let num = Num::from(Number::from(arity));
         let c2 = Cell::Con(Constant::Number(num));
-        let fn0 = Cell::Fn(Pi(Atom::from("/"), 2));
-        let fn1 = Cell::Fn(Pi(Atom::from("error"), 2));
+        let fn0 = Cell::Fn(Pi::from((Atom::from("/"), 2)));
+        let fn1 = Cell::Fn(Pi::from((Atom::from("error"), 2)));
         let h = self.h;
         let str0 = Cell::Str(h + 1);
         // PutStructure
