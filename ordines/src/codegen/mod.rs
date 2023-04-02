@@ -1503,6 +1503,7 @@ fn local_pass(
             }
             Wir::Put(Ha::Variable(v), a) => {
                 if v < n && ys.contains(&v) && locality[&v] == Storage::Stack {
+                    // locality.insert(v, Storage::Heap);
                     Wir::Put(Ha::Unsafe(v), a)
                 } else {
                     Wir::Put(Ha::Value(v), a)
@@ -1530,7 +1531,7 @@ fn local_pass(
             Wir::Set(Ar::Variable(v)) => match locality[&v] {
                 Storage::Heap => Wir::Set(Ar::Value(v)),
                 _ => {
-                    locality.insert(v, Storage::Heap);
+                    // locality.insert(v, Storage::Heap);
                     Wir::Set(Ar::Local(v))
                 }
             },
@@ -1542,7 +1543,7 @@ fn local_pass(
             Wir::Unify(Ar::Variable(v)) => match locality[&v] {
                 Storage::Heap => Wir::Unify(Ar::Value(v)),
                 _ => {
-                    locality.insert(v, Storage::Heap);
+                    // locality.insert(v, Storage::Heap);
                     Wir::Unify(Ar::Local(v))
                 }
             },
