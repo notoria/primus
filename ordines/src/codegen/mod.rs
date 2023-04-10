@@ -1766,7 +1766,10 @@ fn colorings(
             vcolors.insert(v, c);
         });
     //*
-    if (cmp::max(k + 1, 2) as f64).log2() * (graph.len() as f64) <= 24.0 {
+    if (cmp::max(cmp::max(arity, k) + 1, 2) as f64).log2()
+        * (graph.len() as f64)
+        <= 22.0
+    {
         let min = if k > 0 { k - 1 } else { 0 };
         let max = cmp::max(arity, k) + 1;
         // TODO: Avoid brute force
