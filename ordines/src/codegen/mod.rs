@@ -1617,7 +1617,7 @@ fn constraints(
         cs0 = cs;
     }
     // Make it an undirected graph.
-    let mut edges = Vec::new();
+    let mut edges = HashSet::new();
     loop {
         edges.extend(
             graph
@@ -1627,7 +1627,7 @@ fn constraints(
         if edges.iter().all(|&(v0, v)| edges.contains(&(v, v0))) {
             break;
         }
-        edges.drain(..).for_each(|(v0, v)| {
+        edges.drain().for_each(|(v0, v)| {
             graph.entry(v0).or_insert_with(Vertices::new).insert(v);
         });
     }
