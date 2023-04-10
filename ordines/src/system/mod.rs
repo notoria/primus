@@ -1117,11 +1117,11 @@ impl Machine {
                 // Char type.
                 ("$char_type", 2) => {
                     use prolog::lexer::{
-                        alpha_char, alphanumeric_char, binary_digit_char,
-                        decimal_digit_char, exponent_char, graphic_char,
-                        graphic_token_char, hexadecimal_digit_char,
-                        layout_char, meta_char, octal_digit_char, prolog_char,
-                        sign_char, solo_char, symbolic_control_char,
+                        alpha_char, alphanumeric_char, backslash_char,
+                        binary_digit_char, decimal_digit_char, exponent_char,
+                        graphic_char, hexadecimal_digit_char, layout_char,
+                        meta_char, octal_digit_char, prolog_char, sign_char,
+                        solo_char, symbolic_control_char,
                         symbolic_hexadecimal_char,
                     };
                     let a0 = self.deref(Addr::Reg(0));
@@ -1172,7 +1172,7 @@ impl Machine {
                     method_check!(is_ascii_graphic, "ascii_graphic");
                     method_check!(is_ascii_punctuation, "ascii_ponctuaction");
                     // function_check!(back_quote_char, "back_quote");
-                    // function_check!(backslash_char, "backslash");
+                    function_check!(backslash_char, "backslash");
                     function_check!(binary_digit_char, "binary_digit");
                     // function_check!(comment_1_char, "comment_1");
                     // function_check!(comment_2_char, "comment_2");
@@ -1183,7 +1183,7 @@ impl Machine {
                     // function_check!(double_quote_char, "double_quote");
                     function_check!(exponent_char, "exponent");
                     function_check!(graphic_char, "graphic");
-                    function_check!(graphic_token_char, "graphic_token");
+                    // function_check!(graphic_token_char, "graphic_token");
                     function_check!(
                         hexadecimal_digit_char,
                         "hexadecimal_digit"
