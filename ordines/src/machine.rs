@@ -278,6 +278,8 @@ impl Machine {
     pub(crate) fn unify(&mut self, a0: Addr, a1: Addr) {
         use std::collections::HashSet;
 
+        // Only when the compounds are big it may contribute to memory
+        // fragmentation.
         let mut visited = HashSet::new();
         let mut pdl = vec![(a0, a1)];
         self.fail = false;
@@ -289,8 +291,7 @@ impl Machine {
             if d0 == d1 {
                 continue;
             }
-            let cell0 = self.store(d0);
-            let cell1 = self.store(d1);
+            let (cell0, cell1) = (self.store(d0), self.store(d1));
             match (cell0, cell1) {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
                 (Cell::Con(c0), Cell::Con(c1)) => self.fail = c0 != c1,
@@ -307,12 +308,8 @@ impl Machine {
                     if v0 == v1 || !visited.insert((v0, v1)) {
                         continue;
                     }
-                    let pi0 = match self.heap[v0] {
-                        Cell::Fn(ref pi) => pi,
-                        _ => unreachable!(),
-                    };
-                    let pi1 = match self.heap[v1] {
-                        Cell::Fn(ref pi) => pi,
+                    let (pi0, pi1) = match (&self.heap[v0], &self.heap[v1]) {
+                        (Cell::Fn(pi0), Cell::Fn(pi1)) => (pi0, pi1),
                         _ => unreachable!(),
                     };
                     if pi0 != pi1 {
