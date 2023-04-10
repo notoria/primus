@@ -1579,11 +1579,10 @@ fn constraints(
         .collect();
     let mut cs0 = &cs0[..];
     while let Some((c, cs)) = cs0.split_first() {
-        cs0 = cs;
         for x in (*c).into_iter().filter_map(id).filter_map(p) {
             let vertices = graph.entry(x).or_insert_with(Vertices::new);
             let mut last = None;
-            for (i, &c) in cs0.iter().enumerate() {
+            for (i, &c) in cs.iter().enumerate() {
                 if c.into_iter().filter_map(id).filter_map(g).any(|v| v == x) {
                     last = Some(i);
                     continue;
@@ -1597,7 +1596,7 @@ fn constraints(
                 None => continue,
             };
             vertices.extend(
-                cs0[..i]
+                cs[..i]
                     .iter()
                     // .flat_map(|&c| c.into_iter().filter_map(id))
                     .flat_map(|&c| {
@@ -1615,6 +1614,7 @@ fn constraints(
                     .filter(|&v| v != x),
             );
         }
+        cs0 = cs;
     }
     // Make it an undirected graph.
     let mut edges = Vec::new();
