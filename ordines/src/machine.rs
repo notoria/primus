@@ -222,15 +222,9 @@ impl Machine {
     // Page 17 of wambook.
     // This is supposed to be used in `bind`.
     pub(crate) fn is_unbound(&self, a0: Addr) -> bool {
-        let cell = match a0 {
-            Addr::Reg(i) => &self.registers[i],
-            Addr::Heap(h) => &self.heap[h],
-            Addr::Stack(i) => self.stack[i].cell().unwrap(),
-        };
-        if let Cell::Ref(a) = *cell {
-            a == a0
-        } else {
-            false
+        match *self.store(a0) {
+            Cell::Ref(a) => a0 == a,
+            _ => false,
         }
     }
 
