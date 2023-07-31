@@ -1170,7 +1170,7 @@ impl Machine {
                     function_check!(alphanumeric_char, "alnum");
                     method_check!(is_ascii, "ascii");
                     method_check!(is_ascii_graphic, "ascii_graphic");
-                    method_check!(is_ascii_punctuation, "ascii_ponctuaction");
+                    method_check!(is_ascii_punctuation, "ascii_punctuaction");
                     // function_check!(back_quote_char, "back_quote");
                     function_check!(backslash_char, "backslash");
                     function_check!(binary_digit_char, "binary_digit");
