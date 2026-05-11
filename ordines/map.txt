@@ -1,0 +1,17 @@
+- Engine (mostly in the order of wambook, except cut and argument indexing)
+    & parser
+- Control constructs
+- catch/3 & throw/1
+- stream
+- compiler0
+- top-level (control, display, eof, [user] | consult)
+
+--> future
+
+- some ISO predicates & conformances (errors) % The most time consuming part without the right tools.
+
+- DCGs
+- ...
+- Almost all ISO predicates & conformances (errors) % The most time consuming part without the right tools.
+- ...
+- compiler

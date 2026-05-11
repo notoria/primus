@@ -1,0 +1,3 @@
+The meta-predicate `call/N` does B0 <- B to block the cut.
+The meta-predicate `exec/N` is transparent to cut.
+All predicate that contains a cut also do B0 <- B.

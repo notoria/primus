@@ -1,0 +1,7 @@
+# On WAM, there are Registers, Heap, Stack and the Heap contains mainly
+# references and structures (of unknown lifetime).
+
+# Proposition: make two Heap, one for references, structures of short lifetime
+# and the other for longer lifetime.
+
+# Anonymous predicate with `set_noa` and `jump`.

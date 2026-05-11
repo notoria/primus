@@ -1,0 +1,25 @@
+# The book doesn't seem to make it clear that to execute code with L0 it is
+# required to execute the query instructions then the fact instructions.
+
+# That idea becomes clear how it works with L1 but without being able to
+# execute any instructions, it's less motivating to finish an implementation
+# (to see what?).
+
+# No algorithm is mentioned on how to build the instructions or the register
+# allocation, not nice. It also doesn't have enough code for L0 or a complex
+# example (for testing/checking mainly). It's important to clear doubts.
+# Getting lost, having the wrong solution is the worse that can happen.
+
+# L2 is simple, straightforward. But there isn't enough test or way to test,
+# verify the implementation.
+
+# L3 is a bit more complex, depending on what's in L2.
+# The appendix B can be used to write it but it isn't the right way.
+# There isn't enough information on Vn on Appendix B, maybe elsewhere.
+
+
+# The relationship of Heap and Registers and importance of Heap and Registers
+# isn't describe "clearly".
+
+# For the heap and the stack, a distinction between a push and assignment could
+# be made for clarity.
