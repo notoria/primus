@@ -114,7 +114,7 @@ impl Machine {
                             let pi = pi_from(Addr::Heap(a + 1));
                             Instr::from(Put::Structure(pi, i))
                         }
-                        ("list", 0) => Instr::from(Get::List(i)),
+                        ("list", 0) => Instr::from(Put::List(i)),
                         ("constant", 1) => {
                             let a = a.unwrap();
                             let c = constant_from(Addr::Heap(a + 1));

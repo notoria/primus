@@ -2,7 +2,7 @@ use prolog::ops::{self, Ops};
 use prolog::{Atom, Constant, DoubleQuotes, Stream};
 
 use crate::instructions::Instr;
-use crate::stack;
+use crate::stack::Frame;
 
 use std::collections::HashMap;
 use std::fmt::{self, Debug};
@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// Predicate Indicator.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Pi(pub Atom, pub usize);
+pub struct Pi(Atom, usize);
 
 impl Debug for Pi {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -93,8 +93,8 @@ impl Cell {
 
 pub type Cells = Vec<Cell>;
 pub type Code = Vec<Instr>;
-pub type Stack = Vec<stack::Cell>;
 pub type Trail = Vec<Addr>;
+pub type Frames = Vec<Frame>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Flags {
@@ -106,35 +106,44 @@ pub struct Machine {
     pub flags: Flags,
     pub ops: Ops,
     pub code: Code,
+    // pub pi_code: HashMap<Pi, instructions::Pr>,
     pub pi_code: HashMap<Pi, usize>,
 
     pub fail: bool, // Page 18 of wambook.
     pub mode: Mode, // Page 15 to 18 of wambook.
-    pub h: usize, // Page 13 of wambook.
+    pub h: usize,   // Page 13 of wambook.
     /// A global register that contains at all times the heap address of the
     /// next subterm to be matched.
     pub s: usize, // Page 16 of wambook.
     /// A global register that contains the address of the next instruction
     /// to execute (an instruction counter) when there is one.
     pub p: usize, // Page 21 of wambook.
-    pub cp: usize, // Page 26 of wambook.
-    pub e: usize, // Page 28 of wambook.
-    pub b: usize, // Page 34 of wambook.
-    pub tr: usize, // Page 36 of wambook.
-    pub hb: usize, // Page 36 of wambook.
-    pub b0: usize, // Page 83 of wambook.
+    pub cp: usize,  // Page 26 of wambook.
+    pub e: Option<usize>, // Page 28 of wambook.
+    pub b: Option<usize>, // Page 34 of wambook.
+    pub tr: usize,  // Page 36 of wambook.
+    pub hb: usize,  // Page 36 of wambook.
+    pub b0: Option<usize>, // Page 83 of wambook.
     pub noa: usize,
 
-    pub block: usize,
+    pub block: Option<usize>,
     pub ball: Vec<Cell>,
+
+    #[cfg(feature = "gc_memory")]
+    pub f: usize,
+    #[cfg(feature = "gc_memory")]
+    pub g: usize,
 
     pub streams: HashMap<usize, Stream>,
     pub alias_stream: HashMap<String, usize>,
 
+    pub istorage: HashMap<usize, Vec<(Cell, Vec<Cell>)>>,
+
+    pub trail: Trail, // Page 36 of wambook.
+    pub frames: Frames,
     pub registers: Cells,
     pub heap: Cells,
-    pub stack: Stack, // Page 28 of wambook.
-    pub trail: Trail, // Page 36 of wambook.
+    pub stack: Cells, // Page 28 of wambook.
 
     #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
     pub interrupt: Arc<AtomicBool>,
@@ -155,35 +164,43 @@ impl Machine {
             s: 0,
             p: 0,
             cp: 0,
-            e: 0,
-            b: 0,
+            e: None,
+            b: None,
             tr: 0,
             hb: 0,
-            b0: 0,
+            b0: None,
             noa: 0,
 
-            block: 0,
+            block: None,
             ball: Vec::new(),
+
+            #[cfg(feature = "gc_memory")]
+            f: 0,
+            #[cfg(feature = "gc_memory")]
+            g: 0,
 
             streams: HashMap::new(),
             alias_stream: HashMap::new(),
 
+            istorage: HashMap::new(),
+
+            trail: Trail::new(),
+            frames: Frames::new(),
             registers: Cells::new(),
             heap: Cells::new(),
-            stack: Stack::new(),
-            trail: Trail::new(),
+            stack: Cells::new(),
 
             #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
             interrupt: {
                 let interrupt = Arc::new(AtomicBool::new(false));
                 signal_hook::flag::register(
                     signal_hook::consts::SIGTERM,
-                    interrupt.clone(),
+                    Arc::clone(&interrupt),
                 )
                 .unwrap();
                 signal_hook::flag::register(
                     signal_hook::consts::SIGINT,
-                    interrupt.clone(),
+                    Arc::clone(&interrupt),
                 )
                 .unwrap();
                 interrupt
@@ -202,21 +219,34 @@ impl Machine {
         self.s = 0;
         self.p = usize::MAX;
         self.cp = usize::MAX;
-        self.e = 0;
-        self.b = 0;
+        self.e = None;
+        self.b = None;
         self.tr = 0;
         self.hb = 0;
-        self.b0 = 0;
+        self.b0 = None;
         self.noa = 0;
-        self.block = 0;
+        self.block = None;
         self.ball.clear();
+        #[cfg(feature = "gc_memory")]
+        {
+            self.g = 0;
+        }
+        self.trail.clear();
+        self.frames.clear();
         self.registers
             .iter_mut()
             .enumerate()
             .for_each(|(i, r)| *r = Cell::Ref(Addr::Reg(i)));
         self.heap.clear();
         self.stack.clear();
-        self.trail.clear();
+        // self.istorage.clear();
+        let reserve = 2 * self.registers.len();
+        self.ball.shrink_to(reserve);
+        self.istorage.shrink_to(reserve);
+        self.trail.shrink_to(reserve);
+        self.frames.shrink_to(reserve);
+        self.heap.shrink_to(reserve);
+        self.stack.shrink_to(reserve);
     }
 
     // Page 17 of wambook.
@@ -239,27 +269,29 @@ impl Machine {
         debug_assert!(self.is_unbound(a0));
         match a0 {
             Addr::Reg(i) => self.registers[i] = c1.clone(),
-            Addr::Heap(h) => self.heap[h] = c1.clone(),
-            Addr::Stack(i) => *self.stack[i].cell_mut().unwrap() = c1.clone(),
+            Addr::Heap(i) => self.heap[i] = c1.clone(),
+            Addr::Stack(i) => self.stack[i] = c1.clone(),
         }
         self.trail(a0);
     }
 
     // Page 16 of the wambook.
     pub(crate) fn store(&self, a0: Addr) -> &Cell {
+        // This could be a macro.
         match a0 {
             Addr::Reg(i) => &self.registers[i],
-            Addr::Heap(h) => &self.heap[h],
-            Addr::Stack(i) => self.stack[i].cell().unwrap(),
+            Addr::Heap(i) => &self.heap[i],
+            Addr::Stack(i) => &self.stack[i],
         }
     }
 
     // Page 16 of the wambook.
     pub(crate) fn store_mut(&mut self, a0: Addr) -> &mut Cell {
+        // This could be a macro.
         match a0 {
             Addr::Reg(i) => &mut self.registers[i],
-            Addr::Heap(h) => &mut self.heap[h],
-            Addr::Stack(i) => self.stack[i].cell_mut().unwrap(),
+            Addr::Heap(i) => &mut self.heap[i],
+            Addr::Stack(i) => &mut self.stack[i],
         }
     }
 
@@ -296,7 +328,7 @@ impl Machine {
                 (Cell::Ref(_), _) | (_, Cell::Ref(_)) => self.bind(d0, d1),
                 (Cell::Con(c0), Cell::Con(c1)) => self.fail = c0 != c1,
                 (&Cell::Lis(v0), &Cell::Lis(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
                     pdl.extend(
@@ -305,7 +337,7 @@ impl Machine {
                     );
                 }
                 (&Cell::Str(v0), &Cell::Str(v1)) => {
-                    if v0 == v1 || !visited.insert((v0, v1)) {
+                    if !visited.insert((v0, v1)) {
                         continue;
                     }
                     let (pi0, pi1) = match (&self.heap[v0], &self.heap[v1]) {
@@ -339,7 +371,13 @@ impl Machine {
     pub(crate) fn trail(&mut self, a: Addr) {
         let hb = Addr::Heap(self.hb);
         let h = Addr::Heap(self.h);
-        let b = Addr::Stack(self.b);
+        let b = match self.b {
+            None => Addr::Stack(0),
+            Some(i) => match self.frames[i] {
+                Frame::ChoicePoint { bs, .. } => Addr::Stack(bs),
+                _ => unreachable!(),
+            },
+        };
         if a < hb || (h < a && a < b) {
             self.trail.push(a);
             self.tr += 1;
@@ -351,27 +389,36 @@ impl Machine {
         for &a in self.trail[tr0..tr1].iter() {
             match a {
                 Addr::Reg(i) => self.registers[i] = Cell::Ref(a),
-                Addr::Heap(h) => self.heap[h] = Cell::Ref(a),
-                Addr::Stack(i) => {
-                    *self.stack[i].cell_mut().unwrap() = Cell::Ref(a);
-                }
+                Addr::Heap(i) => self.heap[i] = Cell::Ref(a),
+                Addr::Stack(i) => self.stack[i] = Cell::Ref(a),
             }
         }
     }
 
     // Page 115 of wambook.
     pub(crate) fn tidy_trail(&mut self) {
-        // If at the bottom of the stack then there is nothing to do.
-        if self.b == 0 {
-            return;
-        }
-        let b = self.b;
-        let n = self.stack[b].num().unwrap();
-        let mut i = self.stack[b + n + 5].num().unwrap();
+        let (mut i, bs) = match self.b {
+            // None => (0, 0),
+            None => {
+                self.tr = 0;
+                self.trail.clear();
+                return;
+            }
+            Some(i) => match self.frames[i] {
+                Frame::ChoicePoint { tr, bs, .. } => (tr, bs),
+                _ => unreachable!(),
+            },
+        };
         let h = Addr::Heap(self.h);
         let hb = Addr::Heap(self.hb);
-        let b = Addr::Stack(b);
-        while i < self.tr {
+        let b = Addr::Stack(bs);
+        assert!(self.tr == self.trail.len());
+        // use std::time::Instant;
+        // let now = Instant::now();
+        //*
+        while i < self.trail.len()
+        // while i < self.tr // 15% more time
+        {
             let a = self.trail[i];
             if a < hb || (h < a && a < b) {
                 i += 1;
@@ -380,10 +427,37 @@ impl Machine {
                 self.tr -= 1;
             }
         }
+        // */
+        /* Benchmark this.
+        let mut j = 0;
+        self.trail.retain(|&a| {
+            let keep = j < i || a < hb || (h < a && a < b);
+            j += 1;
+            keep
+        });
+        self.tr = self.trail.len();
+        // */
+        // let dt = now.elapsed().as_secs_f64();
+        // log::info!("trail: {}", dt);
     }
 
     // Page 39 (and 112) of wambook.
     pub(crate) fn backtrack(&mut self) {
+        match self.b {
+            None => {
+                // No choice point remains.
+                self.fail = true
+            }
+            Some(i) => match self.frames[i] {
+                Frame::ChoicePoint { b0, bp, .. } => {
+                    self.fail = false;
+                    self.b0 = b0;
+                    self.p = bp;
+                }
+                _ => unreachable!(),
+            },
+        }
+        /*
         if self.b == 0 {
             // No choice point remains.
             self.fail = true;
@@ -394,6 +468,7 @@ impl Machine {
             self.b0 = self.stack[b + n + 7].num().unwrap();
             self.p = self.stack[b + n + 4].num().unwrap();
         }
+        // */
     }
 }
 

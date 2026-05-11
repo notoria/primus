@@ -133,8 +133,10 @@ impl Machine {
         use std::cmp;
 
         let reserve = self.registers.len();
-        let heap_reserve = 2 * cmp::max(reserve, self.heap.len());
+        let heap_reserve = 4 * cmp::max(reserve, self.heap.len());
         self.heap.shrink_to(heap_reserve);
+        let frames_reserve = 2 * cmp::max(reserve, self.frames.len());
+        self.frames.shrink_to(frames_reserve);
         let stack_reserve = 2 * cmp::max(reserve, self.stack.len());
         self.stack.shrink_to(stack_reserve);
         let trail_reserve = 2 * cmp::max(reserve, self.trail.len());

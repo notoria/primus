@@ -2,7 +2,7 @@ use log;
 use prolog::{Constant, Num, Number};
 
 use crate::machine::{Addr, Cell, Machine, Mode, Pi};
-use crate::stack;
+use crate::stack::Frame;
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
@@ -26,6 +26,7 @@ pub enum Rg {
  */
 
 // This data structure adds an extra `mem::size_of::<usize>()` for the tag.
+// The total size is (5 + 1) * mem::size_of::<usize>(), 5 because of `Indexing`.
 #[derive(Debug, Clone)]
 pub enum Instr {
     Put(Put),
@@ -180,6 +181,31 @@ pub enum Unify {
     Void(usize),
 }
 
+/*
+/// Predicate address.
+#[derive(Clone)]
+pub enum Pa
+pub enum Pr {
+    Extrinsic(usize, usize),
+    Intrinsic(fn(&mut Machine), usize),
+}
+
+impl fmt::Debug for Pr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Pr::Extrinsic(p, noa) => {
+                f.debug_tuple("Extrinsic").field(p).field(noa).finish()
+            }
+            Pr::Intrinsic(p, noa) => {
+                use std::mem;
+
+                let p = unsafe { mem::transmute::<_, &fn()>(p) };
+                f.debug_tuple("Intrinsic").field(p).field(noa).finish()
+            }
+        }
+    }
+}
+// */
 #[derive(Debug, Clone)]
 pub enum Control {
     Allocate(usize),
@@ -265,7 +291,19 @@ impl Machine {
                     break;
                 }
             };
-            let instr = instr.clone();
+            // let instr = instr.clone();
+            // Not nice.
+            let instr = match instr.clone() {
+                #[cfg(feature = "memory")]
+                instr => self.control_memory(instr),
+                #[cfg(not(feature = "memory"))]
+                instr => instr,
+            };
+            // log::debug!("trail: {:?}", self.trail);
+            // log::debug!("registers: {:?}", self.registers);
+            // log::debug!("heap: {:?}", self.heap);
+            // log::debug!("stack: {:?}", self.stack);
+            // log::debug!("Frames: {:?} {:?} {:?}", self.b, self.e, self.frames);
             log::trace!("Instr: {:?} {:?}", self.p, instr);
             match instr {
                 Instr::Put(instr) => self.execute_put(instr),
@@ -273,9 +311,242 @@ impl Machine {
                 Instr::Set(instr) => self.execute_set(instr),
                 Instr::Unify(instr) => self.execute_unify(instr),
                 Instr::Control(instr) => self.execute_control(instr),
+                /*
+                Instr::Control(instr) => {
+                    if log::log_enabled!(log::Level::Debug) {
+                        use std::collections::HashSet;
+                        use std::iter;
+
+                        let mut visited = HashSet::new();
+                        // let stack = &self.stack;
+                        // let (mut b, mut e) = (self.b, self.e);
+                        let mut pdl = Vec::new();
+                        // log::debug!("trail: {:?}", self.trail);
+                        // log::debug!("heap: {:?}", self.heap);
+                        // log::debug!("stack: {:?}", self.stack);
+                        iter::empty()
+                            // .chain(
+                            //     iter::from_fn(move || {
+                            //         if b != 0 {
+                            //             let n = stack[b].num().unwrap();
+                            //             let addrs =
+                            //                 (b + 1..).take(n).map(Addr::Stack);
+                            //             b = stack[b + n + 3].num().unwrap();
+                            //             Some(addrs)
+                            //         } else {
+                            //             None
+                            //         }
+                            //     })
+                            //     .flatten(),
+                            // )
+                            // .chain(
+                            //     iter::from_fn(move || {
+                            //         if e != 0 {
+                            //             let n = stack[e + 2].num().unwrap();
+                            //             let addrs =
+                            //                 (e + 3..).take(n).map(Addr::Stack);
+                            //             e = stack[e].num().unwrap();
+                            //             Some(addrs)
+                            //         } else {
+                            //             None
+                            //         }
+                            //     })
+                            //     .flatten(),
+                            // )
+                            .chain((0..self.stack.len()).map(Addr::Stack))
+                            .chain(self.heap.iter().enumerate().filter_map(
+                                |(i, cell)| match cell {
+                                    Cell::Fn(_) => None,
+                                    _ => Some(Addr::Heap(i)),
+                                },
+                            ))
+                            .for_each(|a0| {
+                                pdl.push(a0);
+                                while let Some(a0) = pdl.pop() {
+                                    let a = self.deref(a0);
+                                    match *self.store(a) {
+                                        Cell::Ref(_) | Cell::Con(_) => (),
+                                        Cell::Lis(v) => {
+                                            if !visited.insert(a) {
+                                                continue;
+                                            }
+                                            let arity = 2;
+                                            pdl.extend(
+                                                (0..arity)
+                                                    .map(|i| Addr::Heap(v + i)),
+                                            );
+                                        }
+                                        Cell::Str(v) => {
+                                            if !visited.insert(a) {
+                                                continue;
+                                            }
+                                            let arity = match &self.heap[v] {
+                                                Cell::Fn(pi) => pi.arity(),
+                                                _ => unreachable!(),
+                                            };
+                                            pdl.extend(
+                                                (1..arity + 1)
+                                                    .map(|i| Addr::Heap(v + i)),
+                                            );
+                                        }
+                                        Cell::Fn(_) => unreachable!(),
+                                    }
+                                }
+                            });
+                    }
+                    self.execute_control(instr);
+                }
+                // */
                 Instr::Choice(instr) => self.execute_choice(instr),
                 Instr::Indexing(instr) => self.execute_indexing(instr),
                 Instr::Cut(instr) => self.execute_cut(instr),
+            }
+            // Check invariants.
+            if log::log_enabled!(log::Level::Debug) {
+                assert!(self.h == self.heap.len());
+                assert!(!self.heap.iter().enumerate().any(|(i, cell)| {
+                    let a = Addr::Heap(i);
+                    match *cell {
+                        Cell::Ref(a @ Addr::Reg(_)) => {
+                            log::trace!("On the heap: {:?}", a);
+                            false
+                        }
+                        Cell::Ref(a @ Addr::Stack(_)) => {
+                            log::trace!("On the heap: {:?}", a);
+                            true
+                        }
+                        Cell::Ref(a @ Addr::Heap(v)) if v >= self.h => {
+                            log::trace!(
+                                "On the heap {}: {:?} {:?}",
+                                self.h,
+                                a,
+                                cell
+                            );
+                            true
+                        }
+                        ref cell @ Cell::Lis(v) if v > self.h => {
+                            log::trace!(
+                                "On the heap {}: {:?} {:?}",
+                                self.h,
+                                a,
+                                cell
+                            );
+                            true
+                        }
+                        ref cell @ Cell::Str(v) if v >= self.h => {
+                            log::trace!(
+                                "On the heap {}: {:?} {:?}",
+                                self.h,
+                                a,
+                                cell
+                            );
+                            true
+                        }
+                        _ => false,
+                    }
+                }));
+                /*
+                {
+                    // Due to `Cut`.
+                    let count0 = self.stack.len();
+                    let mut count1 = 0;
+                    let mut b = self.b;
+                    while let Some(i) = b {
+                        b = match self.frames[i] {
+                            Frame::ChoicePoint { noa, b, .. } => {
+                                count1 += noa;
+                                b
+                            }
+                            _ => unreachable!(),
+                        };
+                    }
+                    let mut e = self.e;
+                    while let Some(i) = e {
+                        e = match self.frames[i] {
+                            Frame::Environment { n, ce, .. } => {
+                                count1 += n;
+                                ce
+                            }
+                            _ => unreachable!(),
+                        };
+                    }
+                    if count0 != count1 {
+                        log::error!("count: {} {}", count0, count1);
+                        log::error!("B {:?} E {:?}", self.b, self.e);
+                        log::error!("{:?}", self.frames);
+                        panic!()
+                    }
+                }
+                // */
+                // Invariant the trail is always valid.
+                //*
+                self.trail.iter().for_each(|&a0| {
+                    // log::debug!("t: {:?}", a0);
+                    let a = self.deref(a0);
+                    match self.store(a) {
+                        Cell::Fn(pi) => panic!("{:?} {:?}", a0, pi),
+                        _ => (),
+                    }
+                });
+                match self.b {
+                    Some(i) => match self.frames[i] {
+                        Frame::ChoicePoint { bs, .. } => {
+                            let b = Addr::Stack(bs);
+                            assert!(!self.trail.iter().any(|&a0| {
+                                if a0 >= b {
+                                    log::error!("{:?}", a0);
+                                }
+                                a0 >= b
+                            }))
+                        }
+                        _ => unreachable!(),
+                    },
+                    None => (),
+                }
+                // */
+                // Invariant the stack is always valid.
+                //*
+                (0..self.stack.len()).map(Addr::Stack).for_each(|a0| {
+                    // log::trace!("{:?}", a0);
+                    let a = self.deref(a0);
+                    match self.store(a) {
+                        Cell::Fn(pi) => panic!("{:?} {:?}", a0, pi),
+                        _ => (),
+                    }
+                });
+                // */
+                {
+                    /*
+                    use std::iter;
+
+                    let stack = &self.stack;
+                    let (mut b, mut e) = (self.b, self.e);
+                    iter::empty()
+                        .chain(iter::from_fn(move || {
+                            if b != 0 {
+                                let n = stack[b].num().unwrap();
+                                let addrs = (b + 1..).take(n).map(Addr::Stack);
+                                b = stack[b + n + 3].num().unwrap();
+                                Some(addrs)
+                            } else {
+                                None
+                            }
+                        }).flatten())
+                        .chain(iter::from_fn(move || {
+                            if e != 0 {
+                                let n = stack[e + 2].num().unwrap();
+                                let addrs = (e + 3..).take(n).map(Addr::Stack);
+                                e = stack[e].num().unwrap();
+                                Some(addrs)
+                            } else {
+                                None
+                            }
+                        }).flatten())
+                        .for_each(|a| {
+                            self.deref(a);
+                        });
+                    // */
+                }
             }
             // Backtracking is moved here. This could slow down the machine.
             // TODO: Verify the effect.
@@ -301,37 +572,45 @@ impl Machine {
                     self.h += 1;
                 }
                 Rg::Y(n) => {
-                    let e = self.e;
-                    let idx = e + 3 + n;
-                    let cell = Cell::Ref(Addr::Stack(idx));
-                    self.stack[idx] = stack::Cell::Cell(cell.clone());
-                    self.registers[i] = cell;
+                    let j = self.e.unwrap();
+                    let n = match self.frames[j] {
+                        Frame::Environment { es, .. } => es + n,
+                        _ => unreachable!(),
+                    };
+                    let cell = Cell::Ref(Addr::Stack(n));
+                    self.stack[n] = cell.clone();
+                    self.registers[i] = cell
                 }
             },
             Put::Value(n, i) => match n {
                 Rg::X(n) => self.registers[i] = self.registers[n].clone(),
                 Rg::Y(n) => {
-                    let e = self.e;
-                    let idx = e + 3 + n;
-                    self.registers[i] = self.stack[idx].cell().unwrap().clone();
+                    let j = self.e.unwrap();
+                    let n = match self.frames[j] {
+                        Frame::Environment { es, .. } => es + n,
+                        _ => unreachable!(),
+                    };
+                    self.registers[i] = self.stack[n].clone();
                 }
             },
             Put::UnsafeValue(n, i) => {
-                let e = self.e;
-                let addr = self.deref(Addr::Stack(e + 3 + n));
+                let j = self.e.unwrap();
+                let (n, es) = match self.frames[j] {
+                    Frame::Environment { es, .. } => (es + n, es),
+                    _ => unreachable!(),
+                };
+                let addr = self.deref(Addr::Stack(n));
                 match addr {
-                    Addr::Stack(idx) if idx >= e => {
-                        match self.stack[idx].cell().unwrap() {
-                            Cell::Ref(_) => {
-                                let h = self.h;
-                                self.heap.push(Cell::Ref(Addr::Heap(h)));
-                                self.bind(addr, Addr::Heap(h));
-                                self.registers[i] = self.heap[h].clone();
-                                self.h += 1;
-                            }
-                            cell => self.registers[i] = cell.clone(),
+                    Addr::Stack(n) if n >= es => match &self.stack[n] {
+                        Cell::Ref(_) => {
+                            let h = self.h;
+                            self.heap.push(Cell::Ref(Addr::Heap(h)));
+                            self.bind(addr, Addr::Heap(h));
+                            self.registers[i] = self.heap[h].clone();
+                            self.h += 1;
                         }
-                    }
+                        cell => self.registers[i] = cell.clone(),
+                    },
                     addr => self.registers[i] = self.store(addr).clone(),
                 }
             }
@@ -357,23 +636,49 @@ impl Machine {
             Get::Variable(v, i) => match v {
                 Rg::X(n) => self.registers[n] = self.registers[i].clone(),
                 Rg::Y(n) => {
-                    let e = self.e;
-                    let idx = e + 3 + n;
-                    *self.stack[idx].cell_mut().unwrap() =
-                        self.registers[i].clone()
+                    let j = self.e.unwrap();
+                    let n = match self.frames[j] {
+                        Frame::Environment { es, .. } => es + n,
+                        _ => unreachable!(),
+                    };
+                    let cell = match self.registers[i].clone() {
+                        cell @ Cell::Con(_) => cell,
+                        cell => {
+                            // Source: https://www.thefreelibrary.com/Garbage+collection+for+Prolog+based+on+WAM.-a06752023
+                            if self.b > self.e {
+                                self.trail(Addr::Stack(n))
+                            }
+                            cell
+                        }
+                    };
+                    self.stack[n] = cell
                 }
             },
             Get::Value(v, i) => {
                 let v_n = match v {
                     Rg::X(n) => Addr::Reg(n),
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        Addr::Stack(idx)
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        Addr::Stack(n)
                     }
                 };
                 self.unify(v_n, Addr::Reg(i));
             }
+            /*
+            Get::UnsafeVariable(v, i) => match v {
+                Rg::X(n) => self.registers[n] = self.registers[i].clone(),
+                Rg::Y(n) => {
+                    let e = self.e;
+                    let idx = e + 3 + n;
+                    *self.stack[idx].cell_mut().unwrap() =
+                        self.registers[i].clone()
+                }
+            }
+            // */
             Get::Structure(pi0, i) => {
                 let a0 = self.deref(Addr::Reg(i));
                 match *self.store(a0) {
@@ -441,10 +746,22 @@ impl Machine {
                 match v {
                     Rg::X(n) => self.registers[n] = self.heap[h].clone(),
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        *self.stack[idx].cell_mut().unwrap() =
-                            self.heap[h].clone()
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        let cell = match self.heap[h].clone() {
+                            cell @ Cell::Con(_) => cell,
+                            cell => {
+                                // Source: https://www.thefreelibrary.com/Garbage+collection+for+Prolog+based+on+WAM.-a06752023
+                                if self.b > self.e {
+                                    self.trail(Addr::Stack(n))
+                                }
+                                cell
+                            }
+                        };
+                        self.stack[n] = cell
                     }
                 }
                 self.h += 1;
@@ -453,9 +770,12 @@ impl Machine {
                 let cell = match v {
                     Rg::X(n) => &self.registers[n],
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        self.stack[idx].cell().unwrap()
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        &self.stack[n]
                     }
                 };
                 self.heap.push(cell.clone());
@@ -465,12 +785,16 @@ impl Machine {
                 let v_n = match v {
                     Rg::X(n) => Addr::Reg(n),
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        Addr::Stack(idx)
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        Addr::Stack(n)
                     }
                 };
                 let addr = self.deref(v_n);
+                // self.trail(v_n); // More powerful trail.
                 let h = self.h;
                 if addr < Addr::Heap(h) {
                     match addr {
@@ -494,7 +818,7 @@ impl Machine {
             Set::Void(n) => {
                 let h = self.h;
                 self.heap
-                    .extend((0..n).map(|i| Cell::Ref(Addr::Heap(h + i))));
+                    .extend((h..).take(n).map(Addr::Heap).map(Cell::Ref));
                 self.h += n;
             }
         }
@@ -513,10 +837,22 @@ impl Machine {
                                 self.registers[n] = self.heap[s].clone()
                             }
                             Rg::Y(n) => {
-                                let e = self.e;
-                                let idx = e + 3 + n;
-                                let cell = self.heap[s].clone();
-                                *self.stack[idx].cell_mut().unwrap() = cell;
+                                let i = self.e.unwrap();
+                                let n = match self.frames[i] {
+                                    Frame::Environment { es, .. } => es + n,
+                                    _ => unreachable!(),
+                                };
+                                let cell = match self.heap[s].clone() {
+                                    cell @ Cell::Con(_) => cell,
+                                    cell => {
+                                        // Source: https://www.thefreelibrary.com/Garbage+collection+for+Prolog+based+on+WAM.-a06752023
+                                        if self.b > self.e {
+                                            self.trail(Addr::Stack(n))
+                                        }
+                                        cell
+                                    }
+                                };
+                                self.stack[n] = cell
                             }
                         }
                     }
@@ -528,10 +864,22 @@ impl Machine {
                                 self.registers[n] = self.heap[h].clone()
                             }
                             Rg::Y(n) => {
-                                let e = self.e;
-                                let idx = e + 3 + n;
-                                let cell = self.heap[h].clone();
-                                *self.stack[idx].cell_mut().unwrap() = cell;
+                                let i = self.e.unwrap();
+                                let n = match self.frames[i] {
+                                    Frame::Environment { es, .. } => es + n,
+                                    _ => unreachable!(),
+                                };
+                                let cell = match self.heap[h].clone() {
+                                    cell @ Cell::Con(_) => cell,
+                                    cell => {
+                                        // Source: https://www.thefreelibrary.com/Garbage+collection+for+Prolog+based+on+WAM.-a06752023
+                                        if self.b > self.e {
+                                            self.trail(Addr::Stack(n))
+                                        }
+                                        cell
+                                    }
+                                };
+                                self.stack[n] = cell
                             }
                         }
                         self.h += 1;
@@ -546,9 +894,12 @@ impl Machine {
                         match v {
                             Rg::X(n) => self.unify(Addr::Reg(n), Addr::Heap(s)),
                             Rg::Y(n) => {
-                                let e = self.e;
-                                let idx = e + 3 + n;
-                                self.unify(Addr::Stack(idx), Addr::Heap(s))
+                                let i = self.e.unwrap();
+                                let n = match self.frames[i] {
+                                    Frame::Environment { es, .. } => es + n,
+                                    _ => unreachable!(),
+                                };
+                                self.unify(Addr::Stack(n), Addr::Heap(s))
                             }
                         }
                     }
@@ -556,9 +907,12 @@ impl Machine {
                         let cell = match v {
                             Rg::X(n) => &self.registers[n],
                             Rg::Y(n) => {
-                                let e = self.e;
-                                let idx = e + 3 + n;
-                                self.stack[idx].cell().unwrap()
+                                let i = self.e.unwrap();
+                                let n = match self.frames[i] {
+                                    Frame::Environment { es, .. } => es + n,
+                                    _ => unreachable!(),
+                                };
+                                &self.stack[n]
                             }
                         };
                         self.heap.push(cell.clone());
@@ -571,11 +925,15 @@ impl Machine {
                 let v_n = match v {
                     Rg::X(n) => Addr::Reg(n),
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        Addr::Stack(idx)
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        Addr::Stack(n)
                     }
                 };
+                // self.trail(v_n); // More powerful trail.
                 match self.mode {
                     Mode::Read => {
                         let s = self.s;
@@ -630,7 +988,7 @@ impl Machine {
                 Mode::Write => {
                     let h = self.h;
                     self.heap
-                        .extend((0..n).map(|i| Cell::Ref(Addr::Heap(h + i))));
+                        .extend((h..).take(n).map(Addr::Heap).map(Cell::Ref));
                     self.h += n
                 }
             },
@@ -645,55 +1003,164 @@ impl Machine {
                 // Using `push`, so no arithmetic.
                 match self.b.cmp(&self.e) {
                     Ordering::Less => {
-                        let e = self.e;
-                        let n = self.stack[e + 2].num().unwrap();
-                        self.stack.truncate(e + 3 + n);
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
                     }
                     Ordering::Greater => {
-                        let b = self.b;
-                        let n = self.stack[b].num().unwrap();
-                        self.stack.truncate(b + n + 8);
+                        let i = self.b.unwrap();
+                        let (noa, bs) = match self.frames[i] {
+                            Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
                     }
-                    Ordering::Equal => (),
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
                 }
-                self.stack.push(stack::Cell::E);
-                let e = self.stack.len();
-                self.stack.extend_from_slice(&[
-                    stack::Cell::Num(self.e),
-                    stack::Cell::Num(self.cp),
-                    stack::Cell::Num(n),
-                ]);
-                self.stack.extend((0..n).map(|i| {
-                    stack::Cell::Cell(Cell::Ref(Addr::Stack(e + 3 + i)))
-                }));
+                let e = Some(self.frames.len());
+                let es = self.stack.len();
+                self.stack
+                    .extend((es..).take(n).map(Addr::Stack).map(Cell::Ref));
+                self.frames.push(Frame::Environment {
+                    ce: self.e,
+                    cp: self.cp,
+                    n,
+                    es,
+                });
                 self.e = e;
                 self.p += 1;
             }
             Control::Deallocate => {
-                let e = self.e;
-                self.cp = self.stack[e + 1].num().unwrap();
-                self.e = self.stack[e].num().unwrap();
-                if self.b < e {
-                    // For low-level query, this is required.
-                    // TODO: Reset the stack and the heap at the end of `query`.
-                    self.stack.truncate(e);
-                    assert!(self.stack.pop().unwrap() == stack::Cell::E);
+                let i = self.e.unwrap();
+                let (ce, cp, es) = match self.frames[i] {
+                    Frame::Environment { ce, cp, es, .. } => (ce, cp, es),
+                    _ => unreachable!(),
+                };
+                if self.b < self.e {
+                    self.stack.truncate(es);
+                    self.frames.truncate(i);
                 }
+                self.cp = cp;
+                self.e = ce;
+                /* Delay
+                match self.b.cmp(&self.e) {
+                    Ordering::Less => {
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
+                    }
+                    Ordering::Greater => {
+                        let i = self.b.unwrap();
+                        let (noa, bs) = match self.frames[i] {
+                            Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
+                    }
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
+                }
+                self.tidy_trail();
+                // */
                 self.p += 1;
             }
             Control::Call(pi, n) => {
                 self.noa = pi.arity();
-                let e = self.e;
-                if self.b < e {
-                    *self.stack[e + 2].num_mut().unwrap() = n;
-                    self.stack.truncate(e + 3 + n);
+                if self.b < self.e {
+                    let i = self.e.unwrap();
+                    match &mut self.frames[i] {
+                        Frame::Environment { n: m, es, .. } => {
+                            *m = n;
+                            self.stack.truncate(*es + n)
+                        }
+                        _ => unreachable!(),
+                    }
                 }
                 self.cp = self.p + 1;
-                self.call(pi)
+                /*
+                match pr {
+                    Pr::Extrinsinc(p, noa) => {
+                        self.noa = noa;
+                        match p {
+                            p if p >= isize::MAX as usize => {
+                                let pi =
+                                    self.unknown.get(self.p).unwrap().clone();
+                                self.pi_code.get(pi).cloned().map(|pr| {
+                                    self.code[self.p] =
+                                        Instr::from(Control::Call(pr, n))
+                                });
+                                self.p = self.cp;
+                                self.call(pi)
+                            }
+                            p => self.p = p,
+                        }
+                    }
+                    Pr::Intrinsinc(f, noa) => {
+                        self.noa = noa;
+                        self.p = self.cp;
+                        f(self)
+                    }
+                }
+                // */
+                self.call(pi);
+                #[cfg(feature = "gc_memory")]
+                {
+                    self.gc(false);
+                }
+                // #[cfg(feature = "interrupt")]
+                // {
+                //     self.interrupt_handler();
+                // }
             }
             Control::Execute(pi) => {
                 self.noa = pi.arity();
-                self.call(pi)
+                /*
+                match pr {
+                    Pr::Extrinsinc(p, noa) => {
+                        self.noa = noa;
+                        match p {
+                            p if p >= isize::MAX as usize => {
+                                let pi =
+                                    self.unknown.get(self.p).unwrap().clone();
+                                self.pi_code.get(pi).cloned().map(|pr| {
+                                    self.code[self.p] =
+                                        Instr::from(Control::Execute(pr))
+                                });
+                                self.p = self.cp;
+                                self.call(pi)
+                            }
+                            p => self.p = p,
+                        }
+                    }
+                    Pr::Intrinsinc(f, noa) => {
+                        self.noa = noa;
+                        self.p = self.cp;
+                        f(self)
+                    }
+                }
+                // */
+                self.call(pi);
+                #[cfg(feature = "gc_memory")]
+                {
+                    self.gc(false);
+                }
+                // #[cfg(feature = "interrupt")]
+                // {
+                //     self.interrupt_handler();
+                // }
             }
             Control::Proceed => self.p = self.cp,
         }
@@ -706,93 +1173,152 @@ impl Machine {
                 // Using `push`, so no arithmetic.
                 match self.b.cmp(&self.e) {
                     Ordering::Less => {
-                        let e = self.e;
-                        let n = self.stack[e + 2].num().unwrap();
-                        self.stack.truncate(e + 3 + n);
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
                     }
                     Ordering::Greater => {
-                        let b = self.b;
-                        let n = self.stack[b].num().unwrap();
-                        self.stack.truncate(b + n + 8);
+                        let i = self.b.unwrap();
+                        let (noa, bs) = match self.frames[i] {
+                            Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
                     }
-                    Ordering::Equal => (),
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
                 }
-                self.stack.push(stack::Cell::B);
-                let b = self.stack.len();
-                self.stack.push(stack::Cell::Num(self.noa));
-                let n = self.noa;
-                self.stack.extend(
-                    self.registers[..n].iter().cloned().map(stack::Cell::Cell),
-                );
-                self.stack.extend_from_slice(&[
-                    stack::Cell::Num(self.e),
-                    stack::Cell::Num(self.cp),
-                    stack::Cell::Num(self.b),
-                    stack::Cell::Num(self.p + l),
-                    stack::Cell::Num(self.tr),
-                    stack::Cell::Num(self.h),
-                    stack::Cell::Num(self.b0),
-                ]);
+                let b = Some(self.frames.len());
+                let bs = self.stack.len();
+                let noa = self.noa;
+                self.stack.extend(self.registers[..noa].iter().cloned());
+                self.frames.push(Frame::ChoicePoint {
+                    noa,
+                    ce: self.e,
+                    cp: self.cp,
+                    b: self.b,
+                    bp: self.p + l,
+                    tr: self.tr,
+                    h: self.h,
+                    b0: self.b0,
+                    bs,
+                });
                 self.b = b;
                 self.hb = self.h;
                 self.p += 1;
             }
             Choice::RetryMeElse(l) => {
-                let b = self.b;
-                let n = self.stack[b].num().unwrap();
-                // This is required to allow nested Choice, especially in
-                // instructions for subsequences.
-                self.noa = n;
-                self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..][..n]);
-                    .iter_mut()
-                    .zip(self.stack[b + 1..][..n].iter())
-                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
-                self.e = self.stack[b + n + 1].num().unwrap();
-                self.cp = self.stack[b + n + 2].num().unwrap();
-                *self.stack[b + n + 4].num_mut().unwrap() = self.p + l;
-                let tr = self.stack[b + n + 5].num().unwrap();
+                let i = self.b.unwrap();
+                let (noa, ce, cp, b, tr, h, bs) = match &mut self.frames[i] {
+                    Frame::ChoicePoint {
+                        noa,
+                        ce,
+                        cp,
+                        b,
+                        bp,
+                        tr,
+                        h,
+                        bs,
+                        ..
+                    } => {
+                        *bp = self.p + l;
+                        (*noa, *ce, *cp, *b, *tr, *h, *bs)
+                    }
+                    _ => unreachable!(),
+                };
+                self.noa = noa;
+                self.registers[..noa]
+                    .clone_from_slice(&self.stack[bs..][..noa]);
+                self.e = ce;
+                self.cp = cp;
+                //
                 self.unwind_trail(tr, self.tr);
                 self.tr = tr;
                 self.trail.truncate(tr);
-                self.h = self.stack[b + n + 6].num().unwrap();
-                self.hb = self.h;
-                self.stack.truncate(b + n + 8);
+                self.h = h;
+                match b {
+                    None => self.hb = 0,
+                    Some(i) => {
+                        // From wamerratum.txt
+                        let hb = match self.frames[i] {
+                            Frame::ChoicePoint { h, .. } => h,
+                            _ => unreachable!(),
+                        };
+                        self.hb = hb
+                    }
+                }
+                self.stack.truncate(bs + noa);
+                self.frames.truncate(i + 1);
                 self.heap.truncate(self.h);
                 self.p += 1;
             }
             Choice::TrustMe => {
-                let b = self.b;
-                let n = self.stack[b].num().unwrap();
-                self.noa = n;
-                self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..][..n]);
-                    .iter_mut()
-                    .zip(self.stack[b + 1..][..n].iter())
-                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
-                self.e = self.stack[b + n + 1].num().unwrap();
-                self.cp = self.stack[b + n + 2].num().unwrap();
-                let tr = self.stack[b + n + 5].num().unwrap();
+                let i = self.b.unwrap();
+                let (noa, ce, cp, b, tr, h, bs) = match self.frames[i] {
+                    Frame::ChoicePoint {
+                        noa,
+                        ce,
+                        cp,
+                        b,
+                        tr,
+                        h,
+                        bs,
+                        ..
+                    } => (noa, ce, cp, b, tr, h, bs),
+                    _ => unreachable!(),
+                };
+                self.noa = noa;
+                self.registers[..noa]
+                    .clone_from_slice(&self.stack[bs..][..noa]);
+                self.e = ce;
+                self.cp = cp;
+                //
                 self.unwind_trail(tr, self.tr);
                 self.tr = tr;
                 self.trail.truncate(tr);
-                self.h = self.stack[b + n + 6].num().unwrap();
-                self.b = self.stack[b + n + 3].num().unwrap();
-                self.hb = self.h;
-                self.stack.truncate(b);
-                assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                self.h = h;
+                self.b = b;
+                match b {
+                    None => self.hb = 0,
+                    Some(i) => {
+                        // From wamerratum.txt
+                        let hb = match self.frames[i] {
+                            Frame::ChoicePoint { h, .. } => h,
+                            _ => unreachable!(),
+                        };
+                        self.hb = hb
+                    }
+                }
+                self.stack.truncate(bs);
+                self.frames.truncate(i);
                 match self.b.cmp(&self.e) {
                     Ordering::Less => {
-                        let e = self.e;
-                        let n = self.stack[e + 2].num().unwrap();
-                        self.stack.truncate(e + 3 + n);
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
                     }
                     Ordering::Greater => {
-                        let b = self.b;
-                        let n = self.stack[b].num().unwrap();
-                        self.stack.truncate(b + n + 8);
+                        let i = self.b.unwrap();
+                        let noa = match self.frames[i] {
+                            Frame::ChoicePoint { noa, .. } => noa,
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
                     }
-                    Ordering::Equal => (),
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
                 }
                 self.heap.truncate(self.h);
                 self.p += 1;
@@ -801,91 +1327,152 @@ impl Machine {
                 // Using `push`, so no arithmetic.
                 match self.b.cmp(&self.e) {
                     Ordering::Less => {
-                        let e = self.e;
-                        let n = self.stack[e + 2].num().unwrap();
-                        self.stack.truncate(e + 3 + n);
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
                     }
                     Ordering::Greater => {
-                        let b = self.b;
-                        let n = self.stack[b].num().unwrap();
-                        self.stack.truncate(b + n + 8);
+                        let i = self.b.unwrap();
+                        let (noa, bs) = match self.frames[i] {
+                            Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
                     }
-                    Ordering::Equal => (),
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
                 }
-                self.stack.push(stack::Cell::B);
-                let b = self.stack.len();
-                self.stack.push(stack::Cell::Num(self.noa));
-                let n = self.noa;
-                self.stack.extend(
-                    self.registers[..n].iter().cloned().map(stack::Cell::Cell),
-                );
-                self.stack.extend_from_slice(&[
-                    stack::Cell::Num(self.e),
-                    stack::Cell::Num(self.cp),
-                    stack::Cell::Num(self.b),
-                    stack::Cell::Num(self.p + 1),
-                    stack::Cell::Num(self.tr),
-                    stack::Cell::Num(self.h),
-                    stack::Cell::Num(self.b0),
-                ]);
+                let b = Some(self.frames.len());
+                let bs = self.stack.len();
+                let noa = self.noa;
+                self.stack.extend(self.registers[..noa].iter().cloned());
+                self.frames.push(Frame::ChoicePoint {
+                    noa,
+                    ce: self.e,
+                    cp: self.cp,
+                    b: self.b,
+                    bp: self.p + 1,
+                    tr: self.tr,
+                    h: self.h,
+                    b0: self.b0,
+                    bs,
+                });
                 self.b = b;
                 self.hb = self.h;
                 self.p += l;
             }
             Choice::Retry(l) => {
-                let b = self.b;
-                let n = self.stack[b].num().unwrap();
-                self.noa = n;
-                self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..][..n]);
-                    .iter_mut()
-                    .zip(self.stack[b + 1..][..n].iter())
-                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
-                self.e = self.stack[b + n + 1].num().unwrap();
-                self.cp = self.stack[b + n + 2].num().unwrap();
-                *self.stack[b + n + 4].num_mut().unwrap() = self.p + 1;
-                let tr = self.stack[b + n + 5].num().unwrap();
+                let i = self.b.unwrap();
+                let (noa, ce, cp, b, tr, h, bs) = match &mut self.frames[i] {
+                    Frame::ChoicePoint {
+                        noa,
+                        ce,
+                        cp,
+                        b,
+                        bp,
+                        tr,
+                        h,
+                        bs,
+                        ..
+                    } => {
+                        *bp = self.p + 1;
+                        (*noa, *ce, *cp, *b, *tr, *h, *bs)
+                    }
+                    _ => unreachable!(),
+                };
+                self.noa = noa;
+                self.registers[..noa]
+                    .clone_from_slice(&self.stack[bs..][..noa]);
+                self.e = ce;
+                self.cp = cp;
+                //
                 self.unwind_trail(tr, self.tr);
                 self.tr = tr;
                 self.trail.truncate(tr);
-                self.h = self.stack[b + n + 6].num().unwrap();
-                self.hb = self.h;
-                self.stack.truncate(b + n + 8);
+                self.h = h;
+                match b {
+                    None => self.hb = 0,
+                    Some(i) => {
+                        // From wamerratum.txt
+                        let hb = match self.frames[i] {
+                            Frame::ChoicePoint { h, .. } => h,
+                            _ => unreachable!(),
+                        };
+                        self.hb = hb
+                    }
+                }
+                self.stack.truncate(bs + noa);
+                self.frames.truncate(i + 1);
                 self.heap.truncate(self.h);
                 self.p += l;
             }
             Choice::Trust(l) => {
-                let b = self.b;
-                let n = self.stack[b].num().unwrap();
-                self.noa = n;
-                self.registers[..n]
-                    // .clone_from_slice(&self.stack[b + 1..][..n]);
-                    .iter_mut()
-                    .zip(self.stack[b + 1..][..n].iter())
-                    .for_each(|(r, s)| *r = s.cell().unwrap().clone());
-                self.e = self.stack[b + n + 1].num().unwrap();
-                self.cp = self.stack[b + n + 2].num().unwrap();
-                let tr = self.stack[b + n + 5].num().unwrap();
+                let i = self.b.unwrap();
+                let (noa, ce, cp, b, tr, h, bs) = match self.frames[i] {
+                    Frame::ChoicePoint {
+                        noa,
+                        ce,
+                        cp,
+                        b,
+                        tr,
+                        h,
+                        bs,
+                        ..
+                    } => (noa, ce, cp, b, tr, h, bs),
+                    _ => unreachable!(),
+                };
+                self.noa = noa;
+                self.registers[..noa]
+                    .clone_from_slice(&self.stack[bs..][..noa]);
+                self.e = ce;
+                self.cp = cp;
+                //
                 self.unwind_trail(tr, self.tr);
                 self.tr = tr;
                 self.trail.truncate(tr);
-                self.h = self.stack[b + n + 6].num().unwrap();
-                self.b = self.stack[b + n + 3].num().unwrap();
-                self.hb = self.h;
-                self.stack.truncate(b);
-                assert!(self.stack.pop().unwrap() == stack::Cell::B);
+                self.h = h;
+                self.b = b;
+                match b {
+                    None => self.hb = 0,
+                    Some(i) => {
+                        // From wamerratum.txt
+                        let hb = match self.frames[i] {
+                            Frame::ChoicePoint { h, .. } => h,
+                            _ => unreachable!(),
+                        };
+                        self.hb = hb
+                    }
+                }
+                self.stack.truncate(bs);
+                self.frames.truncate(i);
                 match self.b.cmp(&self.e) {
                     Ordering::Less => {
-                        let e = self.e;
-                        let n = self.stack[e + 2].num().unwrap();
-                        self.stack.truncate(e + 3 + n);
+                        let i = self.e.unwrap();
+                        let (n, es) = match self.frames[i] {
+                            Frame::Environment { n, es, .. } => (n, es),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(es + n);
+                        self.frames.truncate(i + 1);
                     }
                     Ordering::Greater => {
-                        let b = self.b;
-                        let n = self.stack[b].num().unwrap();
-                        self.stack.truncate(b + n + 8);
+                        let i = self.b.unwrap();
+                        let (noa, bs) = match self.frames[i] {
+                            Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                            _ => unreachable!(),
+                        };
+                        self.stack.truncate(bs + noa);
+                        self.frames.truncate(i + 1);
                     }
-                    Ordering::Equal => (),
+                    Ordering::Equal => {
+                        assert!(self.b.is_none() && self.e.is_none())
+                    }
                 }
                 self.heap.truncate(self.h);
                 self.p += l;
@@ -943,37 +1530,60 @@ impl Machine {
             Cut::Neck => {
                 if self.b > self.b0 {
                     self.b = self.b0;
-                    // From wamerratum.txt
-                    // let n = self.stack[b].num().unwrap();
-                    // self.hb = self.stack[b + n + 6].num().unwrap();
-
+                    match self.b {
+                        None => self.hb = 0,
+                        Some(i) => {
+                            // From wamerratum.txt
+                            let hb = match self.frames[i] {
+                                Frame::ChoicePoint { h, .. } => h,
+                                _ => unreachable!(),
+                            };
+                            self.hb = hb
+                        }
+                    }
                     match self.b.cmp(&self.e) {
                         Ordering::Less => {
-                            let e = self.e;
-                            let n = self.stack[e + 2].num().unwrap();
-                            self.stack.truncate(e + 3 + n);
+                            let i = self.e.unwrap();
+                            let (n, es) = match self.frames[i] {
+                                Frame::Environment { n, es, .. } => (n, es),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(es + n);
+                            self.frames.truncate(i + 1);
                         }
                         Ordering::Greater => {
-                            let b = self.b;
-                            let n = self.stack[b].num().unwrap();
-                            self.stack.truncate(b + n + 8);
+                            let i = self.b.unwrap();
+                            let (noa, bs) = match self.frames[i] {
+                                Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(bs + noa);
+                            self.frames.truncate(i + 1);
                         }
-                        Ordering::Equal => (),
+                        Ordering::Equal => {
+                            assert!(self.b.is_none() && self.e.is_none())
+                        }
                     }
                     self.tidy_trail();
                 }
             }
             Cut::Get(v) => {
-                let b0 = self.b0;
+                let b0 = match self.b0 {
+                    Some(b0) => b0 as isize,
+                    None => -1,
+                };
                 let number = Number::from(b0);
                 let constant = Constant::Number(Num::from(number));
                 let cell = Cell::Con(constant);
                 match v {
                     Rg::X(n) => self.registers[n] = cell,
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        *self.stack[idx].cell_mut().unwrap() = cell;
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        self.stack[n] = cell
                     }
                 }
             }
@@ -981,14 +1591,17 @@ impl Machine {
                 let cell = match v {
                     Rg::X(n) => &self.registers[n],
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        self.stack[idx].cell().unwrap()
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        &self.stack[n]
                     }
                 };
                 let b0 = match cell {
                     Cell::Con(Constant::Number(n)) => match &**n {
-                        Number::Int(n) => n.to_usize().unwrap(),
+                        Number::Int(n) => n.to_usize(),
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
@@ -999,36 +1612,56 @@ impl Machine {
                 let cell = match v {
                     Rg::X(n) => &self.registers[n],
                     Rg::Y(n) => {
-                        let e = self.e;
-                        let idx = e + 3 + n;
-                        self.stack[idx].cell().unwrap()
+                        let i = self.e.unwrap();
+                        let n = match self.frames[i] {
+                            Frame::Environment { es, .. } => es + n,
+                            _ => unreachable!(),
+                        };
+                        &self.stack[n]
                     }
                 };
                 let b0 = match cell {
                     Cell::Con(Constant::Number(n)) => match &**n {
-                        Number::Int(n) => n.to_usize().unwrap(),
+                        Number::Int(n) => n.to_usize(),
                         _ => unreachable!(),
                     },
                     _ => unreachable!(),
                 };
                 if self.b > b0 {
                     self.b = b0;
-                    // From wamerratum.txt
-                    // let n = self.stack[b].num().unwrap();
-                    // self.hb = self.stack[b + n + 6].num().unwrap();
-
+                    match self.b {
+                        None => self.hb = 0,
+                        Some(i) => {
+                            // From wamerratum.txt
+                            let hb = match self.frames[i] {
+                                Frame::ChoicePoint { h, .. } => h,
+                                _ => unreachable!(),
+                            };
+                            self.hb = hb
+                        }
+                    }
                     match self.b.cmp(&self.e) {
                         Ordering::Less => {
-                            let e = self.e;
-                            let n = self.stack[e + 2].num().unwrap();
-                            self.stack.truncate(e + 3 + n);
+                            let i = self.e.unwrap();
+                            let (n, es) = match self.frames[i] {
+                                Frame::Environment { n, es, .. } => (n, es),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(es + n);
+                            self.frames.truncate(i + 1);
                         }
                         Ordering::Greater => {
-                            let b = self.b;
-                            let n = self.stack[b].num().unwrap();
-                            self.stack.truncate(b + n + 8);
+                            let i = self.b.unwrap();
+                            let (noa, bs) = match self.frames[i] {
+                                Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(bs + noa);
+                            self.frames.truncate(i + 1);
                         }
-                        Ordering::Equal => (),
+                        Ordering::Equal => {
+                            assert!(self.b.is_none() && self.e.is_none())
+                        }
                     }
                     self.tidy_trail();
                 }

@@ -1350,6 +1350,10 @@ fn head_instr<'term>(
                         match term {
                             Term::Variable(..) | Term::Atomic(..) => (),
                             term @ Term::Compound(.., args) => {
+                                // Doesn't make sense, work.
+                                // if tis.contains_key(&term) {
+                                //     continue
+                                // }
                                 pdl.extend(args.iter().rev());
                                 terms.push(term)
                             }

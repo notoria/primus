@@ -1,8 +1,7 @@
-#![feature(once_cell)]
 pub extern crate prolog_number as number;
 pub extern crate prolog_stream as stream;
 
-pub use number::{Integer, Number, Float, Rational};
+pub use number::{Float, Integer, Number, Rational};
 pub use stream::Stream;
 
 pub mod lexer;

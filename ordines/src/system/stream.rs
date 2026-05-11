@@ -11,7 +11,7 @@ use crate::machine::{Addr, Cell, Machine, Pi};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
@@ -707,6 +707,147 @@ impl Machine {
         }
     }
 
+    pub(super) fn peek_byte(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("peek_byte"), 2));
+        let a0 = self.deref(Addr::Reg(0));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Binary);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
+        };
+        let eos = stream.end_of_stream();
+        let pos = stream.position();
+        match eos {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    let num = Num::from(Number::from(-1));
+                    let constant = Constant::Number(num);
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.set_position(0);
+                }
+            },
+        }
+        match stream.peek_byte() {
+            Some(Ok(b)) => {
+                let b: usize = b.try_into().unwrap();
+                let num = Num::from(Number::from(b));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            Some(Err(e)) => panic!("peek_byte: {:?}", e),
+            None => {
+                // match (eos, stream.kind()) {
+                //     (EndOfStream::Not, stream::Kind::Stdin) => {
+                //         stream.set_end_of_stream(EndOfStream::At);
+                //     }
+                //     _ => (),
+                // }
+                let num = Num::from(Number::from(-1));
+                let constant = Constant::Number(num);
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+        }
+        match (eos, pos) {
+            (EndOfStream::Past, Some(pos)) => {
+                // FIXME: Handle the `Err`or.
+                let _ = stream.set_position(pos);
+            }
+            _ => (),
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn peek_char(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("peek_char"), 2));
+        let a0 = self.deref(Addr::Reg(0));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
+        };
+        let eos = stream.end_of_stream();
+        let pos = stream.position();
+        match eos {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    let constant = Constant::Atom(Atom::from("end_of_file"));
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.set_position(0);
+                }
+            },
+        }
+        match stream.peek_char() {
+            Some(Ok(c)) => {
+                let constant = Constant::Atom(Atom::from(String::from(c)));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+            Some(Err(e)) => panic!("peek_char: {:?}", e),
+            None => {
+                // match (eos, stream.kind()) {
+                //     (EndOfStream::Not, stream::Kind::Stdin) => {
+                //         stream.set_end_of_stream(EndOfStream::At);
+                //     }
+                //     _ => (),
+                // }
+                let constant = Constant::Atom(Atom::from("end_of_file"));
+                self.registers[2] = Cell::Con(constant);
+                self.unify(Addr::Reg(1), Addr::Reg(2));
+            }
+        }
+        match (eos, pos) {
+            (EndOfStream::Past, Some(pos)) => {
+                // FIXME: Handle the `Err`or.
+                let _ = stream.set_position(pos);
+            }
+            _ => (),
+        }
+
+        Ok(())
+    }
+
     pub(super) fn get_byte(&mut self) -> Result<(), Cell> {
         let pi = Pi::from((Atom::from("get_byte"), 2));
         let a0 = self.deref(Addr::Reg(0));
@@ -770,7 +911,129 @@ impl Machine {
         Ok(())
     }
 
+    pub(super) fn get_bytes(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("$get_bytes"), 4));
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let a2 = self.deref(Addr::Reg(2)); // Cs0
+        let a3 = self.deref(Addr::Reg(3)); // Cs
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Binary);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
+        };
+        let max = match self.store(a1) {
+            Cell::Ref(_) => None,
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => {
+                    let _ = n.signum().to_usize().unwrap();
+                    n.to_usize()
+                }
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        if let Some(0) = max {
+            self.unify(a2, a3);
+            return Ok(());
+        }
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                let _ = stream.next_byte();
+                stream.set_end_of_stream(EndOfStream::Past);
+                self.unify(a2, a3);
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    self.unify(a2, a3);
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let mut bytes = Vec::new();
+        if let Some(max) = max {
+            let mut len = 0;
+            while len < max {
+                match stream.next_byte() {
+                    Some(Ok(b)) => bytes.push(b),
+                    Some(Err(e)) => panic!("get_bytes: {:?}", e),
+                    None => {
+                        stream.set_end_of_stream(EndOfStream::Past);
+                        break;
+                    }
+                }
+                len += 1;
+            }
+            // let len = (&mut stream).take(max as _).read_to_end(&mut bytes).unwrap();
+            if len >= max {
+                stream.update_end_of_stream();
+            }
+            // else {
+            //     stream.set_end_of_stream(EndOfStream::Past);
+            // }
+        } else {
+            stream.read_to_end(&mut bytes).unwrap();
+            stream.set_end_of_stream(EndOfStream::Past);
+            /*
+            loop {
+                match stream.next_byte() {
+                    Some(Ok(b)) => bytes.push(b),
+                    Some(Err(e)) => panic!("get_bytes: {:?}", e),
+                    None => {
+                        stream.set_end_of_stream(EndOfStream::Past);
+                        break;
+                    }
+                }
+            }
+            // */
+        }
+        let mut list = match self.store(a3) {
+            Cell::Ref(Addr::Stack(_)) if !bytes.is_empty() => {
+                let h = self.h;
+                let a = Addr::Heap(h);
+                let cell = Cell::Ref(a);
+                self.heap.push(cell.clone());
+                self.h += 1;
+                self.bind(a3, a);
+                cell
+            }
+            Cell::Fn(_) => unreachable!(),
+            cell => cell.clone(),
+        };
+        for b in bytes.into_iter().rev() {
+            let h = self.h;
+            let num = Num::from(Number::from(b));
+            let constant = Constant::Number(num);
+            self.heap.push(Cell::Con(constant));
+            self.heap.push(list);
+            self.h += 2;
+
+            list = Cell::Lis(h);
+        }
+
+        self.registers[4] = list;
+        self.unify(a2, Addr::Reg(4));
+
+        Ok(())
+    }
+
     pub(super) fn get_char(&mut self) -> Result<(), Cell> {
+        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+        use std::io::IsTerminal;
+
         let pi = Pi::from((Atom::from("get_char"), 2));
         let a0 = self.deref(Addr::Reg(0));
         let (mut stream, _) = {
@@ -823,7 +1086,7 @@ impl Machine {
                     stream::raw::Stream::Stdin { inner, .. } => inner,
                     _ => unreachable!(),
                 };
-                if inner.buffer().is_empty() {
+                if inner.buffer().is_empty() && inner.get_ref().is_terminal() {
                     if terminal::enable_raw_mode().is_ok() {
                         let key;
                         loop {
@@ -900,6 +1163,120 @@ impl Machine {
                 self.unify(Addr::Reg(1), Addr::Reg(2));
             }
         }
+
+        Ok(())
+    }
+
+    pub(super) fn get_chars(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("$get_chars"), 4));
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let a2 = self.deref(Addr::Reg(2)); // Cs0
+        let a3 = self.deref(Addr::Reg(3)); // Cs
+        let (mut stream, _) = {
+            let mode = Some(Mode::Read);
+            let ty = Some(stream::Type::Text);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi.clone())?
+        };
+        let max = match self.store(a1) {
+            Cell::Ref(_) => None,
+            Cell::Con(Constant::Number(n)) => match &**n {
+                Number::Int(n) => {
+                    let _ = n.signum().to_usize().unwrap();
+                    n.to_usize()
+                }
+                _ => unreachable!(),
+            },
+            _ => unreachable!(),
+        };
+        if let Some(0) = max {
+            self.unify(a2, a3);
+            return Ok(());
+        }
+        match stream.end_of_stream() {
+            EndOfStream::Not => (),
+            EndOfStream::At => {
+                let _ = stream.next_char();
+                stream.set_end_of_stream(EndOfStream::Past);
+                self.unify(a2, a3);
+                return Ok(());
+            }
+            EndOfStream::Past => match stream.eof_action() {
+                EofAction::Error => {
+                    let operation = Constant::Atom(Atom::from("input"));
+                    let ty = Constant::Atom(Atom::from("past_end_of_stream"));
+                    let term = self.store(a0).clone();
+                    return Err(self.permission_error(operation, ty, term, pi));
+                }
+                EofAction::EofCode => {
+                    self.unify(a2, a3);
+                    return Ok(());
+                }
+                EofAction::Reset => {
+                    // FIXME: Handle the `Err`or.
+                    let _ = stream.reset();
+                }
+            },
+        }
+        let mut string = String::new();
+        if let Some(max) = max {
+            let mut len = 0;
+            while len < max {
+                match stream.next_char() {
+                    Some(Ok(c)) => string.push(c),
+                    Some(Err(e)) => panic!("get_chars: {:?}", e),
+                    None => {
+                        stream.set_end_of_stream(EndOfStream::Past);
+                        break;
+                    }
+                }
+                len += 1;
+            }
+            if len >= max {
+                stream.update_end_of_stream();
+            }
+        } else {
+            stream.read_to_string(&mut string).unwrap();
+            stream.set_end_of_stream(EndOfStream::Past);
+            /*
+            loop {
+                match stream.next_char() {
+                    Some(Ok(c)) => s.push(c),
+                    Some(Err(e)) => panic!("get_chars: {:?}", e),
+                    None => {
+                        stream.set_end_of_stream(EndOfStream::Past);
+                        break;
+                    }
+                }
+            }
+            // */
+        }
+        let mut list = match self.store(a3) {
+            Cell::Ref(Addr::Stack(_)) if !string.is_empty() => {
+                let h = self.h;
+                let a = Addr::Heap(h);
+                let cell = Cell::Ref(a);
+                self.heap.push(cell.clone());
+                self.h += 1;
+                self.bind(a3, a);
+                cell
+            }
+            Cell::Fn(_) => unreachable!(),
+            cell => cell.clone(),
+        };
+        for c in string.chars().rev() {
+            let h = self.h;
+            let constant = Constant::Atom(Atom::from(String::from(c)));
+            self.heap.push(Cell::Con(constant));
+            self.heap.push(list);
+            self.h += 2;
+
+            list = Cell::Lis(h);
+        }
+
+        self.registers[4] = list;
+        self.unify(a2, Addr::Reg(4));
 
         Ok(())
     }
@@ -1118,6 +1495,49 @@ impl Machine {
         Ok(())
     }
 
+    pub(super) fn put_bytes(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("$put_bytes"), 2));
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = Some(stream::Type::Binary);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let bytes = {
+            let mut bytes = Vec::new();
+            let mut a = a1;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Number(n)) => match &**n {
+                                Number::Int(n) => {
+                                    bytes.push(n.to_u8().unwrap())
+                                }
+                                _ => unreachable!(),
+                            },
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            bytes
+        };
+        // TODO: Handle error.
+        let _ = stream.write_all(&bytes[..]);
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
+        Ok(())
+    }
+
     pub(super) fn put_char(&mut self) -> Result<(), Cell> {
         let pi = Pi::from((Atom::from("put_char"), 2));
         let a0 = self.deref(Addr::Reg(0));
@@ -1137,6 +1557,48 @@ impl Machine {
         };
         // TODO: Handle error.
         let _ = stream.write_all(atom.as_bytes());
+        if stream.end_of_stream() != EndOfStream::At {
+            stream.update_end_of_stream();
+        }
+
+        Ok(())
+    }
+
+    pub(super) fn put_chars(&mut self) -> Result<(), Cell> {
+        let pi = Pi::from((Atom::from("$put_chars"), 2));
+        let a0 = self.deref(Addr::Reg(0));
+        let a1 = self.deref(Addr::Reg(1));
+        let (mut stream, _) = {
+            let mode = Some(Mode::Write);
+            let ty = Some(stream::Type::Text);
+            let alias = true;
+            self.stream_get(a0, mode, ty, alias, pi)?
+        };
+        let s = {
+            let mut s = String::new();
+            let mut a = a1;
+            loop {
+                match *self.store(a) {
+                    Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                    Cell::Lis(v) => {
+                        let addr = self.deref(Addr::Heap(v));
+                        match self.store(addr) {
+                            Cell::Con(Constant::Atom(s0))
+                                if s0.chars().count() == 1 =>
+                            {
+                                s.push_str(s0)
+                            }
+                            _ => unreachable!(),
+                        }
+                        a = self.deref(Addr::Heap(v + 1))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            s
+        };
+        // TODO: Handle error.
+        let _ = stream.write_all(s.as_bytes());
         if stream.end_of_stream() != EndOfStream::At {
             stream.update_end_of_stream();
         }

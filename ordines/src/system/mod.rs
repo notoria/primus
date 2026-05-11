@@ -8,6 +8,7 @@ mod term;
 
 use crate::instructions::Instr;
 use crate::machine::{Addr, Cell, Machine, Pi};
+use crate::stack::Frame;
 
 use std::cmp::Ordering;
 use std::mem;
@@ -113,9 +114,80 @@ impl Machine {
         }
     }
 
+    #[cfg(feature = "memory")]
+    pub(crate) fn control_memory(&mut self, instr: Instr) -> Instr {
+        use crate::instructions::{Choice, Control, Set, Unify};
+        use std::cmp;
+
+        // It is at least half full and at most a quart full.
+        let reserve = self.registers.len();
+        let oom = match instr {
+            Instr::Set(Set::Void(n)) | Instr::Unify(Unify::Void(n)) => {
+                let reserve = reserve + cmp::max(n, reserve);
+                self.heap.try_reserve(reserve).is_err()
+            }
+            Instr::Put(_) | Instr::Get(_) | Instr::Set(_) | Instr::Unify(_) => {
+                self.heap.try_reserve(2 * reserve).is_err()
+            }
+            Instr::Control(Control::Allocate(n)) => {
+                self.frames.try_reserve(reserve).is_err() || {
+                    let reserve = reserve + cmp::max(n, reserve);
+                    self.stack.try_reserve(reserve).is_err()
+                }
+            }
+            Instr::Choice(Choice::TryMeElse(_) | Choice::Try(_)) => {
+                self.frames.try_reserve(reserve).is_err()
+                    || self.stack.try_reserve(2 * reserve).is_err()
+            }
+            _ => false,
+        };
+        if oom && self.ball.is_empty() {
+            let pi = match self.code_pi(self.p) {
+                Some(pi) => pi,
+                None => Pi::from((Atom::from("call"), 1)),
+            };
+            let cell = self.memory_error(false, pi);
+            self.registers[0] = cell;
+            Instr::from(Control::Execute(Pi::from((Atom::from("throw"), 1))))
+        } else {
+            instr
+        }
+    }
+
     pub(crate) fn call(&mut self, mut pi: Pi) {
+        {
+            let reserve = self.registers.len().pow(2);
+            {
+                let len = self.heap.len();
+                let cap = self.heap.capacity();
+                if cap > reserve && 4 * len < cap {
+                    self.heap.shrink_to(4 * len);
+                }
+            }
+            {
+                let len = self.frames.len();
+                let cap = self.frames.capacity();
+                if cap > reserve && 2 * len < cap {
+                    self.frames.shrink_to(2 * len);
+                }
+            }
+            {
+                let len = self.stack.len();
+                let cap = self.stack.capacity();
+                if cap > reserve && 2 * len < cap {
+                    self.stack.shrink_to(2 * len);
+                }
+            }
+            {
+                let len = self.trail.len();
+                let cap = self.trail.capacity();
+                if cap > reserve && 2 * len < cap {
+                    self.trail.shrink_to(2 * len);
+                }
+            }
+        }
         #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
-        if self.interrupt.load(AtomicOrdering::SeqCst) {
+        if self.interrupt.load(AtomicOrdering::SeqCst) && self.ball.is_empty() {
             let cell = self.interruption_error(pi);
             self.registers[0] = cell;
             pi = Pi::from((Atom::from("throw"), 1));
@@ -126,6 +198,55 @@ impl Machine {
         // Or it is the correct continuation like `true/0`.
         // Proceed
         self.p = self.cp;
+        /*
+        match self.predicate_address(&pi) {
+            Some(Pr::Extrinsic(p, noa)) => {
+                self.noa;
+                self.p = p
+            }
+            Some(Pr::Intrinsic(f, noa)) => {
+                self.noa;
+                self.p = self.cp;
+                f(self)
+            }
+            None => {
+                let throw = Pi::from((Atom::from("throw"), 1));
+                match self.predicate_address(&throw) {
+                    Some(_p) => {
+                        let category = Constant::Atom(Atom::from("procedure"));
+                        let culprit;
+                        let c0 = Cell::Con(Constant::Atom(Atom::from(s)));
+                        let num = Num::from(Number::from(arity));
+                        let c1 = Cell::Con(Constant::Number(num));
+                        let fn0 = Cell::Fn(Pi::from((Atom::from("/"), 2)));
+
+                        let h = self.h;
+                        culprit = Cell::Str(h + 1);
+                        // PutStructure
+                        self.heap.push(culprit.clone()); // (/)/2
+                        self.heap.push(fn0);
+                        self.h += 2;
+                        // PutConstant
+                        self.heap.push(c0);
+                        self.heap.push(c1);
+                        self.h += 2;
+
+                        pi = match self.code_pi(p) {
+                            Some(pi) => pi,
+                            None => Pi::from((Atom::from("call"), 1)),
+                        };
+                        let cell = self.existence_error(category, culprit, pi);
+                        self.registers[0] = cell;
+
+                        pi = throw;
+                        self.noa = pi.arity();
+                        self.p = _p;
+                    }
+                    None => panic!("throw/1 isn't defined. Found: {:?}", pi),
+                }
+            }
+        }
+        // */
         loop {
             self.noa = pi.arity();
             match (&**pi.name(), pi.arity()) {
@@ -134,6 +255,49 @@ impl Machine {
                     eprintln!("size of `Cell`: {}", mem::size_of::<Cell>());
                     eprintln!("size of `Instr`: {}", mem::size_of::<Instr>());
                     eprintln!("size of `Pi`: {}", mem::size_of::<Pi>());
+                    /*
+                    eprintln!(
+                        "size of `Pr`: {}",
+                        mem::size_of::<crate::instructions::Pr>()
+                    );
+                    eprintln!(
+                        "size of ``: {}",
+                        mem::size_of::<(usize, crate::instructions::Pr, usize)>(
+                        )
+                    );
+                    // */
+                    eprintln!(
+                        "size of `Put`: {}",
+                        mem::size_of::<crate::instructions::Put>()
+                    );
+                    eprintln!(
+                        "size of `Get`: {}",
+                        mem::size_of::<crate::instructions::Get>()
+                    );
+                    eprintln!(
+                        "size of `Set`: {}",
+                        mem::size_of::<crate::instructions::Set>()
+                    );
+                    eprintln!(
+                        "size of `Unify`: {}",
+                        mem::size_of::<crate::instructions::Unify>()
+                    );
+                    eprintln!(
+                        "size of `Control`: {}",
+                        mem::size_of::<crate::instructions::Control>()
+                    );
+                    eprintln!(
+                        "size of `Choice`: {}",
+                        mem::size_of::<crate::instructions::Choice>()
+                    );
+                    eprintln!(
+                        "size of `Indexing`: {}",
+                        mem::size_of::<crate::instructions::Indexing>()
+                    );
+                    eprintln!(
+                        "size of `Cut`: {}",
+                        mem::size_of::<crate::instructions::Cut>()
+                    );
                 }
                 ("$mem", 0) => {
                     eprintln!("registers: {:?}", self.registers,);
@@ -145,7 +309,15 @@ impl Machine {
                         self.heap
                     );
                     eprintln!(
-                        "stack: {} {} {} {} {:?}",
+                        "frames: {:?} {:?} {} {} {:?}",
+                        self.b,
+                        self.e,
+                        self.frames.len(),
+                        self.frames.capacity(),
+                        self.frames
+                    );
+                    eprintln!(
+                        "stack: {:?} {:?} {} {} {:?}",
                         self.b,
                         self.e,
                         self.stack.len(),
@@ -161,18 +333,32 @@ impl Machine {
                     );
                     self.registers = self.registers.clone();
                     self.heap = self.heap.clone();
+                    self.frames = self.frames.clone();
                     self.stack = self.stack.clone();
                     self.trail = self.trail.clone();
-                    // self.heap.shrink_to_fit();
-                    // self.stack.shrink_to_fit();
-                    // self.trail.shrink_to_fit();
+
+                    eprintln!(
+                        "istorage: {} {} {:?}",
+                        self.istorage.len(),
+                        self.istorage.capacity(),
+                        self.istorage
+                    );
+                    eprintln!(
+                        "ball: {} {} {:?}",
+                        self.ball.len(),
+                        self.ball.capacity(),
+                        self.ball
+                    );
                 }
+                ("$machine", 0) => eprintln!("{:#?}", self),
                 // TODO: Move this.
                 ("$b", 1) => {
-                    // Setting B to 0 could be an error.
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let b = self.b;
+                        let b = match self.b {
+                            Some(b) => b as isize,
+                            None => -1,
+                        };
                         let num = Num::from(Number::from(b));
                         let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
@@ -181,31 +367,56 @@ impl Machine {
                     } else {
                         let b = match self.store(a0) {
                             Cell::Con(Constant::Number(n)) => match &**n {
-                                Number::Int(n) => n.to_usize().unwrap(),
+                                Number::Int(n) => n.to_usize(),
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
                         };
                         self.b = b;
+                        match self.b {
+                            None => self.hb = 0,
+                            Some(i) => {
+                                // From wamerratum.txt
+                                let hb = match self.frames[i] {
+                                    Frame::ChoicePoint { h, .. } => h,
+                                    _ => unreachable!(),
+                                };
+                                self.hb = hb
+                            }
+                        }
                         match self.b.cmp(&self.e) {
                             Ordering::Less => {
-                                let e = self.e;
-                                let n = self.stack[e + 2].num().unwrap();
-                                self.stack.truncate(e + 3 + n);
+                                let i = self.e.unwrap();
+                                let (n, es) = match self.frames[i] {
+                                    Frame::Environment { n, es, .. } => (n, es),
+                                    _ => unreachable!(),
+                                };
+                                self.stack.truncate(es + n);
+                                self.frames.truncate(i + 1);
                             }
                             Ordering::Greater => {
-                                let b = self.b;
-                                let n = self.stack[b].num().unwrap();
-                                self.stack.truncate(b + n + 8);
+                                let i = self.b.unwrap();
+                                let (noa, bs) = match self.frames[i] {
+                                    Frame::ChoicePoint { noa, bs, .. } => {
+                                        (noa, bs)
+                                    }
+                                    _ => unreachable!(),
+                                };
+                                self.stack.truncate(bs + noa);
+                                self.frames.truncate(i + 1);
                             }
                             Ordering::Equal => (),
                         }
+                        self.tidy_trail()
                     }
                 }
                 ("$b0", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let b0 = self.b0;
+                        let b0 = match self.b0 {
+                            Some(b0) => b0 as isize,
+                            None => -1,
+                        };
                         let num = Num::from(Number::from(b0));
                         let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
@@ -214,7 +425,7 @@ impl Machine {
                     } else {
                         let b0 = match self.store(a0) {
                             Cell::Con(Constant::Number(n)) => match &**n {
-                                Number::Int(n) => n.to_usize().unwrap(),
+                                Number::Int(n) => n.to_usize(),
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
@@ -226,6 +437,22 @@ impl Machine {
                 ("fail" | "false", 0) => self.fail = true,
                 ("call" | "$exec", arity) if arity > 0 => {
                     log::trace!("{:?}: {:?}", pi, &self.registers[..arity]);
+                    pi = match self.meta_call(pi) {
+                        Ok(pi) => pi,
+                        Err(cell) => {
+                            self.registers[0] = cell;
+                            Pi::from((Atom::from("throw"), 1))
+                        }
+                    };
+                    let arity = pi.arity();
+                    log::trace!("{:?}: {:?}", pi, &self.registers[..arity]);
+                    continue;
+                }
+                ("call_copy", arity) if arity > 0 => {
+                    let cell = self.copy_term(false, Addr::Reg(0));
+                    self.registers[0] = cell;
+                    log::trace!("{:?}: {:?}", pi, &self.registers[..arity]);
+                    pi = Pi::from((Atom::from("call"), arity));
                     pi = match self.meta_call(pi) {
                         Ok(pi) => pi,
                         Err(cell) => {
@@ -330,6 +557,31 @@ impl Machine {
                     self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 // Term comparison.
+                // ("dif", 2) => {
+                //     let a0 = self.deref(Addr::Reg(0));
+                //     let a1 = self.deref(Addr::Reg(1));
+                //     match self.term_lcmp(a0, a1) {
+                //         (Some(equal), _) => self.fail = equal,
+                //         (None, _) => {
+                //             let tr = self.tr;
+                //             let b = self.b;
+                //             let bs = b;
+                //             self.frames.push(Frame::ChoicePoint { });
+                //             self.unify(a0, a1);
+                //             self.b = b;
+                //             if !self.fail {
+                //                 let cell = self.instantiation_error(pi);
+                //                 self.registers[0] = cell;
+                //                 pi = Pi::from((Atom::from("throw"), 1));
+                //                 continue;
+                //             }
+                //             self.unwind_trail(tr, self.tr);
+                //             self.trail.truncate(tr);
+                //             self.tr = tr;
+                //             self.fail = false;
+                //         }
+                //     };
+                // }
                 ("@<", 2) => {
                     match self.term_lcmp(Addr::Reg(0), Addr::Reg(1)) {
                         (_, Some(ordering)) => {
@@ -469,6 +721,96 @@ impl Machine {
                             break;
                         }
                     }
+                }
+                ("term_variant", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    self.fail = !self.term_variant(a0, a1)
+                }
+                ("$terms_sorted", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let (rev, dedup) = match *self.store(a0) {
+                        Cell::Con(Constant::Atom(ref s)) => {
+                            // match &**s {
+                            //     "@<" | "@=<" | "@>=" | "@>" => (),
+                            //     _ => unreachable!(),
+                            // }
+                            // (!s.contains('<'), !s.contains('='))
+                            match &**s {
+                                "@<" => (false, true),
+                                "@=<" => (false, false),
+                                "@>=" => (true, false),
+                                "@>" => (true, true),
+                                _ => unreachable!(),
+                            }
+                        }
+                        _ => unreachable!(),
+                    };
+                    let mut addrs = {
+                        let mut a = a1;
+                        let mut addrs = Vec::new();
+                        loop {
+                            match *self.store(a) {
+                                Cell::Con(Constant::Atom(ref s))
+                                    if &**s == "[]" =>
+                                {
+                                    break
+                                }
+                                Cell::Lis(v) => {
+                                    addrs.push(self.deref(Addr::Heap(v)));
+                                    a = self.deref(Addr::Heap(v + 1))
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        addrs
+                    };
+                    addrs.sort_unstable_by(|&a0: &_, &a1: &_| {
+                        self.term_cmp(a0, a1).then(a0.cmp(&a1))
+                    });
+                    if dedup {
+                        addrs.dedup_by(|&mut a0, &mut a1| {
+                            self.term_cmp(a0, a1) == Ordering::Equal
+                        })
+                    }
+                    if rev {
+                        addrs.reverse();
+                    }
+                    let reserve = self.registers.len() + 2 * addrs.len();
+                    if self.heap.try_reserve(reserve).is_err() {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                    for addr in addrs.into_iter().rev() {
+                        let cell = self.store(addr).clone();
+                        let h = self.h;
+                        self.heap.push(cell);
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+                    self.registers[3] = list;
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                ("$terms_uniques", 2) => {
+                    let addrs = self.terms_uniques(Addr::Reg(0));
+                    let mut list = Cell::Con(Constant::Atom(Atom::from("[]")));
+                    for a in addrs.into_iter().rev() {
+                        let h = self.h;
+                        let cell = self.store(a).clone();
+                        self.heap.push(cell);
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+                    self.registers[2] = list;
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
                 }
                 // Types.
                 ("$atom", 1) => {
@@ -1342,6 +1684,37 @@ impl Machine {
                     }
                 }
                 // Numeric.
+                ("$number_cmp", 5) => {
+                    let a1 = self.deref(Addr::Reg(1));
+                    let a2 = self.deref(Addr::Reg(2));
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    let n2 = match self.store(a2) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    let ordering = Number::compare(n1, n2).unwrap();
+                    let (atom, min, max) = match ordering {
+                        Ordering::Less => (Atom::from("<"), a1, a2),
+                        Ordering::Equal => (Atom::from("="), a1, a2), // Stable.
+                        Ordering::Greater => (Atom::from(">"), a2, a1),
+                    };
+                    let constant = Constant::Atom(atom);
+                    let data = [
+                        (Addr::Reg(0), Cell::Con(constant)),
+                        (Addr::Reg(3), self.store(min).clone()),
+                        (Addr::Reg(4), self.store(max).clone()),
+                    ];
+                    for (addr, cell) in data {
+                        self.registers[5] = cell;
+                        self.unify(addr, Addr::Reg(5));
+                        if self.fail {
+                            break;
+                        }
+                    }
+                }
                 ("$number_add", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
@@ -1441,6 +1814,54 @@ impl Machine {
                     self.registers[3] = Cell::Con(constant);
                     self.unify(Addr::Reg(2), Addr::Reg(3))
                 }
+                ("$number_ddq", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let cell0 = self.store(a0);
+                    let cell1 = self.store(a1);
+                    let (d0, d1) = match (cell0, cell1) {
+                        (
+                            Cell::Con(Constant::Number(n0)),
+                            Cell::Con(Constant::Number(n1)),
+                        ) => (n0, n1),
+                        _ => unreachable!(),
+                    };
+                    let (q, r) = d0.div_rem(d1).unwrap();
+                    if Number::compare(&r, &Number::from(0)).unwrap()
+                        != Ordering::Equal
+                    {
+                        self.fail = true;
+                        break;
+                    }
+                    self.registers[3] = Cell::Con(Constant::from(Num::from(q)));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                ("$number_ddqr_ceil", 4) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let cell0 = self.store(a0);
+                    let cell1 = self.store(a1);
+                    let (d0, d1) = match (cell0, cell1) {
+                        (
+                            Cell::Con(Constant::Number(n0)),
+                            Cell::Con(Constant::Number(n1)),
+                        ) => (n0, n1),
+                        _ => unreachable!(),
+                    };
+                    let (q, r) = d0.div_rem_ceil(d1).unwrap();
+                    let (q, r) = (Num::from(q), Num::from(r));
+                    let data = [
+                        (Addr::Reg(2), Cell::Con(Constant::Number(q))),
+                        (Addr::Reg(3), Cell::Con(Constant::Number(r))),
+                    ];
+                    for (addr, cell) in data {
+                        self.registers[4] = cell;
+                        self.unify(addr, Addr::Reg(4));
+                        if self.fail {
+                            break;
+                        }
+                    }
+                }
                 ("$number_ddqr_floor", 4) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
@@ -1467,6 +1888,34 @@ impl Machine {
                         }
                     }
                 }
+                /*
+                ("$number_ddqr_trunc", 4) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let cell0 = self.store(a0);
+                    let cell1 = self.store(a1);
+                    let (d0, d1) = match (cell0, cell1) {
+                        (
+                            Cell::Con(Constant::Number(n0)),
+                            Cell::Con(Constant::Number(n1)),
+                        ) => (n0, n1),
+                        _ => unreachable!(),
+                    };
+                    let (q, r) = d0.div_rem_trunc(d1).unwrap();
+                    let (q, r) = (Num::from(q), Num::from(r));
+                    let data = [
+                        (Addr::Reg(2), Cell::Con(Constant::Number(q))),
+                        (Addr::Reg(3), Cell::Con(Constant::Number(r))),
+                    ];
+                    for (addr, cell) in data {
+                        self.registers[4] = cell;
+                        self.unify(addr, Addr::Reg(4));
+                        if self.fail {
+                            break;
+                        }
+                    }
+                }
+                // */
                 ("$number_pow", 3) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let a1 = self.deref(Addr::Reg(1));
@@ -1504,6 +1953,286 @@ impl Machine {
                     let constant = Constant::Number(Num::from(n2));
                     self.registers[3] = Cell::Con(constant);
                     self.unify(Addr::Reg(2), Addr::Reg(3))
+                }
+                ("$number_abs", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    let n1 = n0.abs();
+                    let constant = Constant::Number(Num::from(n1));
+                    self.registers[2] = Cell::Con(constant);
+                    self.unify(Addr::Reg(1), Addr::Reg(2))
+                }
+                ("$number_log2", 2) => {
+                    use prolog::number::Rational;
+
+                    let a0 = self.deref(Addr::Reg(0));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    match Number::compare(n0, &Number::from(0)).unwrap() {
+                        Ordering::Greater => (),
+                        _ => unreachable!(),
+                    }
+                    let n = match &**n0 {
+                        Number::Ratio(r0) => match r0.to_f64() {
+                            Some(f0) if f0.is_finite() => {
+                                Number::from(Float::from(f0.log2()))
+                            }
+                            _ => {
+                                let (t, _) = r0.trunc().into();
+                                let msb = t.bits();
+                                let mut m = Integer::from(0);
+                                m.set_bit(msb, true);
+                                let r = Rational::from((t, m));
+                                let f = r.to_f64().unwrap().log2();
+                                Number::from(Float::from(msb as f64 + f))
+                            }
+                        },
+                        Number::Float(f0) => Number::from(Float::from(
+                            f0.to_f64().unwrap().log2(),
+                        )),
+                        Number::Int(n0) => match n0.to_f64() {
+                            Some(f0) if f0.is_finite() => {
+                                Number::from(Float::from(f0.log2()))
+                            }
+                            _ => {
+                                let msb = n0.bits();
+                                let mut m = Integer::from(0);
+                                m.set_bit(msb, true);
+                                let r = Rational::from((n0.clone(), m));
+                                let f = r.to_f64().unwrap().log2();
+                                Number::from(Float::from(msb as f64 + f))
+                            }
+                        },
+                    };
+                    let num = Num::from(n);
+                    self.registers[2] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
+                ("$number_rational", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    let n = match n0.to_rational() {
+                        Some(r) => Number::from(r),
+                        _ => unreachable!(),
+                    };
+                    let num = Num::from(n);
+                    self.registers[2] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
+                ("$number_float", 2) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => n,
+                        _ => unreachable!(),
+                    };
+                    let n = match n0.to_float() {
+                        Some(f) => Number::from(f),
+                        _ => unreachable!(),
+                    };
+                    let num = Num::from(n);
+                    self.registers[2] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(1), Addr::Reg(2));
+                }
+                ("$integer_and", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n = Number::from(n0.clone() & n1);
+                    let num = Num::from(n);
+                    self.registers[3] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                ("$integer_or", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n = Number::from(n0.clone() | n1);
+                    let num = Num::from(n);
+                    self.registers[3] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                ("$integer_xor", 3) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let a2 = self.deref(Addr::Reg(2));
+                    let cell0 = self.store(a0);
+                    let cell1 = self.store(a1);
+                    let cell2 = self.store(a2);
+                    match (cell0, cell1, cell2) {
+                        (
+                            Cell::Ref(_),
+                            Cell::Con(Constant::Number(n1)),
+                            Cell::Con(Constant::Number(n2)),
+                        ) => match (&**n1, &**n2) {
+                            (Number::Int(n1), Number::Int(n2)) => {
+                                let n0 = n1.clone() ^ &*n2;
+                                let n0 = Num::from(Number::from(n0));
+                                let constant = Constant::Number(n0);
+                                self.registers[3] = Cell::Con(constant);
+                                self.unify(a0, Addr::Reg(3))
+                            }
+                            _ => unreachable!(),
+                        },
+                        (
+                            Cell::Con(Constant::Number(n0)),
+                            Cell::Ref(_),
+                            Cell::Con(Constant::Number(n2)),
+                        ) => match (&**n0, &**n2) {
+                            (Number::Int(n0), Number::Int(n2)) => {
+                                let n1 = n0.clone() ^ &*n2;
+                                let n1 = Num::from(Number::from(n1));
+                                let constant = Constant::Number(n1);
+                                self.registers[3] = Cell::Con(constant);
+                                self.unify(a1, Addr::Reg(3))
+                            }
+                            _ => unreachable!(),
+                        },
+                        (
+                            Cell::Con(Constant::Number(n0)),
+                            Cell::Con(Constant::Number(n1)),
+                            _,
+                        ) => match (&**n0, &**n1) {
+                            (Number::Int(n0), Number::Int(n1)) => {
+                                let n2 = n0.clone() ^ &*n1;
+                                let n2 = Num::from(Number::from(n2));
+                                let constant = Constant::Number(n2);
+                                self.registers[3] = Cell::Con(constant);
+                                self.unify(a2, Addr::Reg(3))
+                            }
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    }
+                }
+                ("$integer_lshift", 3) => {
+                    use std::ops::{ShlAssign, ShrAssign};
+
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let zero = Integer::from(0);
+                    let n = if let Some(0) = n1.to_isize() {
+                        Number::Int(n1.clone())
+                    } else {
+                        let (mut n0, op): (_, for<'a> fn(&'a mut _, _)) =
+                            if *n0 >= zero {
+                                (n0.clone(), ShlAssign::shl_assign)
+                            } else {
+                                (-n0, ShrAssign::shr_assign)
+                            };
+                        let mut n = n1.clone();
+                        while n > zero {
+                            match n0.to_usize() {
+                                Some(n0) => {
+                                    op(&mut n, n0);
+                                    break;
+                                }
+                                None => {
+                                    op(&mut n, usize::MAX);
+                                    n0 -= usize::MAX;
+                                }
+                            }
+                        }
+                        Number::from(n)
+                    };
+                    let num = Num::from(n);
+                    self.registers[3] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
+                }
+                ("$integer_rshift", 3) => {
+                    use std::ops::{ShlAssign, ShrAssign};
+
+                    let a0 = self.deref(Addr::Reg(0));
+                    let a1 = self.deref(Addr::Reg(1));
+                    let n0 = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let n1 = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let zero = Integer::from(0);
+                    let n = if let Some(0) = n1.to_isize() {
+                        Number::Int(n1.clone())
+                    } else {
+                        let (mut n0, op): (_, for<'a> fn(&'a mut _, _)) =
+                            if *n0 >= zero {
+                                (n0.clone(), ShrAssign::shr_assign)
+                            } else {
+                                (-n0, ShlAssign::shl_assign)
+                            };
+                        let mut n = n1.clone();
+                        while n > zero {
+                            match n0.to_usize() {
+                                Some(n0) => {
+                                    op(&mut n, n0);
+                                    break;
+                                }
+                                None => {
+                                    op(&mut n, usize::MAX);
+                                    n0 -= usize::MAX;
+                                }
+                            }
+                        }
+                        Number::from(n)
+                    };
+                    let num = Num::from(n);
+                    self.registers[3] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(2), Addr::Reg(3));
                 }
                 // Stream.
                 ("$stream_file_name", 2) => {
@@ -1556,6 +2285,20 @@ impl Machine {
                     }
                 }
                 // ("$stream_position", 2) => self.stream_position(),
+                ("$peek_byte", 2) => {
+                    if let Err(cell) = self.peek_byte() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
+                ("$peek_char", 2) => {
+                    if let Err(cell) = self.peek_char() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
                 ("$get_byte", 2) => {
                     if let Err(cell) = self.get_byte() {
                         self.registers[0] = cell;
@@ -1563,8 +2306,22 @@ impl Machine {
                         continue;
                     }
                 }
+                ("$get_bytes", 4) => {
+                    if let Err(cell) = self.get_bytes() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
                 ("$get_char", 2) => {
                     if let Err(cell) = self.get_char() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
+                ("$get_chars", 4) => {
+                    if let Err(cell) = self.get_chars() {
                         self.registers[0] = cell;
                         pi = Pi::from((Atom::from("throw"), 1));
                         continue;
@@ -1605,8 +2362,22 @@ impl Machine {
                         continue;
                     }
                 }
+                ("$put_bytes", 2) => {
+                    if let Err(cell) = self.put_bytes() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
                 ("$put_char", 2) => {
                     if let Err(cell) = self.put_char() {
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                }
+                ("$put_chars", 2) => {
+                    if let Err(cell) = self.put_chars() {
                         self.registers[0] = cell;
                         pi = Pi::from((Atom::from("throw"), 1));
                         continue;
@@ -1690,6 +2461,102 @@ impl Machine {
 
                     self.registers[1] = list;
                     self.unify(Addr::Reg(0), Addr::Reg(1));
+                }
+                #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
+                ("$interrupt", 0) => {
+                    self.interrupt.store(true, AtomicOrdering::SeqCst)
+                }
+                #[cfg(feature = "gc_memory")]
+                ("$trace", 0) => self.gc(true),
+                #[cfg(not(feature = "gc_memory"))]
+                ("$trace", 0) => (),
+                ("$skip_max_list0", 4) => {
+                    // This implementation is slow.
+                    let brent =
+                        |f: &dyn Fn(Addr) -> Addr, a0| -> (usize, usize) {
+                            let (mut power, mut lambda) = (1, 1);
+                            let mut tortoise = a0;
+                            let mut hare = f(a0);
+                            while tortoise != hare {
+                                if power == lambda {
+                                    tortoise = hare;
+                                    power *= 2;
+                                    lambda = 0;
+                                }
+                                hare = f(hare);
+                                lambda += 1;
+                            }
+                            tortoise = a0;
+                            hare = a0;
+                            for _ in 0..lambda {
+                                hare = f(hare);
+                            }
+                            let mut mu = 0;
+                            while tortoise != hare {
+                                tortoise = f(tortoise);
+                                hare = f(hare);
+                                mu += 1;
+                            }
+                            (lambda, mu)
+                        };
+                    let f = |a0: Addr| -> Addr {
+                        match self.store(a0) {
+                            Cell::Lis(a) => self.deref(Addr::Heap(a + 1)),
+                            Cell::Fn(_) => unreachable!(),
+                            _ => a0,
+                        }
+                    };
+                    let a0 = self.deref(Addr::Reg(0)); // Skip
+                    let a1 = self.deref(Addr::Reg(1)); // Max
+                    let a2 = self.deref(Addr::Reg(2)); // Xs0
+                    let max = match self.store(a1) {
+                        Cell::Ref(_) => None,
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => {
+                                let _ = n.signum().to_usize().unwrap();
+                                n.to_usize()
+                            }
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let (lambda, mu) = brent(&f, a2);
+                    let (skip, a) = if let Some(max) = max {
+                        let mut a = a2;
+                        if max < mu + lambda {
+                            for _ in 0..max {
+                                a = f(a);
+                            }
+                            (max, a)
+                        } else {
+                            for _ in 0..mu {
+                                a = f(a);
+                            }
+                            match self.store(a) {
+                                Cell::Lis(_) => (mu + lambda, a),
+                                Cell::Fn(_) => unreachable!(),
+                                _ => (mu, a),
+                            }
+                        }
+                    } else {
+                        let mut a = a2;
+                        for _ in 0..mu {
+                            a = f(a);
+                        }
+                        match self.store(a) {
+                            Cell::Lis(_) => (mu + lambda, a),
+                            Cell::Fn(_) => unreachable!(),
+                            _ => (mu, a),
+                        }
+                    };
+                    let num = Num::from(Number::from(skip));
+                    let constant = Constant::Number(num);
+                    self.registers[4] = Cell::Con(constant);
+                    self.unify(a0, Addr::Reg(4));
+                    if self.fail {
+                        break;
+                    }
+                    self.unify(Addr::Reg(3), a);
                 }
                 ("$skip_max_list", 4) => {
                     let f = |a0: Addr| -> Addr {
@@ -1823,6 +2690,18 @@ impl Machine {
                     self.registers[3] = Cell::Con(constant);
                     self.unify(Addr::Reg(2), Addr::Reg(3));
                 }
+                ("$wall_time", 1) => {
+                    use std::time::SystemTime;
+
+                    let t = SystemTime::now()
+                        .duration_since(SystemTime::UNIX_EPOCH)
+                        .unwrap()
+                        .as_secs_f64();
+                    let n = Num::from(Number::try_from(t).unwrap());
+                    let constant = Constant::Number(n);
+                    self.registers[1] = Cell::Con(constant);
+                    self.unify(Addr::Reg(0), Addr::Reg(1));
+                }
                 ("$halt", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     let code = match self.store(a0) {
@@ -1923,13 +2802,14 @@ impl Machine {
                             self.ops.entry(operator).or_insert_with(OpAs::new);
                         let _ = ops.insert((specifier, priority));
                     } else {
+                        let fixity = specifier.to_fixity();
                         match self.ops.get_mut(&*operator) {
                             Some(ops) => {
                                 let _ops: Vec<_> = ops
                                     .as_slice()
                                     .iter()
                                     .cloned()
-                                    .filter(|&(s, _)| s == specifier)
+                                    .filter(|&(s, _)| s.to_fixity() == fixity)
                                     .collect();
                                 for op in _ops {
                                     let _ = ops.remove(&op);
@@ -1946,7 +2826,10 @@ impl Machine {
                 ("$block", 1) => {
                     let a0 = self.deref(Addr::Reg(0));
                     if self.is_unbound(a0) {
-                        let block = self.block;
+                        let block = match self.block {
+                            Some(block) => block as isize,
+                            None => -1,
+                        };
                         let num = Num::from(Number::from(block));
                         let constant = Constant::Number(num);
                         self.registers[1] = Cell::Con(constant);
@@ -1955,7 +2838,7 @@ impl Machine {
                     } else {
                         let block = match self.store(a0) {
                             Cell::Con(Constant::Number(n)) => match &**n {
-                                Number::Int(n) => n.to_usize().unwrap(),
+                                Number::Int(n) => n.to_usize(),
                                 _ => unreachable!(),
                             },
                             _ => unreachable!(),
@@ -2038,30 +2921,236 @@ impl Machine {
                     let a0 = self.deref(Addr::Reg(0));
                     let old_b = match self.store(a0) {
                         Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize(),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let i = self.b.unwrap();
+                    {
+                        match self.frames[i] {
+                            Frame::ChoicePoint { b, .. } => {
+                                if b == old_b {
+                                    let j = b.unwrap();
+                                    match self.frames[j] {
+                                        Frame::ChoicePoint { b, .. } => {
+                                            self.b = b
+                                        }
+                                        _ => unreachable!(),
+                                    }
+                                }
+                            }
+                            _ => unreachable!(),
+                        }
+                    }
+                    match self.b {
+                        None => self.hb = 0,
+                        Some(i) => {
+                            // From wamerratum.txt
+                            let hb = match self.frames[i] {
+                                Frame::ChoicePoint { h, .. } => h,
+                                _ => unreachable!(),
+                            };
+                            self.hb = hb
+                        }
+                    }
+                    match self.b.cmp(&self.e) {
+                        Ordering::Less => {
+                            let i = self.e.unwrap();
+                            let (n, es) = match self.frames[i] {
+                                Frame::Environment { n, es, .. } => (n, es),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(es + n);
+                            self.frames.truncate(i + 1);
+                        }
+                        Ordering::Greater => {
+                            let i = self.b.unwrap();
+                            let (noa, bs) = match self.frames[i] {
+                                Frame::ChoicePoint { noa, bs, .. } => (noa, bs),
+                                _ => unreachable!(),
+                            };
+                            self.stack.truncate(bs + noa);
+                            self.frames.truncate(i + 1);
+                        }
+                        Ordering::Equal => (),
+                    }
+                    self.tidy_trail()
+                }
+                // iStorage.
+                ("$istorage_allocate", 1) => {
+                    let mut index = 0;
+                    loop {
+                        if !self.istorage.contains_key(&index) {
+                            self.istorage.entry(index).or_insert_with(Vec::new);
+                            break;
+                        }
+                        index += 1;
+                    }
+                    let num = Num::from(Number::from(index));
+                    self.registers[1] = Cell::Con(Constant::Number(num));
+                    self.unify(Addr::Reg(0), Addr::Reg(1));
+                }
+                ("$istorage_deallocate", 1) => {
+                    let a0 = self.deref(Addr::Reg(0));
+                    let index = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
                             Number::Int(n) => n.to_usize().unwrap(),
                             _ => unreachable!(),
                         },
                         _ => unreachable!(),
                     };
-                    let b = self.b;
-                    let n = self.stack[b].num().unwrap();
-                    if self.stack[b + n + 3].num().unwrap() == old_b {
-                        let n = self.stack[old_b].num().unwrap();
-                        self.b = self.stack[old_b + n + 3].num().unwrap();
-                    }
-                    match self.b.cmp(&self.e) {
-                        Ordering::Less => {
-                            let e = self.e;
-                            let n = self.stack[e + 2].num().unwrap();
-                            self.stack.truncate(e + 3 + n);
+                    let _ = self.istorage.remove(&index);
+                }
+                ("$istorage_push", 2) => {
+                    let lshift = |h: usize, cell: Cell| -> Cell {
+                        match cell {
+                            Cell::Ref(Addr::Heap(a)) => {
+                                Cell::Ref(Addr::Heap(a - h))
+                            }
+                            Cell::Lis(a) => Cell::Lis(a - h),
+                            Cell::Str(a) => Cell::Str(a - h),
+                            cell => cell,
                         }
-                        Ordering::Greater => {
-                            let b = self.b;
-                            let n = self.stack[b].num().unwrap();
-                            self.stack.truncate(b + n + 8);
-                        }
-                        Ordering::Equal => (),
+                    };
+                    let a0 = self.deref(Addr::Reg(0));
+                    let index = match self.store(a0) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize().unwrap(),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let mut heap = Vec::new();
+                    let reserve = 2 * self.registers.len();
+                    if self
+                        .istorage
+                        .get_mut(&index)
+                        .unwrap()
+                        .try_reserve(reserve)
+                        .is_err()
+                    {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
                     }
+                    let h = self.h;
+                    let reserve = self.registers.len() + self.heap.len();
+                    if self.heap.try_reserve(reserve).is_err() {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                    let cell = self.copy_term(true, Addr::Reg(1));
+                    if heap.try_reserve_exact(self.h - h).is_err() {
+                        self.heap.truncate(h);
+                        self.h = h;
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                    heap.extend(
+                        self.heap.drain(h..).map(|cell| lshift(h, cell)),
+                    );
+                    /*
+                    let heap: Vec<_> = self
+                        .heap
+                        .drain(h..)
+                        .map(|cell| lshift(h, cell))
+                        .collect();
+                    // */
+                    self.h = h;
+                    let cell = lshift(h, cell);
+                    let vec = self.istorage.get_mut(&index).unwrap();
+                    vec.push((cell, heap));
+                }
+                ("$istorage_read", 4) => {
+                    let rshift = |h: usize, cell: Cell| -> Cell {
+                        match cell {
+                            Cell::Ref(Addr::Heap(a)) => {
+                                Cell::Ref(Addr::Heap(a + h))
+                            }
+                            Cell::Lis(a) => Cell::Lis(a + h),
+                            Cell::Str(a) => Cell::Str(a + h),
+                            cell => cell,
+                        }
+                    };
+                    let a0 = self.deref(Addr::Reg(0));
+                    let rev = match self.store(a0) {
+                        Cell::Con(Constant::Atom(s)) => match &**s {
+                            "forward" => false,
+                            "backward" => true,
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let a1 = self.deref(Addr::Reg(1));
+                    let index = match self.store(a1) {
+                        Cell::Con(Constant::Number(n)) => match &**n {
+                            Number::Int(n) => n.to_usize().unwrap(),
+                            _ => unreachable!(),
+                        },
+                        _ => unreachable!(),
+                    };
+                    let cell_heaps = &self.istorage[&index];
+                    let reserve = self.registers.len()
+                        + 2 * cell_heaps.len()
+                        + cell_heaps
+                            .iter()
+                            .map(|&(_, ref heap)| heap.len())
+                            .sum::<usize>()
+                        + 1;
+                    // let mut cells = Vec::with_capacity(cell_heaps.len());
+                    let mut cells = Vec::new();
+                    if self.heap.try_reserve(reserve).is_err()
+                        || cells.try_reserve(cell_heaps.len()).is_err()
+                    {
+                        let cell = self.memory_error(false, pi);
+                        self.registers[0] = cell;
+                        pi = Pi::from((Atom::from("throw"), 1));
+                        continue;
+                    }
+                    let a3 = self.deref(Addr::Reg(3));
+                    let mut list = match self.store(a3).clone() {
+                        Cell::Ref(Addr::Stack(_)) if !cell_heaps.is_empty() => {
+                            let h = self.h;
+                            let a = Addr::Heap(h);
+                            let cell = Cell::Ref(a);
+                            self.heap.push(cell.clone());
+                            self.h += 1;
+                            self.bind(a3, a);
+                            cell
+                        }
+                        cell => cell,
+                    };
+                    let cell_heaps = &self.istorage[&index];
+                    let mut iters =
+                        (cell_heaps.iter(), cell_heaps.iter().rev());
+                    let iter: &mut dyn Iterator<Item = _> =
+                        if rev { &mut iters.1 } else { &mut iters.0 };
+                    for (cell, heap) in iter {
+                        let h = self.h;
+                        let len = heap.len();
+                        self.heap.extend(
+                            heap.iter().cloned().map(|cell| rshift(h, cell)),
+                        );
+                        self.h += len;
+                        cells.push(rshift(h, cell.clone()));
+                    }
+                    for cell in cells.into_iter().rev() {
+                        let h = self.h;
+                        self.heap.push(cell);
+                        self.heap.push(list);
+                        self.h += 2;
+
+                        list = Cell::Lis(h);
+                    }
+                    self.registers[4] = list;
+
+                    self.unify(Addr::Reg(2), Addr::Reg(4));
                 }
                 _ if self.predicate_address(&pi).is_some() => {
                     self.p = self.predicate_address(&pi).unwrap()

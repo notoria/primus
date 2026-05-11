@@ -234,6 +234,68 @@ impl Machine {
         ordering
     }
 
+    // pub(super) fn term_equal(&self, a0: Addr, a1: Addr) -> Option<bool> {
+    //     let mut pdl = vec![(a0, a1)];
+    //     let mut visited = HashSet::new();
+    //     let mut equal = Some(true);
+    //     while equal != Some(false) {
+    //         let (d0, d1) = match pdl.pop() {
+    //             Some((a0, a1)) => (self.deref(a0), self.deref(a1)),
+    //             None => break,
+    //         };
+    //         if d0 == d1 {
+    //             continue;
+    //         }
+    //         let cell0 = self.store(d0);
+    //         let cell1 = self.store(d1);
+    //         match (cell0, cell1) {
+    //             (Cell::Ref(a0), Cell::Ref(a1)) if a0 == a1 => (),
+    //             (Cell::Ref(_), _) | (_, Cell::Ref(_)) => equal = None,
+    //             (Cell::Con(c0), Cell::Con(c1)) => {
+    //                 if c0 != c1 {
+    //                     return Some(false);
+    //                 }
+    //             }
+    //             (&Cell::Lis(v0), &Cell::Lis(v1)) => {
+    //                 if v0 == v1 || !visited.insert((v0, v1)) {
+    //                     continue;
+    //                 }
+    //                 pdl.extend(
+    //                     (0..2)
+    //                         .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+    //                         .rev(),
+    //                 );
+    //             }
+    //             (&Cell::Str(v0), &Cell::Str(v1)) => {
+    //                 if v0 == v1 || !visited.insert((v0, v1)) {
+    //                     continue;
+    //                 }
+    //                 let pi0 = match self.heap[v0] {
+    //                     Cell::Fn(ref pi) => pi,
+    //                     _ => unreachable!(),
+    //                 };
+    //                 let pi1 = match self.heap[v1] {
+    //                     Cell::Fn(ref pi) => pi,
+    //                     _ => unreachable!(),
+    //                 };
+    //                 if pi0 != pi1 {
+    //                     return Some(false);
+    //                 }
+    //                 let n = pi0.arity();
+    //                 pdl.extend(
+    //                     (1..n + 1)
+    //                         .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+    //                         .rev(),
+    //                 );
+    //             }
+    //             (Cell::Fn(_), _) | (_, Cell::Fn(_)) => unreachable!(),
+    //             _ => return Some(false),
+    //         }
+    //     }
+
+    //     equal
+    // }
+
     pub(super) fn term_lcmp(
         &self,
         a0: Addr,
@@ -360,6 +422,62 @@ impl Machine {
         (equal, ordering)
     }
 
+    pub(super) fn term_variant(&self, a0: Addr, a1: Addr) -> bool {
+        let mut pdl = vec![(a0, a1)];
+        let (mut m0, mut m1) = (HashMap::new(), HashMap::new());
+        let mut visited = HashSet::new();
+        while let Some((a0, a1)) = pdl.pop() {
+            let (d0, d1) = (self.deref(a0), self.deref(a1));
+            match (self.store(d0), self.store(d1)) {
+                (Cell::Ref(a0), Cell::Ref(a1)) => {
+                    for (m, (a0, a)) in
+                        [(&mut m0, (a0, a1)), (&mut m1, (a1, a0))]
+                    {
+                        if *m.entry(a0).or_insert(a) != a {
+                            return false;
+                        }
+                    }
+                }
+                (Cell::Fn(_), _) | (_, Cell::Fn(_)) => unreachable!(),
+                (cell0, cell1) if cell0 == cell1 => (),
+                // (Cell::Ref(_), _) | (_, Cell::Ref(_)) => return false,
+                // (Cell::Con(_), Cell::Con(_)) => return false,
+                (&Cell::Lis(v0), &Cell::Lis(v1)) => {
+                    if !visited.insert((v0, v1)) {
+                        continue;
+                    }
+                    let arity = 2;
+                    pdl.extend(
+                        (0..arity)
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+                            .rev(),
+                    );
+                }
+                (&Cell::Str(v0), &Cell::Str(v1)) => {
+                    if !visited.insert((v0, v1)) {
+                        continue;
+                    }
+                    let (pi0, pi1) = match (&self.heap[v0], &self.heap[v1]) {
+                        (Cell::Fn(pi0), Cell::Fn(pi1)) => (pi0, pi1),
+                        _ => unreachable!(),
+                    };
+                    if pi0 != pi1 {
+                        return false;
+                    }
+                    let arity = pi0.arity();
+                    pdl.extend(
+                        (1..arity + 1)
+                            .map(|i| (Addr::Heap(v0 + i), Addr::Heap(v1 + i)))
+                            .rev(),
+                    );
+                }
+                _ => return false,
+            }
+        }
+
+        true
+    }
+
     pub(super) fn term_ground(&self, a0: Addr) -> bool {
         let ss = |start, size| start..start + size;
         let mut pdl = vec![a0];
@@ -430,6 +548,38 @@ impl Machine {
         }
 
         refs
+    }
+
+    pub(super) fn terms_uniques(&self, a0: Addr) -> Vec<Addr> {
+        use prolog::Constant;
+
+        let mut sorted = Vec::new();
+        let mut visited = HashSet::new();
+        let mut a = self.deref(a0);
+        let mut addrs = Vec::new();
+        loop {
+            match *self.store(a) {
+                Cell::Con(Constant::Atom(ref s)) if &**s == "[]" => break,
+                Cell::Lis(v) => {
+                    let z = self.deref(Addr::Heap(v));
+                    a = self.deref(Addr::Heap(v + 1));
+                    if visited.contains(&z) {
+                        continue;
+                    }
+                    match sorted.binary_search_by(|&a| self.term_cmp(a, z)) {
+                        Ok(_) => (),
+                        Err(i) => {
+                            sorted.insert(i, z);
+                            visited.insert(z);
+                            addrs.push(z)
+                        }
+                    }
+                }
+                _ => unreachable!(),
+            }
+        }
+
+        addrs
     }
 
     pub(super) fn term_acyclic(&self, a0: Addr) -> bool {

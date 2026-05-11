@@ -2,6 +2,7 @@ use prolog_number::Number;
 
 use std::mem;
 use std::rc::Rc;
+// use std::sync::Arc;
 
 pub type Var = Rc<str>;
 pub type Num = Rc<Number>;

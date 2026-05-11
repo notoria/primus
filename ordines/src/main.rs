@@ -1,4 +1,3 @@
-#![feature(unix_sigpipe)]
 #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
 extern crate crossterm;
 #[cfg(feature = "logger")]
@@ -8,7 +7,13 @@ extern crate prolog;
 #[cfg(all(not(target_arch = "wasm32"), feature = "interrupt"))]
 extern crate signal_hook;
 
+// #[global_allocator]
+// static GLOBAL: jemallocator::Jemalloc = jemallocator::Jemalloc;
+
 mod codegen;
+// mod exception;
+#[cfg(feature = "gc_memory")]
+mod gcollector;
 mod instructions;
 mod machine;
 mod stack;
@@ -16,11 +21,10 @@ mod system;
 
 use prolog::{lexer, Stream};
 
-use crate::codegen::{Clause, Query};
-use crate::instructions::Instr;
-use crate::machine::Machine;
+use codegen::{Clause, Query};
+use instructions::Instr;
+use machine::Machine;
 
-#[unix_sigpipe = "inherit"]
 fn main() {
     #[cfg(feature = "logger")]
     {
@@ -32,10 +36,14 @@ fn main() {
         .stream_alias(Stream::stdout(), "user_output")
         .stream_alias(Stream::stderr(), "user_error")
         .build();
-    // let mut stream = Stream::options()
-    //     .read(true)
-    //     .open_with_bytes(include_str!("../bootstrap.pl"));
-    let mut stream = Stream::stdin();
+    #[cfg(feature = "gc_memory")]
+    {
+        m.f = 1 << 10
+    }
+    let mut stream = Stream::options()
+        .read(true)
+        .open_with_bytes(include_str!("../bootstrap.pl"));
+    // let mut stream = Stream::stdin();
     let mut clauses = Vec::new();
     loop {
         let term =

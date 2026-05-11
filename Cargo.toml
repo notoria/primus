@@ -6,6 +6,7 @@ members = [
     "prolog_stream",
 ]
 # exclude = ["prolog_integer"]
+resolver = "2"
 
 [profile.dev]
 incremental = false
